@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lit Cube</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 24px;
+    background: #0e1117;
+    color: #e6e6e6;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  canvas {
+    background: radial-gradient(circle at 50% 40%, #1c2230, #0a0c11);
+    border-radius: 12px;
+    max-width: 100%;
+    height: auto;
+  }
+  .panel {
+    width: 300px;
+    background: #171b24;
+    border: 1px solid #262c3a;
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #8a93a6;
+    margin: 18px 0 8px;
+  }
+  label {
+    display: grid;
+    grid-template-columns: 70px 1fr 44px;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    margin: 8px 0;
+  }
+  input[type=range] { width: 100%; }
+  output { text-align: right; font-variant-numeric: tabular-nums; color: #b8c0d0; }
+  .row { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 8px 0; }
+  input[type=color] { width: 44px; height: 28px; border: none; background: none; padding: 0; }
+  button {
+    margin-top: 14px;
+    background: #2a3245;
+    color: #e6e6e6;
+    border: 1px solid #39435b;
+    border-radius: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { background: #343e56; }
+  .swatches { display: flex; gap: 6px; }
+  .swatch {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid #0e1117; cursor: pointer;
+    box-shadow: 0 0 0 1px #39435b;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="view" width="560" height="560"></canvas>
+
+<div class="panel">
+  <h1>Lit Cube</h1>
+  <div style="font-size:13px;color:#8a93a6">Drag the sliders to rotate the cube.</div>
+
+  <h2>Cube orientation</h2>
+  <label>Rotate X <input type="range" id="rx" min="-180" max="180" value="-25"><output id="rxv"></output></label>
+  <label>Rotate Y <input type="range" id="ry" min="-180" max="180" value="35"><output id="ryv"></output></label>
+  <label>Rotate Z <input type="range" id="rz" min="-180" max="180" value="0"><output id="rzv"></output></label>
+
+  <h2>Light source</h2>
+  <div class="row">
+    Color <input type="color" id="lc" value="#ff7a2f">
+    <div class="swatches" id="swatches"></div>
+  </div>
+  <label>Orbit <input type="range" id="la" min="-180" max="180" value="-40"><output id="lav"></output></label>
+  <label>Height <input type="range" id="le" min="-80" max="80" value="35"><output id="lev"></output></label>
+  <label>Intensity <input type="range" id="li" min="0" max="200" value="120"><output id="liv"></output></label>
+  <label>Ambient <input type="range" id="am" min="0" max="100" value="12"><output id="amv"></output></label>
+
+  <button id="reset">Reset</button>
+</div>
+
+<script>
+// ---------- tiny 3D math ----------
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const rad = d => d * Math.PI / 180;
+
+// Rotation matrix = Rz * Ry * Rx (row-major 3x3)
+function rotationMatrix(ax, ay, az) {
+  const [cx, sx, cy, sy, cz, sz] = [Math.cos(ax), Math.sin(ax), Math.cos(ay), Math.sin(ay), Math.cos(az), Math.sin(az)];
+  return [
+    [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+    [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+    [-sy,     cy * sx,                cy * cx],
+  ];
+}
+const mul = (m, v) => [dot(m[0], v), dot(m[1], v), dot(m[2], v)];
+
+// ---------- cube geometry ----------
+// Each face: center, normal, and two in-plane axes (u, v). Half-size = 1.
+// Faces are subdivided so the point light produces smooth gradients and highlights.
+const FACES = [
+  { n: [ 0,  0,  1], u: [1, 0, 0], v: [0, 1, 0], base: [0.92, 0.92, 0.95] },
+  { n: [ 0,  0, -1], u: [-1, 0, 0], v: [0, 1, 0], base: [0.92, 0.92, 0.95] },
+  { n: [ 1,  0,  0], u: [0, 0, -1], v: [0, 1, 0], base: [0.92, 0.92, 0.95] },
+  { n: [-1,  0,  0], u: [0, 0, 1], v: [0, 1, 0], base: [0.92, 0.92, 0.95] },
+  { n: [ 0,  1,  0], u: [1, 0, 0], v: [0, 0, -1], base: [0.92, 0.92, 0.95] },
+  { n: [ 0, -1,  0], u: [1, 0, 0], v: [0, 0, 1], base: [0.92, 0.92, 0.95] },
+];
+const DIV = 24; // subdivisions per face edge
+
+// ---------- scene / UI state ----------
+const $ = id => document.getElementById(id);
+const canvas = $('view');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const CAMERA_Z = 6;     // camera sits at (0,0,CAMERA_Z) looking toward -z
+const FOCAL = 560;      // projection focal length in pixels
+const LIGHT_DIST = 3.2; // distance of the light from the cube's center
+
+const DEFAULTS = { rx: -25, ry: 35, rz: 0, lc: '#ff7a2f', la: -40, le: 35, li: 120, am: 12 };
+const PRESETS = ['#ff7a2f', '#ff3b5c', '#3bd1ff', '#62ff7a', '#b06cff', '#ffffff'];
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+}
+
+function project(p) {
+  const z = CAMERA_Z - p[2];
+  return [W / 2 + p[0] * FOCAL / z, H / 2 - p[1] * FOCAL / z, z];
+}
+
+function lightPosition() {
+  const a = rad(+$('la').value), e = rad(+$('le').value);
+  return [LIGHT_DIST * Math.cos(e) * Math.sin(a), LIGHT_DIST * Math.sin(e), LIGHT_DIST * Math.cos(e) * Math.cos(a)];
+}
+
+// ---------- rendering ----------
+function render() {
+  const R = rotationMatrix(rad(+$('rx').value), rad(+$('ry').value), rad(+$('rz').value));
+  const lightColor = hexToRgb($('lc').value);
+  const intensity = +$('li').value / 100;
+  const ambient = +$('am').value / 100;
+  const L = lightPosition();
+  const eye = [0, 0, CAMERA_Z];
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Collect visible quads (back-face culled), then paint far-to-near.
+  const quads = [];
+  for (const f of FACES) {
+    const n = mul(R, f.n), u = mul(R, f.u), v = mul(R, f.v);
+    const c = n; // face center = normal * half-size(1)
+    if (dot(n, sub(eye, c)) <= 0) continue; // facing away from camera
+
+    for (let i = 0; i < DIV; i++) {
+      for (let j = 0; j < DIV; j++) {
+        const s0 = -1 + 2 * i / DIV, s1 = -1 + 2 * (i + 1) / DIV;
+        const t0 = -1 + 2 * j / DIV, t1 = -1 + 2 * (j + 1) / DIV;
+        const corner = (s, t) => add(c, add(scale(u, s), scale(v, t)));
+        const pts = [corner(s0, t0), corner(s1, t0), corner(s1, t1), corner(s0, t1)];
+        const mid = corner((s0 + s1) / 2, (t0 + t1) / 2);
+
+        // Blinn-Phong with a point light and distance falloff
+        const toL = sub(L, mid);
+        const dist = Math.hypot(...toL);
+        const ld = norm(toL);
+        const vd = norm(sub(eye, mid));
+        const h = norm(add(ld, vd));
+        const atten = intensity * 9 / (dist * dist + 1);
+        const diff = Math.max(0, dot(n, ld)) * atten;
+        const spec = dot(n, ld) > 0 ? Math.pow(Math.max(0, dot(n, h)), 48) * atten * 0.9 : 0;
+
+        const rgb = [0, 1, 2].map(k =>
+          f.base[k] * (ambient + diff * lightColor[k]) + spec * lightColor[k]
+        );
+        quads.push({ pts: pts.map(project), depth: dot(mid, mid) - 2 * mid[2] * CAMERA_Z, rgb });
+      }
+    }
+  }
+
+  quads.sort((a, b) => b.depth - a.depth);
+
+  const lightBehind = L[2] < 0 && Math.hypot(L[0], L[1]) < 1.8;
+  if (lightBehind) drawLight(L, lightColor);
+
+  for (const q of quads) {
+    const col = `rgb(${q.rgb.map(x => Math.round(255 * Math.min(1, gamma(x)))).join(',')})`;
+    ctx.fillStyle = col;
+    ctx.strokeStyle = col; // stroke same color to hide seams between quads
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    q.pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  drawEdges(R);
+  if (!lightBehind) drawLight(L, lightColor);
+}
+
+const gamma = x => Math.pow(Math.max(0, x), 1 / 2.2);
+
+function drawEdges(R) {
+  const V = [];
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) V.push([x, y, z]);
+  const eye = [0, 0, CAMERA_Z];
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1.5;
+  // Draw only edges that border at least one visible face.
+  for (const f of FACES) {
+    const n = mul(R, f.n);
+    if (dot(n, sub(eye, n)) <= 0) continue;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) =>
+      project(mul(R, add(f.n, add(scale(f.u, s), scale(f.v, t))))));
+    ctx.beginPath();
+    corners.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath();
+    ctx.stroke();
+  }
+}
+
+function drawLight(L, color) {
+  const [x, y, z] = project(L);
+  const r = 60 / z;
+  const css = `rgb(${color.map(c => Math.round(c * 255)).join(',')})`;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
+  glow.addColorStop(0, css);
+  glow.addColorStop(0.25, css.replace('rgb', 'rgba').replace(')', ',0.35)'));
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(x, y, r * 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fill();
+}
+
+// ---------- wiring ----------
+const units = { rx: '°', ry: '°', rz: '°', la: '°', le: '°', li: '%', am: '%' };
+function syncOutputs() {
+  for (const id in units) $(id + 'v').textContent = $(id).value + units[id];
+}
+
+for (const id of [...Object.keys(units), 'lc']) {
+  $(id).addEventListener('input', () => { syncOutputs(); render(); });
+}
+
+for (const c of PRESETS) {
+  const s = document.createElement('div');
+  s.className = 'swatch';
+  s.style.background = c;
+  s.title = c;
+  s.onclick = () => { $('lc').value = c; render(); };
+  $('swatches').appendChild(s);
+}
+
+$('reset').onclick = () => {
+  for (const id in DEFAULTS) $(id).value = DEFAULTS[id];
+  syncOutputs();
+  render();
+};
+
+syncOutputs();
+render();
+</script>
+</body>
+</html>
