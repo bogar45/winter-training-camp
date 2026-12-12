@@ -7,7 +7,12 @@ A fife-and-drum rhythm game set in Scituate in 1814. You play Rebecca and Abigai
 - Run between the three dunes with `←` `→` (or `1` `2` `3`, or tap a dune). Your music scares the barge straight ahead the most.
 - Each good note grows the "phantom militia" meter, and ghostly militiamen appear along the dunes. The fuller the meter, the faster the barges lose their nerve.
 - If a barge reaches the beach, it burns one of the three harbor ships. Lose all three and the game ends.
-- There are three rounds: afternoon, golden hour, then sunset with the lighthouse lit. Each round has a faster tempo and more barges.
+- There are three rounds: afternoon, golden hour, then sunset with the lighthouse lit. Each round has a faster tempo and more barges, and round 3 ends with the Admiral's own barge, a tougher boss.
+- When the militia meter turns gold, press `Space` (or tap the meter) for a **Grand Huzzah** that frightens every barge at once. It empties the meter, and the British grow bold (and row faster) when your music fades.
+- When one barge flees, panic spreads to the barges near it.
+- Choose **Young Recruit** (roomier timing, slower barges) or **Veteran** on the title screen.
+- Each game ends with a front page from *The South Shore Gazette*, written from what happened in your game.
+- Warm up on the title screen: `F` and `J` play *Yankee Doodle* one note at a time.
 
 All the art is drawn in code and all the music is played live in the browser, so there are no image or audio files. Your best score is saved on the device.
 

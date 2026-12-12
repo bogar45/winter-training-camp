@@ -55,6 +55,15 @@ kbd{font-family:Georgia,serif;font-size:13px;border:1px solid var(--ink-soft);bo
 .stat .n{font-family:"IM Fell English SC",serif;font-size:32px;color:var(--navy);line-height:1}
 .stat .l{font-size:13px;font-style:italic;color:var(--ink-soft)}
 .small{font-size:14px;color:var(--ink-soft);font-style:italic;margin-top:10px}
+.diff{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:0 0 14px}
+.pill{font-family:"IM Fell English SC",Georgia,serif;font-size:18px;line-height:1.1;padding:6px 16px 7px;border-radius:22px;border:1.5px solid var(--ink-soft);background:rgba(255,255,255,.3);color:var(--ink);cursor:pointer}
+.pill small{display:block;font-family:"IM Fell English",Georgia,serif;font-style:italic;font-size:12px;opacity:.8}
+.pill.on{background:var(--navy);color:#fff6e0;border-color:var(--navy)}
+.gazette{background:#f7f0dc;border:3px double var(--ink-soft);padding:10px 16px 6px;margin:4px 0 14px;box-shadow:inset 0 0 30px rgba(120,90,40,.15)}
+.gazette .mast{font-family:"IM Fell English SC",Georgia,serif;font-size:26px;line-height:1;color:var(--ink);border-bottom:1px solid var(--ink-soft);padding-bottom:4px}
+.gazette .date{font-size:12px;font-style:italic;color:var(--ink-soft);border-bottom:1px solid var(--ink-soft);padding:2px 0;margin-bottom:6px}
+.gazette .head{font-family:"IM Fell English SC",Georgia,serif;font-size:22px;line-height:1.1;color:var(--red-deep);margin:4px 0 6px}
+.gazette p{font-size:15px;text-align:justify;margin:0 0 6px}
 @media (max-width:640px),(max-height:520px){
   .card{padding:16px 18px;font-size:15px}
   .card h1{font-size:34px}.card h2{font-size:24px}
@@ -75,7 +84,11 @@ const LANES = [270, 620, 950];
 const SHIP = {x: 640, y: 255};
 const HW_Y = 610, HIT_X = 150, PX_PER_S = 430;
 const ROW_Y = [HW_Y + 29, HW_Y + 83];
-const PERFECT = 0.075, GOOD = 0.16;
+let PERFECT = 0.075, GOOD = 0.16;
+const DIFFS = {
+  recruit: {name: 'Young Recruit', blurb: 'roomier timing, slower barges', perfect: .09, good: .2, travel: 1.25, fear: 1.2},
+  veteran: {name: 'Veteran', blurb: 'tight timing, faster barges', perfect: .07, good: .15, travel: 1, fear: 1}
+};
 
 const ROUNDS = [
   {name: "The Barges Come", sub: "An afternoon in September, 1814", bpm: 92, boats: 4, interval: 9, travel: 27,
@@ -205,13 +218,14 @@ const S = {
   mode: 'title', clock: 0, round: 0, mix: 0, score: 0, combo: 0, maxCombo: 0, meter: 0,
   lane: 1, sisX: LANES[1], running: 0, notes: [], ni: 0, boats: [], spawns: [], parts: [], rings: [], pops: [],
   schooners: [], shake: 0, origin: 0, e8: .3, schedK: 0, endT: -1, stats: null, animF: 0, animD: 0,
-  countIn: [], nextCannon: 6, militiaA: new Array(16).fill(0), best: store.get('armyoftwo.best', 0), paused: false,
-  cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, fog: 0, flash: 0, introT: 0, P: PALETTES[0]
+  countIn: [], nextCannon: 6, militiaA: new Array(16).fill(0), best: 0, diff: store.get('armyoftwo.diff', 'recruit'), paused: false,
+  cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, huzzahT: 0, fog: 0, flash: 0, introT: 0, P: PALETTES[0]
 };
 function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnt: false, lane: i, bob: Math.random() * 6})); }
 S.schooners = newSchooners();
-function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0}; }
+function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0, closeCalls: 0, closest: 0, huzzahs: 0, boss: false, panic: 0, maxMen: 0}; }
 
+function totalBoats(r) { let n = ROUNDS[r].boats; if (r >= 1) for (let i = 0; i < ROUNDS[r].boats - 1; i++) if (i % 3 === 2) n++; return n; }
 function buildChart(r) {
   const R = ROUNDS[r], e8 = S.e8, notes = [];
   const lastSpawn = 2 + (R.boats - 1) * R.interval;
@@ -237,6 +251,7 @@ function buildChart(r) {
 }
 
 function resetGame() {
+  const D = DIFFS[S.diff] || DIFFS.recruit; PERFECT = D.perfect; GOOD = D.good;
   S.score = 0; S.combo = 0; S.maxCombo = 0; S.meter = 0; S.round = 0; S.stats = newStats();
   S.schooners = newSchooners(); S.boats = []; S.parts = []; S.pops = [];
 }
@@ -255,7 +270,8 @@ function startRound(r) {
     let lane = order[i];
     if (lane == null) { do { lane = Math.floor(Math.random() * 3); } while (lane === prev && lane === prev2); }
     prev2 = prev; prev = lane;
-    S.spawns.push({t: 2 + i * R.interval + (i ? rand(-.8, .8) : 0), lane, done: false});
+    if (r >= 1 && i % 3 === 2 && i < R.boats - 1) { S.spawns.push({t: 2 + i * R.interval + .6, lane: (lane + 1 + Math.floor(Math.random() * 2)) % 3, done: false}); }
+    S.spawns.push({t: 2 + i * R.interval + (i ? rand(-.8, .8) : 0) + (r === 2 && i === R.boats - 1 ? 3 : 0), lane, done: false, boss: r === 2 && i === R.boats - 1});
   }
   S.countIn = [];
   for (let i = 0; i < 4; i++) {
@@ -298,10 +314,12 @@ function press(lane) {
     const perfect = bd <= PERFECT;
     best.st = 1; best.ht = S.clock;
     S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo);
+    const call = {10: 'Steady!', 25: 'Fearsome!', 50: 'Legendary!', 100: 'The whole county marches!'}[S.combo];
+    if (call) { pop(call, S.sisX, 418, '#ffe08a', 38); if (A) fanfare(A.currentTime + .05, [79, 83, 86]); }
     const mult = 1 + Math.min(2, Math.floor(S.combo / 10) * .5);
     S.score += Math.round((perfect ? 300 : 120) * mult);
     S.stats[perfect ? 'perfect' : 'good']++;
-    S.meter = clamp(S.meter + (perfect ? 5.5 : 3.2) + Math.min(3, S.combo * .06), 0, 100);
+    S.meter = clamp(S.meter + (perfect ? 3.6 : 2.2) + Math.min(2, S.combo * .04), 0, 100);
     if (A) { if (lane === 0) fifeTone(A.currentTime, best.midi + 12, S.e8 * 1.5, .2); else snare(A.currentTime, .38); }
     scare(perfect ? 1 : .55);
     if (perfect) {
@@ -326,7 +344,7 @@ function move(dir, abs) {
 
 const KEYMAP = {KeyF: () => press(0), KeyD: () => press(0), KeyJ: () => press(1), KeyK: () => press(1),
   ArrowLeft: () => move(-1), ArrowRight: () => move(1), KeyA: () => move(-1), KeyL: () => move(1),
-  Digit1: () => move(0, 0), Digit2: () => move(0, 1), Digit3: () => move(0, 2)};
+  Digit1: () => move(0, 0), Digit2: () => move(0, 1), Digit3: () => move(0, 2), Space: () => grandHuzzah()};
 addEventListener('keydown', e => {
   if (e.repeat) return;
   if (S.mode === 'intro') { e.preventDefault(); S.introT = Math.max(S.introT, 11.5); return; }
@@ -347,6 +365,7 @@ cv.addEventListener('pointerdown', e => {
   if (S.mode === 'title' && p.y >= HW_Y - 4) { press(p.y < (ROW_Y[0] + ROW_Y[1]) / 2 ? 0 : 1); return; }
   if (S.mode !== 'play') return;
   if (p.y < 70 && p.x > W - 80) { togglePause(); return; }
+  if (p.y < 80 && Math.abs(p.x - W / 2) < 190) { grandHuzzah(); return; }
   if (p.y >= HW_Y - 4) { press(p.y < (ROW_Y[0] + ROW_Y[1]) / 2 ? 0 : 1); return; }
   if (p.y > HORIZON) { let b = 0; for (let i = 1; i < 3; i++) if (Math.abs(LANES[i] - p.x) < Math.abs(LANES[b] - p.x)) b = i; move(0, b); }
 });
@@ -357,7 +376,7 @@ function scare(power) {
   for (const b of S.boats) {
     if (b.st !== 'row') continue;
     const d = Math.abs(b.lane - sl), prox = d === 0 ? 1 : d === 1 ? .12 : .02;
-    b.fear += .085 * power * prox * (.55 + S.meter / 100 * .95);
+    b.fear += .04 * power * prox * (.5 + S.meter / 100 * .85) * DIFFS[S.diff].fear / b.tough;
     b.shiver = .3;
     if (b.fear >= 1) flee(b);
   }
@@ -365,21 +384,39 @@ function scare(power) {
 function flee(b) {
   b.st = 'flee'; b.fear = 1;
   S.stats.repelled++; S.score += 1000;
+  S.stats.closest = Math.max(S.stats.closest, b.p);
+  if (b.boss) { S.stats.boss = true; S.score += 3000; }
+  if (b.p > .85) { S.score += 500; S.stats.closeCalls++; pop('Close call! +500', boatXY(b).x, boatXY(b).y - 10, '#ffb070', 28); }
   { const q = boatXY(b), s = boatScale(b), face = (LANES[b.lane] - SHIP.x) >= 0 ? 1 : -1;
     S.focus = {x: q.x, y: q.y - 30, until: S.clock + 1.3};
     S.parts.push({type: 'hat', x: q.x - 54 * s * face, y: q.y - 36 * s, vx: rand(-50, 50), vy: -150 * s - 60, life: 1.5, max: 1.5, size: 10 * s, rot: 0, vr: rand(-9, 9), c: '#111'});
     for (let i = 0; i < 12; i++) S.parts.push({type: 'splash', x: q.x + rand(-50, 50) * s, y: q.y + 6 * s, vx: rand(-40, 40), vy: rand(-90, -30), life: .7, max: .7, size: 1.5 + s, c: '#fff'}); }
-  pop('Retreat!', boatXY(b).x, boatXY(b).y - 70 * boatScale(b), '#ffffff', 34);
+  pop(b.boss ? 'The Admiral flees!' : 'Retreat!', boatXY(b).x, boatXY(b).y - 70 * boatScale(b), '#ffffff', 34);
   if (A) fanfare(A.currentTime + .05, [74, 79, 83]);
   for (let i = 0; i < 3; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 30, life: 1, lane: 2, big: true});
+  for (const o of S.boats) {
+    if (o === b || o.st !== 'row') continue;
+    const d = Math.abs(o.lane - b.lane);
+    o.fear += (d === 0 ? .2 : d === 1 ? .12 : .06) / o.tough; o.shiver = .5;
+    if (o.fear >= 1) { S.stats.panic++; flee(o); }
+  }
+}
+function grandHuzzah() {
+  if (S.mode !== 'play' || S.paused || S.meter < 99) return;
+  S.meter = 0; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
+  for (const b of S.boats) if (b.st === 'row') { b.fear += .34 / b.tough; b.shiver = .8; if (b.fear >= 1) flee(b); }
+  for (let i = 0; i < 4; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 60, life: 1.3, lane: 2, big: true});
+  pop('Grand Huzzah!', W / 2, 200, '#ffe08a', 60);
+  if (A) { fanfare(A.currentTime, [67, 71, 74, 79, 83, 86]); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
 }
 function boatXY(b) {
   const p = b.p, e = Math.pow(p, 1.15);
   return {x: lerp(SHIP.x + (b.lane - 1) * 46, LANES[b.lane] - 10, p), y: lerp(SHIP.y + 6, BEACH - 4, e)};
 }
 function boatScale(b) { return .32 + .88 * Math.pow(b.p, 1.05); }
-function spawnBoat(lane) {
-  S.boats.push({lane, p: 0, fear: 0, st: 'row', t: 0, shiver: 0, ph: Math.random() * 6, landT: 0, alpha: 0});
+function spawnBoat(lane, boss) {
+  S.boats.push({lane, p: 0, fear: 0, st: 'row', t: 0, shiver: 0, ph: Math.random() * 6, landT: 0, alpha: 0, boss: !!boss, tough: boss ? 1.9 : 1});
+  if (boss) { pop("The Admiral's own barge!", SHIP.x, SHIP.y - 60, '#ffe08a', 38); S.focus = {x: SHIP.x, y: SHIP.y, until: S.clock + 1.6}; if (A) boom(A.currentTime, .45, 55, .8); }
   const sx = SHIP.x + (lane - 1) * 30;
   for (let i = 0; i < 6; i++) S.parts.push({type: 'splash', x: sx + rand(-10, 10), y: SHIP.y + 6, vx: rand(-20, 20), vy: rand(-40, -15), life: .7, max: .7, size: 2, c: '#ffffff'});
 }
@@ -411,7 +448,7 @@ function update(dt) {
   else { S.sisX = target; S.running = Math.max(0, S.running - dt * 6); }
   S.animF = Math.max(0, S.animF - dt * 6); S.animD = Math.max(0, S.animD - dt * 7);
   S.shake = Math.max(0, S.shake - dt * 30);
-  S.flash = Math.max(0, S.flash - dt * .9);
+  S.flash = Math.max(0, S.flash - dt * .9); S.huzzahT = Math.max(0, S.huzzahT - dt);
   if (S.mode !== 'intro') S.fog = Math.max(0, S.fog - dt / 16);
   if (S.mode === 'intro') {
     S.introT += dt;
@@ -457,8 +494,9 @@ function update(dt) {
     }
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
     // spawns
-    for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane); }
-    S.meter = Math.max(0, S.meter - dt * 2.6);
+    for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane, s.boss); }
+    S.meter = Math.max(0, S.meter - dt * 2);
+    S.stats.maxMen = Math.max(S.stats.maxMen, Math.round(S.meter * 9.5));
   } else if (S.mode === 'title') {
     S.toy = Math.max(0, S.toy - dt * 10); S.meter = clamp(30 + Math.sin(t * .4) * 25 + S.toy, 0, 100);
   }
@@ -469,8 +507,8 @@ function update(dt) {
     b.t += dt; b.shiver = Math.max(0, b.shiver - dt); b.alpha = Math.min(1, b.alpha + dt * 2);
     if (b.st === 'row' && S.mode === 'play') {
       const d = Math.abs(b.lane - sl), prox = d === 0 ? 1 : 0;
-      b.fear = Math.min(.99, b.fear + dt * prox * S.meter / 100 * .014);
-      b.p += dt / R.travel * (1 - Math.min(b.fear, .95) * .55);
+      b.fear = Math.min(.99, b.fear + dt * prox * S.meter / 100 * .014 / b.tough);
+      b.p += dt / (R.travel * DIFFS[S.diff].travel * (b.boss ? 1.15 : 1)) * (1 - Math.min(b.fear, .95) * .55) * (S.meter < 15 ? 1.2 : 1);
       if (b.p >= 1) landBoat(b);
       if (Math.random() < dt * 14) { const q = boatXY(b), s = boatScale(b), f = (LANES[b.lane] - SHIP.x) >= 0 ? 1 : -1; S.parts.push({type: 'splash', x: q.x + f * 64 * s, y: q.y + 4 * s, vx: f * rand(10, 40) * s, vy: rand(-50, -20) * s, life: .5, max: .5, size: 1 + s * 1.4, c: '#fff'}); }
       if (Math.random() < dt * 8) { const q = boatXY(b), s = boatScale(b); S.parts.push({type: 'foam', x: q.x + rand(-40, 40) * s, y: q.y + 6 * s, vx: 0, vy: 0, life: 1, max: 1, size: 3 * s, c: '#fff'}); }
@@ -831,7 +869,7 @@ function drawBoat(c, P, b, t) {
   const facing = (LANES[b.lane] - SHIP.x) >= 0 ? 1 : -1;
   const shiver = b.shiver > 0 || b.fear > .6 ? Math.sin(t * 50) * 1.2 : 0;
   c.save(); c.globalAlpha = b.alpha;
-  c.translate(x + shiver * s, y); c.scale(s * facing * dir, s);
+  c.translate(x + shiver * s, y); const bs = b.boss ? 1.2 : 1; c.scale(s * facing * dir * bs, s * bs);
   // wake
   if (b.st !== 'landed') {
     c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 3;
@@ -839,7 +877,7 @@ function drawBoat(c, P, b, t) {
     c.globalAlpha = b.alpha;
   }
   // oars (far side)
-  const rate = b.st === 'flee' ? 9 : 4.5 + b.fear * 2;
+  const rate = b.st === 'flee' ? 9 : 4.5 + b.fear * 2 + (S.meter < 15 ? 2.5 : 0);
   const rowers = 5;
   c.strokeStyle = '#6b4a2e'; c.lineWidth = 3; c.lineCap = 'round';
   for (let i = 0; i < rowers; i++) {
@@ -879,13 +917,14 @@ function drawBoat(c, P, b, t) {
   c.beginPath(); c.moveTo(-66, -8); c.quadraticCurveTo(-60, 12, -40, 14); c.lineTo(46, 14); c.quadraticCurveTo(62, 6, 68, -12); c.closePath(); c.fill();
   c.fillStyle = '#7d5634'; c.fillRect(-64, -9, 130, 4);
   c.fillStyle = rgba(S.P.sunGlow, .35 + S.P.dusk * .25); c.fillRect(-64, -9, 130, 1.5);
+  if (b.boss) { c.fillStyle = '#e8c050'; c.fillRect(-64, -4, 130, 3); c.fillRect(-40, 4, 90, 2); c.fillStyle = '#7a1418'; c.fillRect(-30, -44, 60, 4); c.fillStyle = '#e8c050'; c.fillRect(-30, -45, 60, 1.5); }
   c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-56, 6, 104, 4);
   c.restore();
   // fear meter
   if (b.st === 'row' && b.fear > .02) {
     const bw = 70 * Math.max(.6, s), bx = x - bw / 2, by = y - 95 * s - 10;
     c.fillStyle = 'rgba(20,16,12,.55)'; rr(c, bx - 2, by - 2, bw + 4, 9, 4); c.fill();
-    c.fillStyle = b.fear > .7 ? '#ffe07a' : '#f4e7c6'; rr(c, bx, by, bw * b.fear, 5, 2.5); c.fill();
+    c.fillStyle = b.boss ? '#e8c050' : b.fear > .7 ? '#ffe07a' : '#f4e7c6'; rr(c, bx, by, bw * b.fear, 5, 2.5); c.fill();
     if (b.fear > .7) { c.fillStyle = '#ffe07a'; c.font = `${Math.round(22 * Math.max(.7, s))}px "IM Fell English SC", Georgia`; c.textAlign = 'center'; c.fillText('!', x, by - 6 + Math.sin(t * 10) * 2); }
   }
 }
@@ -924,7 +963,7 @@ function drawBackDune(c, P, t) {
     }
   }
   // phantom militia
-  const count = Math.round(S.meter / 100 * MILITIA.length);
+  const count = S.huzzahT > 0 ? MILITIA.length : Math.round(S.meter / 100 * MILITIA.length);
   for (let i = 0; i < MILITIA.length; i++) {
     const tgt = i < count ? 1 : 0;
     S.militiaA[i] = lerp(S.militiaA[i], tgt, .08);
@@ -944,7 +983,11 @@ function drawMilitiaman(c, x, y, a, i, t) {
   c.fillStyle = '#25385e'; c.beginPath(); c.moveTo(-9, 0); c.lineTo(-7, -34); c.lineTo(7, -34); c.lineTo(9, 0); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-7, -33); c.lineTo(7, -14); c.moveTo(7, -33); c.lineTo(-7, -14); c.stroke();
   c.fillStyle = '#e6c7a8'; c.beginPath(); c.arc(0, -40, 5.5, 0, Math.PI * 2); c.fill();
+  const lift = S.huzzahT > 0 ? Math.min(1, S.huzzahT * 2) * 16 : 0;
+  if (lift) { c.strokeStyle = '#25385e'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(-5, -30); c.lineTo(lift * .4 - 3, -46 - lift); c.stroke(); }
+  c.save(); c.translate(lift * .4, -lift); c.rotate(lift * .03);
   c.fillStyle = '#111'; c.beginPath(); c.moveTo(-10, -44); c.lineTo(0, -52); c.lineTo(10, -44); c.lineTo(0, -46); c.fill();
+  c.restore();
   c.strokeStyle = '#2b1d12'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(6, -6); c.lineTo(10, -62); c.stroke();
   c.strokeStyle = '#cfd6e0'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(10, -62); c.lineTo(10.6, -72); c.stroke();
   if (i === 7 && S.meter > 75) { // colours
@@ -1173,10 +1216,13 @@ function drawHUD(c, t) {
   panel(c, mx, 12, mw, 62);
   c.textAlign = 'center'; c.fillStyle = '#1d2f4f'; c.font = '18px "IM Fell English SC", Georgia';
   const men = Math.round(S.meter * 9.5);
-  c.fillText(men > 0 ? `The British hear ${men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35);
+  const ready = S.meter >= 99 && S.mode === 'play';
+  if (ready) { c.fillStyle = `rgba(110,27,28,${.75 + Math.sin(t * 8) * .25})`; c.fillText(touchUI() ? 'Grand Huzzah ready! Tap here!' : 'Grand Huzzah ready! Press SPACE!', W / 2, 35); }
+  else if (S.meter < 15 && S.mode === 'play' && S.boats.some(b => b.st === 'row')) { c.fillStyle = `rgba(158,42,43,${.8 + Math.sin(t * 6) * .2})`; c.fillText('The British grow bold! Play on!', W / 2, 35); }
+  else c.fillText(men > 0 ? `The British hear ${men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35);
   c.fillStyle = 'rgba(40,30,20,.25)'; rr(c, mx + 18, 46, mw - 36, 14, 7); c.fill();
   const gg = c.createLinearGradient(mx + 18, 0, mx + mw - 18, 0);
-  gg.addColorStop(0, '#2c4673'); gg.addColorStop(1, '#6f9de0');
+  if (ready) { gg.addColorStop(0, '#b8860b'); gg.addColorStop(1, '#ffe08a'); } else { gg.addColorStop(0, '#2c4673'); gg.addColorStop(1, '#6f9de0'); }
   c.fillStyle = gg; rr(c, mx + 18, 46, Math.max(14, (mw - 36) * S.meter / 100), 14, 7); c.fill();
   // right: schooners & barges
   panel(c, W - 290, 12, 276, 62);
@@ -1192,7 +1238,7 @@ function drawHUD(c, t) {
   const R = ROUNDS[S.round], left = S.spawns.filter(s => !s.done).length + S.boats.filter(b => b.st === 'row').length;
   c.textAlign = 'right'; c.fillStyle = '#6e1b1c'; c.font = '16px "IM Fell English SC", Georgia';
   c.fillText('Barges coming', W - 66, 33);
-  c.font = '26px "IM Fell English SC", Georgia'; c.fillText(`${left} / ${R.boats}`, W - 66, 62);
+  c.font = '26px "IM Fell English SC", Georgia'; c.fillText(`${left} / ${S.spawns.length}`, W - 66, 62);
   // pause button
   c.fillStyle = '#2a1a0e'; c.fillRect(W - 46, 30, 6, 22); c.fillRect(W - 34, 30, 6, 22);
   // count-in
@@ -1300,11 +1346,11 @@ function hide() { overlay.classList.add('hide'); }
 const touchUI = () => matchMedia('(pointer:coarse)').matches;
 function howTo() {
   return touchUI()
-    ? `<div class="how"><b>Fife</b><span>Tap the top music row when a gold note reaches the circle.</span><b>Drum</b><span>Tap the bottom row when a red drum note arrives.</span><b>Run</b><span>Tap a dune on the beach to dash there with your sister.</span></div>`
-    : `<div class="how"><b>Fife</b><span><kbd>F</kbd> when a gold note reaches the circle.</span><b>Drum</b><span><kbd>J</kbd> when a red drum note arrives.</span><b>Run</b><span><kbd>←</kbd> <kbd>→</kbd> or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to dash between the dunes (or click a dune).</span><b>Pause</b><span><kbd>P</kbd> or <kbd>Esc</kbd></span></div>`;
+    ? `<div class="how"><b>Fife</b><span>Tap the top music row when a gold note reaches the circle.</span><b>Drum</b><span>Tap the bottom row when a red drum note arrives.</span><b>Run</b><span>Tap a dune on the beach to dash there with your sister.</span><b>Huzzah!</b><span>When the militia meter turns gold, tap it for a Grand Huzzah that frightens every barge.</span></div>`
+    : `<div class="how"><b>Fife</b><span><kbd>F</kbd> when a gold note reaches the circle.</span><b>Drum</b><span><kbd>J</kbd> when a red drum note arrives.</span><b>Run</b><span><kbd>←</kbd> <kbd>→</kbd> or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to dash between the dunes (or click a dune).</span><b>Huzzah!</b><span>When the militia meter turns gold, press <kbd>Space</kbd> for a Grand Huzzah that frightens every barge.</span><b>Pause</b><span><kbd>P</kbd> or <kbd>Esc</kbd></span></div>`;
 }
 function titleScreen() {
-  S.mode = 'title';
+  S.mode = 'title'; S.best = store.get(bestKey(), 0);
   S.boats = [{lane: 0, p: .35, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
   show(`<h1>The Army of Two</h1>
     <div class="sub">Scituate Harbor, Massachusetts · 1814</div>
@@ -1314,9 +1360,12 @@ function titleScreen() {
     <p>Play <i>Yankee Doodle</i> in time. Every good note makes the redcoats believe a whole army of militia is hiding in the cedars. Scare each barge before it reaches the beach.</p>
     ${howTo()}
     <div class="small" style="margin:-6px 0 12px">Warm up first: ${touchUI() ? 'tap the music rows below' : 'press <kbd>F</kbd> and <kbd>J</kbd>'} to play the tune.</div>
+    <div class="diff">${Object.entries(DIFFS).map(([k, d]) => `<button class="pill${S.diff === k ? ' on' : ''}" data-act="d_${k}">${d.name}<small>${d.blurb}</small></button>`).join('')}</div>
     <button class="btn" data-act="go">Sound the Alarm</button>
-    ${S.best ? `<div class="small">Best score: ${S.best.toLocaleString()}</div>` : ''}`,
-    {go: () => { resetGame(); startIntro(); }});
+    ${S.best ? `<div class="small">Best score as ${DIFFS[S.diff].name}: ${S.best.toLocaleString()}</div>` : ''}`,
+    {go: () => { resetGame(); startIntro(); },
+     d_recruit: () => { S.diff = 'recruit'; store.set('armyoftwo.diff', S.diff); titleScreen(); },
+     d_veteran: () => { S.diff = 'veteran'; store.set('armyoftwo.diff', S.diff); titleScreen(); }});
 }
 function startIntro() {
   hide(); S.mode = 'intro'; S.introT = 0; S.boats = []; S.fog = .9;
@@ -1328,7 +1377,7 @@ function roundIntro(r) {
   const R = ROUNDS[r];
   show(`<div class="sub">Round ${r + 1} of 3</div><h2>${R.name}</h2><div class="sub">${R.sub}</div>
     <div class="rule"></div>
-    <p>${R.boats} barges will row for the harbor. ${R.tip}</p>
+    <p>${totalBoats(r)} barges will row for the harbor. ${R.tip}</p>
     <button class="btn" data-act="go">Strike Up the Tune</button>`,
     {go: () => { hide(); startRound(r); }});
 }
@@ -1354,7 +1403,26 @@ function endRound() {
     <button class="btn" data-act="go">Onward</button>`,
     {go: () => roundIntro(S.round + 1)});
 }
-function saveBest() { if (S.score > S.best) { S.best = S.score; store.set('armyoftwo.best', S.best); return true; } return false; }
+const bestKey = () => 'armyoftwo.best.' + S.diff;
+function saveBest() { S.best = store.get(bestKey(), 0); if (S.score > S.best) { S.best = S.score; store.set(bestKey(), S.best); return true; } return false; }
+function gazette(won) {
+  const st = S.stats, saved = S.schooners.filter(s => !s.burnt).length, yards = Math.max(5, Math.round((1 - st.closest) * 400));
+  let head;
+  if (!won) head = 'Fire in Scituate Harbor';
+  else if (saved === 3 && st.miss === 0) head = 'Not One Note Astray! Redcoats Flee';
+  else if (saved === 3) head = 'Not a Ship Lost at Scituate';
+  else if (st.boss) head = "Admiral's Barge Flees Scituate";
+  else head = 'Redcoats Routed at Scituate';
+  const L = [];
+  L.push(`Officers aboard <i>La Hogue</i> put the hidden American force at no fewer than <b>${Math.max(st.maxMen, 10).toLocaleString()} men</b>.`);
+  if (st.closest > .6) L.push(`One barge came within <b>${yards} yards</b> of the beach before its crew lost their nerve.`);
+  if (st.panic) L.push(`<b>${st.panic}</b> ${st.panic === 1 ? 'barge' : 'barges'} turned back in a panic after seeing comrades flee.`);
+  if (st.huzzahs) L.push(`Witnesses report ${st.huzzahs === 1 ? 'a thunderous cheer' : st.huzzahs + ' thunderous cheers'} rolling over the dunes.`);
+  if (st.boss) L.push(`The Admiral's own barge was seen beating a hasty retreat.`);
+  if (st.landed) L.push(`${st.landed} ${st.landed === 1 ? 'barge' : 'barges'} reached the shore, and ${3 - saved} of the town's ships ${3 - saved === 1 ? 'was' : 'were'} lost to fire.`);
+  L.push(won ? 'Of the musicians responsible, nothing is yet known.' : 'Townsfolk say a fife was heard, but the redcoats grew bold.');
+  return `<div class="gazette"><div class="mast">The South Shore Gazette</div><div class="date">Scituate, September 1814 · ${DIFFS[S.diff].name} edition</div><div class="head">${head}</div><p>${L.join(' ')}</p></div>`;
+}
 function victory() {
   const rec = saveBest(), st = S.stats, saved = S.schooners.filter(s => !s.burnt).length;
   const hits = st.perfect + st.good, acc = Math.round(100 * hits / Math.max(1, hits + st.miss));
@@ -1366,6 +1434,7 @@ function victory() {
       <div class="stat"><div class="n">${saved}/3</div><div class="l">ships saved</div></div>
       <div class="stat"><div class="n">${acc}%</div><div class="l">notes in time</div></div>
     </div>
+    ${gazette(true)}
     <p><b>The true story.</b> In June 1814, during the War of 1812, British sailors raided Scituate Harbor and burned ten ships. Later that year the warship HMS <i>La Hogue</i> returned. Rebecca and Abigail Bates, the daughters of lighthouse keeper Simeon Bates, saw the barges coming and had no time to fetch help.</p>
     <p>So they hid behind the cedars and dunes with a fife and a drum and played <i>Yankee Doodle</i> as loudly as they could. The British heard what sounded like a militia marching to the shore and rowed back to their ship. People in Scituate have called the sisters "The American Army of Two" ever since. You can still visit Scituate Light today.</p>
     <button class="btn" data-act="again">Play Again</button><button class="btn alt" data-act="home">Title</button>`,
@@ -1381,6 +1450,7 @@ function defeat() {
       <div class="stat"><div class="n">${S.stats.repelled}</div><div class="l">barges repelled</div></div>
       <div class="stat"><div class="n">${S.round + 1}</div><div class="l">round reached</div></div>
     </div>
+    ${gazette(false)}
     <p>Tip: run to the dune in front of the closest barge. Your music frightens the boat straight ahead far more than the ones down the beach.</p>
     <button class="btn" data-act="again">Try Again</button><button class="btn alt" data-act="home">Title</button>`,
     {again: () => { resetGame(); roundIntro(0); }, home: titleScreen});
