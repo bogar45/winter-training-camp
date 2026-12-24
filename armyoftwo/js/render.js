@@ -13,6 +13,7 @@ function render(t) {
   const fx = clamp(S.cam.x, hx, W - hx), fy = clamp(S.cam.y, hy, HW_Y - hy);
   cx.translate(CX, CY); cx.scale(z, z); cx.translate(-fx, -fy);
   if (!SkySea.draw(cx, P, t, {x: fx, y: fy, z})) { drawSky(cx, P, t); drawSea(cx, P, t); }
+  drawSkyExtras(cx, P, t);
   drawFrigateReflection(cx, P, t);
   drawFrigate(cx, P, t);
   Story.drawLayer(cx, P, t, 'sea');

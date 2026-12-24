@@ -64,6 +64,9 @@ function drawSky(c, P, t) {
       }
     }
   }
+}
+// Drawn over the sky and sea whichever painter made them (WebGL or 2D): gulls and the far headland.
+function drawSkyExtras(c, P, t) {
   // gulls
   c.strokeStyle = P.dusk > .5 ? 'rgba(40,30,50,.8)' : 'rgba(60,60,70,.8)'; c.lineWidth = 1.8; c.lineCap = 'round';
   for (const gl of GULLS) {
