@@ -5,7 +5,7 @@ const S = {
   lane: 1, sisX: LANES[1], running: 0, notes: [], ni: 0, boats: [], spawns: [], parts: [], rings: [], pops: [],
   schooners: [], shake: 0, origin: 0, e8: .3, schedK: 0, endT: -1, stats: null, animF: 0, animD: 0,
   countIn: [], nextCannon: 6, militiaA: new Array(16).fill(0), best: 0, diff: store.get('armyoftwo.diff', 'recruit'), paused: false,
-  cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, huzzahT: 0, fog: 0, flash: 0, introT: 0, P: PALETTES[0]
+  cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, huzzahT: 0, fog: 0, flash: 0, P: PALETTES[0]
 };
 function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnt: false, lane: i, bob: Math.random() * 6})); }
 S.schooners = newSchooners();

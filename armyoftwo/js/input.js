@@ -52,6 +52,14 @@ function press(lane) {
   }
 }
 
+// The sisters dash between the three dunes (called every frame from update()).
+function updateSisters(dt) {
+  const target = LANES[S.lane];
+  const dx = target - S.sisX;
+  if (Math.abs(dx) > 1) { S.sisX += Math.sign(dx) * Math.min(Math.abs(dx), 1500 * dt); S.running = 1; }
+  else { S.sisX = target; S.running = Math.max(0, S.running - dt * 6); }
+}
+
 function move(dir, abs) {
   if (S.mode !== 'play' || S.paused) return;
   const nl = abs != null ? abs : clamp(S.lane + dir, 0, 2);
@@ -63,7 +71,7 @@ const KEYMAP = {KeyF: () => press(0), KeyD: () => press(0), KeyJ: () => press(1)
   Digit1: () => move(0, 0), Digit2: () => move(0, 1), Digit3: () => move(0, 2), Space: () => grandHuzzah()};
 addEventListener('keydown', e => {
   if (e.repeat) return;
-  if (S.mode === 'intro') { e.preventDefault(); S.introT = Math.max(S.introT, 11.5); return; }
+  if (S.mode === 'story') { e.preventDefault(); Story.skip(); return; }
   if ((e.code === 'Enter' || e.code === 'Space') && !overlay.classList.contains('hide')) {
     const b = card.querySelector('.btn'); if (b) { e.preventDefault(); b.click(); } return;
   }
@@ -76,7 +84,7 @@ let view = {s: 1, ox: 0, oy: 0, dpr: 1};
 function toWorld(e) { return {x: (e.clientX * view.dpr - view.ox) / (view.s * view.dpr), y: (e.clientY * view.dpr - view.oy) / (view.s * view.dpr)}; }
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (S.mode === 'intro') { S.introT = Math.max(S.introT, 11.5); return; }
+  if (S.mode === 'story') { Story.skip(); return; }
   const p = toWorld(e);
   if (S.mode === 'title' && p.y >= HW_Y - 4) { press(p.y < (ROW_Y[0] + ROW_Y[1]) / 2 ? 0 : 1); return; }
   if (S.mode !== 'play') return;

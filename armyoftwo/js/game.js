@@ -71,25 +71,15 @@ function update(dt) {
   S.mix = lerp(S.mix, S.round, 1 - Math.exp(-dt * .6));
   if (Math.abs(S.mix - S.round) < .001) S.mix = S.round;
 
-  const target = LANES[S.lane];
-  const dx = target - S.sisX;
-  if (Math.abs(dx) > 1) { S.sisX += Math.sign(dx) * Math.min(Math.abs(dx), 1500 * dt); S.running = 1; }
-  else { S.sisX = target; S.running = Math.max(0, S.running - dt * 6); }
+  updateSisters(dt);
   S.animF = Math.max(0, S.animF - dt * 6); S.animD = Math.max(0, S.animD - dt * 7);
   S.shake = Math.max(0, S.shake - dt * 30);
   S.flash = Math.max(0, S.flash - dt * .9); S.huzzahT = Math.max(0, S.huzzahT - dt);
-  if (S.mode !== 'intro') S.fog = Math.max(0, S.fog - dt / 16);
-  if (S.mode === 'intro') {
-    S.introT += dt;
-    if (S.introT > 6.6 && !S.boats.length) for (const l of [0, 2]) { spawnBoat(l); S.boats[S.boats.length - 1].st = 'demo'; }
-    for (const b of S.boats) if (b.st === 'demo') b.p = Math.min(.25, b.p + dt * .02);
-    if (S.introT >= 11.5) roundIntro(0);
-  }
-  // camera
-  if (S.mode === 'intro') {
-    const k = easeIO(clamp(S.introT / 9.5, 0, 1));
-    S.cam = {x: lerp(1150, CX, k), y: lerp(272, CY, k), z: lerp(2.6, 1, k)};
-  } else {
+  if (S.mode !== 'story') S.fog = Math.max(0, S.fog - dt / 16);
+  sceneUpdate(dt);
+  // cutscenes drive their own camera, actors and timeline
+  if (S.mode === 'story') Story.update(dt);
+  else {
     let tz = 1, tx = CX, ty = CY;
     if (S.focus && S.clock < S.focus.until) { tz = 1.09; tx = S.focus.x; ty = S.focus.y; }
     const k = 1 - Math.exp(-dt * 3.5);

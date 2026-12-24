@@ -1,5 +1,7 @@
 'use strict';
 /* The Army of Two: scene drawing */
+// Per-frame visual-only state (flags, gulls, wakes...). Called from update() every frame, in every mode.
+function sceneUpdate(dt) {}
 const CLOUDS = Array.from({length: 9}, (_, i) => ({x: hash(i) * 1500 - 100, y: 40 + hash(i + 9) * 140, s: .6 + hash(i + 3) * .9, v: 4 + hash(i + 5) * 8,
   puffs: Array.from({length: 6}, (_, k) => ({dx: (k - 2.5) * 34 + hash(i * 7 + k) * 20, dy: -hash(i * 3 + k) * 26, r: 30 + hash(i * 5 + k) * 26}))}));
 const CEDARS = [30, 98, 160, 462, 515, 818, 858, 1150, 1248].map((x, i) => ({x, h: 62 + hash(i + 40) * 46, w: 22 + hash(i + 60) * 12}));

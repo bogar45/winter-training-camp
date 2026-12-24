@@ -25,15 +25,13 @@ function titleScreen() {
     <div class="small" style="margin:-6px 0 12px">Warm up first: ${touchUI() ? 'tap the music rows below' : 'press <kbd>F</kbd> and <kbd>J</kbd>'} to play the tune.</div>
     <div class="diff">${Object.entries(DIFFS).map(([k, d]) => `<button class="pill${S.diff === k ? ' on' : ''}" data-act="d_${k}">${d.name}<small>${d.blurb}</small></button>`).join('')}</div>
     <button class="btn" data-act="go">Sound the Alarm</button>
+    ${Settings.titleButton()}
     ${S.best ? `<div class="small">Best score as ${DIFFS[S.diff].name}: ${S.best.toLocaleString()}</div>` : ''}`,
-    {go: () => { resetGame(); startIntro(); },
+    {go: () => { resetGame(); startIntro(); }, settings: () => Settings.open(titleScreen),
      d_recruit: () => { S.diff = 'recruit'; store.set('armyoftwo.diff', S.diff); titleScreen(); },
      d_veteran: () => { S.diff = 'veteran'; store.set('armyoftwo.diff', S.diff); titleScreen(); }});
 }
-function startIntro() {
-  hide(); S.mode = 'intro'; S.introT = 0; S.boats = []; S.fog = .9;
-  S.cam = {x: 1150, y: 272, z: 2.6}; S.nextCannon = S.clock + 7.4;
-}
+function startIntro() { Story.play('prologue', () => roundIntro(0)); }
 function roundIntro(r) {
   S.mode = 'between'; S.round = r; S.e8 = 60 / ROUNDS[r].bpm / 2;
   if (r === 0) S.boats = [];

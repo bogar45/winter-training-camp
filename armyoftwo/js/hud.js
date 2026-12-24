@@ -139,22 +139,3 @@ function drawPops(c) {
     c.fillStyle = rgba(p.c, a); c.fillText(p.text, p.x, p.y);
   }
 }
-
-function drawCaption(c, t) {
-  if (S.mode !== 'intro') return;
-  const lines = [[.4, 3.8, 'Scituate Light · September 1814'],
-    [3.9, 7.2, 'Rebecca and Abigail Bates keep watch from the lantern gallery…'],
-    [7.3, 11.5, 'A British warship. And she is lowering her barges.']];
-  for (const [a, b, txt] of lines) {
-    const it = S.introT; if (it < a || it > b) continue;
-    c.globalAlpha = clamp(Math.min((it - a) / .5, (b - it) / .5), 0, 1);
-    c.font = 'italic 30px "IM Fell English", Georgia'; c.textAlign = 'center';
-    const w = c.measureText(txt).width + 60;
-    c.fillStyle = 'rgba(244,231,198,.92)'; rr(c, W / 2 - w / 2, 520, w, 54, 6); c.fill();
-    c.strokeStyle = 'rgba(90,58,30,.7)'; c.lineWidth = 1.5; rr(c, W / 2 - w / 2 + 3, 523, w - 6, 48, 4); c.stroke();
-    c.fillStyle = '#2a1a0e'; c.fillText(txt, W / 2, 556);
-    c.globalAlpha = 1;
-  }
-  c.font = 'italic 17px "IM Fell English", Georgia'; c.fillStyle = '#4a2e14'; c.textAlign = 'center';
-  c.fillText(touchUI() ? 'Tap anywhere to skip' : 'Press any key to skip', W / 2, H - 30);
-}

@@ -12,10 +12,10 @@ function render(t) {
   const z = S.cam.z, hx = CX / z, hy = CY / z;
   const fx = clamp(S.cam.x, hx, W - hx), fy = clamp(S.cam.y, hy, HW_Y - hy);
   cx.translate(CX, CY); cx.scale(z, z); cx.translate(-fx, -fy);
-  drawSky(cx, P, t);
-  drawSea(cx, P, t);
+  if (!SkySea.draw(cx, P, t, {x: fx, y: fy, z})) { drawSky(cx, P, t); drawSea(cx, P, t); }
   drawFrigateReflection(cx, P, t);
   drawFrigate(cx, P, t);
+  Story.drawLayer(cx, P, t, 'sea');
   const boats = S.boats.slice().sort((a, b) => a.p - b.p);
   for (const b of boats) if (b.p < .82) drawBoat(cx, P, b, t);
   drawParticles(cx, 'back');
@@ -25,13 +25,14 @@ function render(t) {
   drawFireGlow(cx, t);
   drawShore(cx, P, t);
   drawLighthouse(cx, P, t);
-  if (S.mode === 'intro') { drawSister(cx, 1160, 280, 0, t, .3); drawSister(cx, 1216, 280, 1, t + .3, .3); }
+  Story.drawLayer(cx, P, t, 'shore');
   drawBackDune(cx, P, t);
   drawRings(cx);
-  if (S.mode !== 'intro') { drawSister(cx, S.sisX - 32, 616, 0, t); drawSister(cx, S.sisX + 34, 619, 1, t + .3); }
+  if (S.mode !== 'story') { drawSister(cx, S.sisX - 32, 616, 0, t); drawSister(cx, S.sisX + 34, 619, 1, t + .3); }
   drawFrontDune(cx, P, t);
   if (P.dusk > .6) drawFireflies(cx, P, t);
   drawParticles(cx, 'mid');
+  Story.drawLayer(cx, P, t, 'front');
   drawPops(cx);
   cx.restore();
   // colour grade: warm tint, landing flash, sepia vignette
@@ -46,6 +47,6 @@ function render(t) {
   if (!paperPat) paperPat = cx.createPattern(PAPER, 'repeat');
   cx.save(); cx.globalCompositeOperation = 'multiply'; cx.globalAlpha = .6; cx.fillStyle = paperPat; cx.fillRect(0, 0, W, H); cx.restore();
   drawHUD(cx, t);
-  drawCaption(cx, t);
+  Story.drawOverlay(cx, t);
   cx.restore();
 }
