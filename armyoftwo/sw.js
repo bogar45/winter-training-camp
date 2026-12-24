@@ -1,6 +1,6 @@
 // Offline cache. Serves the cached copy right away and refreshes it in the background.
 const CACHE = 'armyoftwo-v2';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png', './js/config.js', './js/palettes.js', './js/util.js', './js/settings.js', './js/audio.js', './js/state.js', './js/input.js', './js/game.js', './js/scene.js', './js/gl-sky-sea.js', './js/hud.js', './js/render.js', './js/screens.js', './js/story.js', './js/main.js'];
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png', './js/config.js', './js/palettes.js', './js/util.js', './js/settings.js', './js/audio.js', './js/state.js', './js/input.js', './js/game.js', './js/scene.js', './js/art-land.js', './js/art-ships.js', './js/art-people.js', './js/gl-sky-sea.js', './js/hud.js', './js/render.js', './js/screens.js', './js/story.js', './js/main.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
