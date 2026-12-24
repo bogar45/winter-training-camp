@@ -22,18 +22,19 @@ const Story = {
     if (this.t >= this.len) this.finish();
   },
   skip() { if (this.active) this.t = Math.max(this.t, this.len); },
+  stop() { this.active = false; this.onDone = null; },
   finish() {
     if (!this.active) return;
     this.active = false; const f = this.onDone; this.onDone = null;
     if (f) f();
   },
   drawLayer(c, P, t, layer) {
-    if (!this.active) return;
+    if (!this.active || S.mode !== 'story') return;
     const sc = STORY_SCENES[this.id];
     if (sc && sc.draw) sc.draw(this, c, P, t, layer);
   },
   drawOverlay(c, t) {
-    if (!this.active) return;
+    if (!this.active || S.mode !== 'story') return;
     const sc = STORY_SCENES[this.id];
     if (sc && sc.captions) drawStoryCaptions(c, sc.captions, this.t);
     c.font = 'italic 17px "IM Fell English", Georgia'; c.fillStyle = '#4a2e14'; c.textAlign = 'center';
