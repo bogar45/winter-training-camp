@@ -237,7 +237,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .keypad button{font-family:var(--f-mono);font-weight:700;font-size:26px;padding:14px 0;border-radius:12px;border:1px solid var(--line-strong);background:var(--panel-3);color:var(--ink);box-shadow:0 3px 0 #0b2747}
 .keypad button:active{transform:translateY(2px);box-shadow:0 1px 0 #0b2747}
-.keypad .enter{grid-column:span 3;background:var(--accent);color:var(--accent-ink);box-shadow:0 3px 0 var(--accent-deep);font-family:var(--f-display);text-transform:uppercase;letter-spacing:.1em;font-size:22px}
+.keypad .enter{grid-column:span 2;background:var(--accent);color:var(--accent-ink);box-shadow:0 3px 0 var(--accent-deep);font-family:var(--f-display);text-transform:uppercase;letter-spacing:.1em;font-size:22px}
 .combo{font-family:var(--f-display);font-weight:700;color:var(--gold);font-size:22px}
 .flash-ok{animation:fok .35s}
 @keyframes fok{0%{color:var(--good);transform:scale(1.08)}100%{transform:none}}
@@ -293,7 +293,45 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .pix{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;width:min(300px,100%);margin:0 auto}
 .pix div{aspect-ratio:1;display:grid;place-items:center;font-family:var(--f-mono);font-size:12px;border-radius:2px;max-width:100%}
 
+/* Garage + Season 2 widgets */
+.garage{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:18px}
+.bay{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg-deep);color:var(--ink);min-width:0;text-align:center}
+.bay .robot-wrap{width:58px}
+.bay.big .robot-wrap{width:70px}
+.bay b{font-family:var(--f-display);font-size:14px;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bay span{font-family:var(--f-mono);font-size:11px;color:var(--ink-faint);line-height:1.2}
+.bay.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--panel)}
+.bay.done span{color:var(--good)}
+.bay:disabled{cursor:default;opacity:.75}
+.bay:not(:disabled):hover{border-color:var(--accent)}
+.hover{animation:hov 2.2s ease-in-out infinite}
+@keyframes hov{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+.flame{animation:flame .18s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center top}
+@keyframes flame{from{transform:scaleY(.7);opacity:.75}to{transform:scaleY(1.15);opacity:1}}
+.needle{transform-box:view-box;animation:needle 2.4s ease-in-out infinite alternate}
+@keyframes needle{from{transform:rotate(-50deg)}to{transform:rotate(50deg)}}
+.ping{animation:ping 1.8s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes ping{from{transform:scale(.3);opacity:1}to{transform:scale(1.5);opacity:0}}
+.scan{animation:scan 2.2s ease-in-out infinite alternate}
+@keyframes scan{to{transform:translateX(28px)}}
+.pair-in{width:96px}
+.challenge-tag{color:var(--gold)}
+.tbranch{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1;min-width:0}
+.tkids{display:flex;gap:10px;width:100%;align-items:flex-start}
+.tkids > div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.tnode{border:1px solid var(--line-strong);border-radius:12px;padding:8px;background:var(--bg-deep);display:flex;flex-direction:column;gap:6px;align-items:center;max-width:100%}
+.tnode.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tnode.leaf{border-color:var(--good)}
+.tbots{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.tbot{display:inline-flex;flex-direction:column;align-items:center;font-family:var(--f-mono);font-size:10px;color:var(--ink-dim)}
+.tq{font-family:var(--f-mono);font-size:12px;color:var(--cyan);text-align:center}
+.tq.good{color:var(--good)}
+.tq-pick{display:flex;flex-direction:column;gap:6px;width:100%}
+.tq-pick .chip{font-size:13px;text-align:left}
+.tq-pick .chip:disabled{opacity:.4}
 @media (max-width:760px){
+  .garage{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:104px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
+  .bay{scroll-snap-align:start}
   .hero{grid-template-columns:1fr;text-align:center;padding:18px}
   .hero .lead{margin-inline:auto}
   .hero .robot-wrap{max-width:200px}
@@ -365,7 +403,7 @@ const KEY = 'botlab.v1';
 function defaults() {
   return { name: '', robot: '', color: '#ff8a3d', xp: 0, missions: {}, sound: true, unlockAll: false,
     streak: { last: '', count: 0 }, speedBest: 0, fermi: {}, fermiStars: 0,
-    stats: { problems: 0, correct: 0, sec: 0, days: {} }, cert: false };
+    stats: { problems: 0, correct: 0, sec: 0, days: {} }, cert: false, season: 1, robot2: '', color2: '#2ec4b6', cert2: false };
 }
 let S = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && typeof s === 'object') { const d = defaults(); return Object.assign(d, s, { stats: Object.assign(d.stats, s.stats || {}), streak: Object.assign(d.streak, s.streak || {}) }); } } catch (e) {} return defaults(); })();
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
@@ -388,8 +426,18 @@ function addXP(n) {
   const bar = $('.xpbar i'); if (bar) refreshTopbar();
 }
 function logProblem(correct) { S.stats.problems++; if (correct) S.stats.correct++; dayRec().problems++; save(); }
-function missionUnlocked(i) { return S.unlockAll || i === 0 || (S.missions[MISSIONS[i - 1].id] || {}).done; }
-function partsOn() { const p = {}; MISSIONS.forEach(m => { if ((S.missions[m.id] || {}).done) p[m.part] = true; }); return p; }
+/* Seasons: each robot in the garage is one season of 6 missions. */
+const isDone = m => !!(S.missions[m.id] || {}).done;
+const seasonOf = m => m.season || 1;
+function listFor(season) { return season === 2 ? MISSIONS2 : MISSIONS; }
+function allMissions() { return MISSIONS.concat(MISSIONS2); }
+function seasonOpen(season) { return season === 1 || S.unlockAll || listFor(season - 1).every(isDone); }
+function missionUnlocked(m) { const L = listFor(seasonOf(m)), i = L.indexOf(m); if (S.unlockAll) return true; if (!seasonOpen(seasonOf(m))) return false; return i === 0 || isDone(L[i - 1]); }
+function partsOn(season = 1) { const p = {}; listFor(season).forEach(m => { if (isDone(m)) p[m.part] = true; }); return p; }
+function botName(season) { return (season === 2 ? S.robot2 : S.robot) || 'Robot'; }
+function botSVG(season, parts, opts = {}) { return season === 2 ? robot2SVG(parts, opts) : robotSVG(parts, opts); }
+const starsIn = season => listFor(season).reduce((a, m) => a + ((S.missions[m.id] || {}).stars || 0), 0);
+let CUR_SEASON = 1;
 /* active-time tracker: counts time while the page is visible and the player touched something in the last 90 s */
 let lastInteract = Date.now();
 ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { lastInteract = Date.now(); }, { passive: true }));
@@ -538,44 +586,67 @@ function screenOnboarding() {
 }
 
 /* ============================== Home ============================== */
+const HOME_LINES = {
+  1: n => [`My brain is empty, ${n}. Teach me something!`, `1 upgrade installed. I can make smart decisions now. More, please!`, `2 upgrades! I feel powerful. What's next?`, `Nobody can read our messages now. Let's keep going!`, `I can SEE! Now teach me how to learn by myself.`, `I can learn from my mistakes. One upgrade left: my voice!`, `Fully built! Thanks to you, I know the core ideas of AI.`],
+  2: n => [`Systems online, ${n}! I'm robot #2. My missions are tougher. Ready?`, `My Meaning Radar works! I know "puppy" and "dog" go together.`, `I can find groups with no labels. What's next?`, `I ask smart yes/no questions now. Time for a brain cell!`, `My Neuron Core is humming. Teach me not to fool myself.`, `I know memorizing isn't learning. Last upgrade: let's fly!`, `I can fly and learn from rewards! I'm a real machine-learning robot.`]
+};
+function garageHTML(sel) {
+  const bay = (season, cls, art, title, sub, dis) => `<button class="bay ${cls}" ${dis ? 'disabled' : `data-season="${season}"`}><div class="robot-wrap">${art}</div><b>${title}</b><span>${sub}</span></button>`;
+  const b = [];
+  [1, 2].forEach(n => {
+    const L = listFor(n), d = L.filter(isDone).length, open = seasonOpen(n), named = n === 1 || S.robot2;
+    b.push(bay(n, (sel === n ? 'on ' : '') + (d === 6 ? 'done' : ''), open && named ? botSVG(n, partsOn(n), { still: true }) : blueprintSVG(), `#${n} ${open && named ? esc(botName(n)) : open ? 'New robot' : 'Locked'}`, !open ? `Finish #${n - 1}` : !named ? 'Ready to build' : d === 6 ? 'Built ✓' : `${d}/6 parts`, !open));
+  });
+  [3, 4, 5].forEach(n => b.push(bay(n, '', blueprintSVG(), `#${n} Blueprint`, 'Coming soon', true)));
+  b.push(bay(6, 'big', blueprintSVG(true), 'Mega Bot', 'Build 5 robots', true));
+  return `<div class="section-h" style="margin-top:0;flex-wrap:wrap;gap:4px 12px"><h3>Robot garage</h3><span class="dim mono" style="font-size:13px">Finish a robot to unlock the next. Build 5 to unlock the Mega Bot.</span></div><div class="garage">${b.join('')}</div>`;
+}
+function newRobotHTML() {
+  const colors = ['#2ec4b6', '#9b7bff', '#ff6b7a', '#5b8cff', '#ffd166', '#ff8a3d'];
+  return `<section class="card hero"><div class="robot-wrap" id="nbprev">${robot2SVG({}, { color: S.color2 || colors[0] })}</div><div class="stack">
+    <span class="tag">Robot #2 · New build</span><h2>A new robot shell just arrived.</h2>
+    <p class="lead">Robot #2 learns machine learning: word maps, finding groups, decision trees, neural networks, and learning from rewards. The math is a step harder. Name it and pick its paint.</p>
+    <div class="field"><label class="label" for="rb2">Robot name</label><input id="rb2" maxlength="16" autocomplete="off" placeholder="e.g. Nova, Echo, Rook"></div>
+    <div class="field"><span class="label">Paint color</span><div class="swatches" style="justify-content:flex-start">${colors.map(c => `<button class="swatch ${c === (S.color2 || colors[0]) ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div></div>
+    <div class="row"><button class="btn primary lg" id="pw2">Power on</button></div></div></section>`;
+}
 function screenHome() {
-  const p = partsOn();
-  const doneCount = MISSIONS.filter(m => (S.missions[m.id] || {}).done).length;
-  const nextIdx = MISSIONS.findIndex((m, i) => !(S.missions[m.id] || {}).done && missionUnlocked(i));
+  if (!seasonOpen(S.season || 1)) S.season = 1;
+  const season = S.season || 1; CUR_SEASON = season;
+  const L = listFor(season), p = partsOn(season);
+  const doneCount = L.filter(isDone).length;
+  const nextM = L.find(m => !isDone(m) && missionUnlocked(m));
   const fermiDone = S.fermi[today()];
-  const lines = [
-    `My brain is empty, ${esc(S.name)}. Teach me something!`,
-    `1 upgrade installed. I can make smart decisions now. More, please!`,
-    `2 upgrades! I feel powerful. What's next?`,
-    `Nobody can read our messages now. Let's keep going!`,
-    `I can SEE! Now teach me how to learn by myself.`,
-    `I can learn from my mistakes. One upgrade left: my voice!`,
-    `Fully built! Thanks to you, I know the core ideas of AI.`
-  ];
+  const nm = esc(botName(season));
+  const needName = season === 2 && !S.robot2;
+  const s1Done = MISSIONS.every(isDone);
   app.innerHTML = `<div class="wrap">${topbar()}
+    ${garageHTML(season)}
+    ${needName ? newRobotHTML() : `
     <section class="card hero">
-      <div class="robot-wrap">${robotSVG(p)}</div>
+      <div class="robot-wrap">${botSVG(season, p)}</div>
       <div>
-        <span class="tag">Unit ${esc(S.robot)} · ${doneCount}/6 upgrades</span>
-        <h2>${doneCount === 6 ? `${esc(S.robot)} is fully built.` : doneCount ? `Keep building ${esc(S.robot)}.` : `Meet ${esc(S.robot)}.`}</h2>
-        <p class="lead">"${lines[doneCount]}"</p>
-        <div class="parts">${MISSIONS.map(m => `<div class="part ${p[m.part] ? 'on' : ''}"><span class="dot"></span><span>${m.partName}</span></div>`).join('')}</div>
+        <span class="tag">Robot #${season} · ${nm} · ${doneCount}/6 upgrades</span>
+        <h2>${doneCount === 6 ? `${nm} is fully built.` : doneCount ? `Keep building ${nm}.` : `Meet ${nm}.`}</h2>
+        <p class="lead">"${HOME_LINES[season](esc(S.name))[doneCount]}"</p>
+        <div class="parts">${L.map(m => `<div class="part ${p[m.part] ? 'on' : ''}"><span class="dot"></span><span>${m.partName}</span></div>`).join('')}</div>
         <div class="row" style="margin-top:16px">
-          ${nextIdx >= 0 ? `<button class="btn primary" data-go="${MISSIONS[nextIdx].id}">${doneCount ? 'Next mission' : 'Start mission 1'}</button>` : `<button class="btn primary" id="cert">View certificate</button>`}
+          ${nextM ? `<button class="btn primary" data-go="${nextM.id}">${doneCount ? 'Next mission' : 'Start mission 1'}</button>` : `<button class="btn ${season === 1 && s1Done ? 'ghost' : 'primary'}" id="cert">View certificate</button>`}
+          ${season === 1 && s1Done ? `<button class="btn primary" id="to2">${S.robot2 ? 'Go to robot #2' : 'Build robot #2'} →</button>` : ''}
         </div>
       </div>
     </section>
-    <div class="section-h"><h3>Missions</h3><span class="dim mono" style="font-size:13px">${MISSIONS.reduce((a, m) => a + ((S.missions[m.id] || {}).stars || 0), 0)}/18 stars</span></div>
+    <div class="section-h"><h3>${nm}'s missions</h3><span class="dim mono" style="font-size:13px">${starsIn(season)}/18 stars</span></div>
     <div class="missions">
-      ${MISSIONS.map((m, i) => { const st = S.missions[m.id] || {}; const un = missionUnlocked(i); return `
-        <button class="mcard ${un ? '' : 'locked'} ${i === nextIdx ? 'next' : ''}" ${un ? `data-go="${m.id}"` : 'disabled'} aria-label="Mission ${m.num}: ${m.title}">
+      ${L.map(m => { const st = S.missions[m.id] || {}; const un = missionUnlocked(m); return `
+        <button class="mcard ${un ? '' : 'locked'} ${m === nextM ? 'next' : ''}" ${un ? `data-go="${m.id}"` : 'disabled'} aria-label="Mission ${m.num}: ${m.title}">
           <span class="num">MISSION ${pad(m.num)}</span>
           <h4>${m.title}</h4>
           <span class="topic">${m.topic}</span>
           <p>${m.blurb}</p>
-          <span class="foot">${st.done ? starsRow(st.stars) : un ? `<span class="badge-new">${i === nextIdx ? 'UP NEXT' : 'OPEN'}</span>` : `<span class="dim mono" style="font-size:12px">LOCKED</span>`}<span class="dim mono" style="font-size:12px">${m.time}</span></span>
+          <span class="foot">${st.done ? starsRow(st.stars) : un ? `<span class="badge-new">${m === nextM ? 'UP NEXT' : 'OPEN'}</span>` : `<span class="dim mono" style="font-size:12px">LOCKED</span>`}<span class="dim mono" style="font-size:12px">${m.time}</span></span>
         </button>`; }).join('')}
-    </div>
+    </div>`}
     <div class="section-h" style="margin-top:26px"><h3>Daily training</h3></div>
     <div class="side">
       <button class="side-card" id="fermi"><span class="tag">Daily puzzle ${fermiDone ? '· done' : ''}</span><h4>Guess the Number</h4><p>One wild estimation question a day. How close can you get without looking it up?</p><span class="big">${fermiDone ? 'Today: ' + starsRow(fermiDone.stars) : `<span class="badge-new">NEW TODAY</span>`}</span></button>
@@ -584,30 +655,39 @@ function screenHome() {
     </div>
   </div>`;
   $$('[data-go]').forEach(b => b.onclick = () => { Sound.click(); go('mission', b.dataset.go); });
+  $$('[data-season]').forEach(b => b.onclick = () => { S.season = +b.dataset.season; save(); Sound.click(); go('home'); });
   $('#fermi').onclick = () => { Sound.click(); go('fermi'); };
   $('#speed').onclick = () => { Sound.click(); go('speed'); };
   $('#report').onclick = () => { Sound.click(); go('report'); };
-  const c = $('#cert'); if (c) c.onclick = () => go('cert');
+  const c = $('#cert'); if (c) c.onclick = () => go('cert', season);
+  const t2 = $('#to2'); if (t2) t2.onclick = () => { S.season = 2; save(); go('home'); };
+  if (needName) {
+    let color = S.color2 || '#2ec4b6';
+    $$('.swatch').forEach(b => b.onclick = () => { color = b.dataset.c; $$('.swatch').forEach(x => x.classList.toggle('on', x === b)); $('#nbprev').innerHTML = robot2SVG({}, { color }); Sound.click(); });
+    const inp = $('#rb2'); inp.addEventListener('keydown', e => { if (e.key === 'Enter') $('#pw2').click(); });
+    $('#pw2').onclick = () => { const v = inp.value.trim(); if (!v) { inp.classList.add('shake'); setTimeout(() => inp.classList.remove('shake'), 400); inp.focus(); return; } S.robot2 = v; S.color2 = color; save(); Sound.boot(); confetti(80); go('home'); };
+  }
 }
 
 /* ============================== Mission runner ============================== */
-function fill(t) { return String(t).replace(/\{name\}/g, esc(S.name)).replace(/\{robot\}/g, esc(S.robot)); }
+function fill(t) { return String(t).replace(/\{name\}/g, esc(S.name)).replace(/\{robot\}/g, esc(botName(CUR_SEASON))); }
 function screenMission(id) {
-  const M = MISSIONS.find(m => m.id === id);
+  const M = allMissions().find(m => m.id === id);
+  const season = seasonOf(M); CUR_SEASON = season;
   const ctx = {}; let i = 0, mistakes = 0, earned = 0;
   app.innerHTML = `<div class="wrap">
     <header class="m-top">
       <button class="btn ghost sm" id="back">← Lab</button>
-      <div class="m-title"><span class="tag">Mission ${pad(M.num)} · ${M.topic}</span><h1>${M.title}</h1></div>
+      <div class="m-title"><span class="tag">Robot #${season} · Mission ${pad(M.num)} · ${M.topic}</span><h1>${M.title}</h1></div>
       <div class="pips" aria-hidden="true">${M.steps.map(() => '<i></i>').join('')}</div>
     </header>
-    <section class="m-robot"><div class="robot-sm robot-wrap">${robotSVG(partsOn())}</div><div class="bubble" id="bubble" aria-live="polite"></div></section>
+    <section class="m-robot"><div class="robot-sm robot-wrap">${botSVG(season, partsOn(season))}</div><div class="bubble" id="bubble" aria-live="polite"></div></section>
     <section class="card stage" id="stage"></section>
     <footer class="m-foot"><button class="btn primary lg" id="next" disabled>Continue</button></footer>
   </div>`;
   const stage = $('#stage'), next = $('#next'), bubble = $('#bubble');
   $('#back').onclick = () => go('home');
-  function say(t) { bubble.innerHTML = `<span class="who">${esc(S.robot)}</span>${fill(t)}`; bubble.classList.remove('fresh'); void bubble.offsetWidth; bubble.classList.add('fresh'); }
+  function say(t) { bubble.innerHTML = `<span class="who">${esc(botName(season))}</span>${fill(t)}`; bubble.classList.remove('fresh'); void bubble.offsetWidth; bubble.classList.add('fresh'); }
   function show() {
     runCleanups();
     const st = M.steps[i]; let done = false;
@@ -652,10 +732,12 @@ function parseNum(v) { const s = String(v).replace(/[,$%\s]/g, ''); if (/^-?\d*\
 function mountQuiz(el, st, api) {
   const g = st.gen(api.ctx); let tries = 0, finished = false;
   const kind = g.kind || 'num';
-  el.innerHTML = `<span class="tag">${g.prediction ? 'Make a prediction' : 'Your turn'}</span>
+  const chal = !!st.challenge;
+  el.innerHTML = `<span class="tag ${chal ? 'challenge-tag' : ''}">${g.prediction ? 'Make a prediction' : chal ? '★ Challenge · double XP' : 'Your turn'}</span>
     ${g.visual ? `<div style="margin:12px 0">${g.visual}</div>` : ''}
     <p class="q-text" style="margin-top:8px">${g.q}</p>
     ${kind === 'choice' ? `<div class="choices">${g.choices.map((c, k) => `<button class="choice" data-k="${k}">${c}</button>`).join('')}</div>`
+      : kind === 'pair' ? `<form class="ans-row" autocomplete="off"><span class="unit">(</span><input class="ans pair-in" inputmode="decimal" aria-label="First number" placeholder="x"><span class="unit">,</span><input class="ans pair-in" inputmode="decimal" aria-label="Second number" placeholder="y"><span class="unit">)</span><button class="btn primary" type="submit">Check</button></form>`
       : `<form class="ans-row" autocomplete="off">${g.pre ? `<span class="unit">${g.pre}</span>` : ''}<input class="ans" id="ans-${Math.random().toString(36).slice(2, 7)}" ${kind === 'letter' ? 'maxlength="1" inputmode="text" style="text-transform:uppercase;width:90px"' : 'inputmode="decimal"'} aria-label="Your answer" placeholder="?">${g.unit ? `<span class="unit">${g.unit}</span>` : ''}<button class="btn primary" type="submit">Check</button></form>`}
     <div class="fb-slot"></div>`;
   const slot = $('.fb-slot', el);
@@ -668,14 +750,14 @@ function mountQuiz(el, st, api) {
   function correct() {
     Sound.good(); logProblem(true);
     fb('ok', pick(['Correct!', 'Nailed it!', 'Yes!', 'Exactly right!', 'Boom!']), g.explain || '');
-    api.xp(tries === 0 ? 20 : 10); if (tries === 0) confetti(30);
+    api.xp((tries === 0 ? 20 : 10) * (chal ? 2 : 1)); if (tries === 0) confetti(chal ? 80 : 30);
     finish(true);
   }
   function wrong(target) {
     tries++; api.mistake(); Sound.bad(); logProblem(false);
     if (target) { target.classList.add('shake'); setTimeout(() => target.classList.remove('shake'), 400); }
     const maxTries = kind === 'choice' && g.choices.length <= 2 ? 1 : 2;
-    if (tries >= maxTries) { fb('reveal', 'Here\'s how it works', `The answer is <b>${g.answerText != null ? g.answerText : (g.pre || '') + fmt(g.a, 2) + (g.unit ? ' ' + g.unit : '')}</b>. ${g.explain || ''}`); api.xp(5); finish(false); }
+    if (tries >= maxTries) { fb('reveal', 'Here\'s how it works', `The answer is <b>${g.answerText != null ? g.answerText : Array.isArray(g.a) ? '(' + g.a.map(x => fmt(x, 2)).join(', ') + ')' : (g.pre || '') + fmt(g.a, 2) + (g.unit ? ' ' + g.unit : '')}</b>. ${g.explain || ''}`); api.xp(5); finish(false); }
     else fb('hint', 'Not quite. Hint:', g.hint || 'Try again!');
   }
   if (kind === 'choice') {
@@ -694,6 +776,16 @@ function mountQuiz(el, st, api) {
   } else {
     const form = $('form', el), inp = $('input', el);
     setTimeout(() => inp.focus({ preventScroll: true }), 80);
+    if (kind === 'pair') {
+      const ins = $$('input', el); ins[0].addEventListener('keydown', e => { if (e.key === ',' ) { e.preventDefault(); ins[1].focus(); } });
+      form.onsubmit = e => {
+        e.preventDefault(); if (finished) return;
+        const v = ins.map(x => parseNum(x.value.trim())); if (v.some(isNaN)) { fb('hint', 'Two numbers', 'Fill in both boxes, like (5, 7).'); return; }
+        const tol = g.tol != null ? g.tol : 1e-6;
+        if (v.every((n, k) => Math.abs(n - g.a[k]) <= tol)) { ins.forEach(x => x.style.borderColor = 'var(--good)'); correct(); } else wrong(form);
+      };
+      return;
+    }
     form.onsubmit = e => {
       e.preventDefault(); if (finished) return;
       const v = inp.value.trim(); if (!v) return;
@@ -707,44 +799,52 @@ function mountQuiz(el, st, api) {
 
 /* ============================== Complete + certificate ============================== */
 function screenComplete({ id, stars, earned, first }) {
-  const M = MISSIONS.find(m => m.id === id);
-  const idx = MISSIONS.indexOf(M), nxt = MISSIONS[idx + 1];
-  const all = MISSIONS.every(m => (S.missions[m.id] || {}).done);
+  const M = allMissions().find(m => m.id === id), season = seasonOf(M); CUR_SEASON = season;
+  const L = listFor(season), idx = L.indexOf(M), nxt = L[idx + 1];
+  const all = L.every(isDone);
+  const finale = all && first && idx === L.length - 1;
   app.innerHTML = `<div class="wrap">${topbar()}<section class="card complete">
-    <span class="tag">Mission ${pad(M.num)} complete</span>
-    <div class="robot-wrap">${robotSVG(partsOn(), { fresh: first ? M.part : null, mood: 'happy' })}</div>
+    <span class="tag">Robot #${season} · Mission ${pad(M.num)} complete</span>
+    <div class="robot-wrap">${botSVG(season, partsOn(season), { fresh: first ? M.part : null, mood: 'happy' })}</div>
     <h2>${pick(['Mission accomplished!', 'Upgrade complete!', 'You did it!'])}</h2>
     <div class="bigstars">${[1, 2, 3].map(k => starSVG(k <= stars)).join('')}</div>
     <p class="dim">${stars === 3 ? 'Perfect run. Three stars!' : stars === 2 ? 'Solid work! Replay any time to go for three stars.' : 'Mission done! Replay it later to earn more stars.'}</p>
     <div class="upgrade">UPGRADE INSTALLED: ${M.partName.toUpperCase()}</div>
     <p class="mono" style="color:var(--gold)">+${earned} XP this mission</p>
     <p style="max-width:52ch">${fill(M.outro)}</p>
+    ${finale && season === 1 ? `<p class="upgrade" style="color:var(--gold);border-color:var(--gold)">NEW IN THE GARAGE: ROBOT #2 UNLOCKED</p>` : ''}
     <div class="row" style="justify-content:center">
       <button class="btn ghost" id="home">Back to lab</button>
-      ${all && first && idx === MISSIONS.length - 1 ? `<button class="btn primary lg" id="cert">Get your certificate</button>` : nxt && missionUnlocked(idx + 1) ? `<button class="btn primary lg" id="nxt">Next: ${nxt.title}</button>` : ''}
+      ${finale ? `<button class="btn primary lg" id="cert">Get your certificate</button>` : nxt && missionUnlocked(nxt) ? `<button class="btn primary lg" id="nxt">Next: ${nxt.title}</button>` : ''}
     </div>
   </section></div>`;
   $$('.bigstars svg.on').forEach((s, k) => s.style.animationDelay = (.3 + k * .25) + 's');
   setTimeout(() => { Sound.level(); confetti(160); }, 250);
   $('#home').onclick = () => go('home');
   const n = $('#nxt'); if (n) n.onclick = () => go('mission', nxt.id);
-  const c = $('#cert'); if (c) c.onclick = () => go('cert');
+  const c = $('#cert'); if (c) c.onclick = () => go('cert', season);
 }
-function screenCert() {
-  if (!S.cert) { S.cert = true; save(); }
+const CERTS = {
+  1: { title: 'Certificate of AI Engineering', body: n => `built <b>${n}</b> from an empty shell to a thinking, seeing, talking robot using expected value, exponents, modular arithmetic, classification, gradient descent, and probability. Those are the core ideas behind modern AI.` },
+  2: { title: 'Certificate of Machine Learning', body: n => `built <b>${n}</b>, a flying robot that learns, using the Pythagorean theorem, averages and clustering, decision trees, neural networks, overfitting tests, and reinforcement learning. Those are the tools machine-learning engineers use every day.` }
+};
+function screenCert(season = 1) {
+  season = +season || 1; CUR_SEASON = season;
+  const key = season === 2 ? 'cert2' : 'cert'; if (!S[key]) { S[key] = true; save(); }
   const d = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   app.innerHTML = `<div class="wrap">${topbar()}<section class="card complete" style="border:2px solid var(--gold)">
-    <span class="tag" style="color:var(--gold)">Bot Lab · Certificate of AI Engineering</span>
-    <div class="robot-wrap">${robotSVG(partsOn(), { mood: 'happy' })}</div>
+    <span class="tag" style="color:var(--gold)">Bot Lab · Robot #${season} · ${CERTS[season].title}</span>
+    <div class="robot-wrap">${botSVG(season, partsOn(season), { mood: 'happy' })}</div>
     <p class="dim">This certifies that</p>
     <h2 style="font-size:clamp(34px,7vw,56px)">${esc(S.name)}</h2>
-    <p style="max-width:56ch">built <b>${esc(S.robot)}</b> from an empty shell to a thinking, seeing, talking robot using expected value, exponents, modular arithmetic, classification, gradient descent, and probability. Those are the core ideas behind modern AI.</p>
-    <p class="mono dim">${d} · ${MISSIONS.reduce((a, m) => a + ((S.missions[m.id] || {}).stars || 0), 0)}/18 stars · ${fmt(S.xp)} XP</p>
-    <div class="row" style="justify-content:center"><button class="btn primary" id="home">Back to lab</button></div>
-    <p class="dim" style="font-size:15px">Keep training: daily puzzles and the Speed Round never run out.</p>
+    <p style="max-width:56ch">${CERTS[season].body(esc(botName(season)))}</p>
+    <p class="mono dim">${d} · ${starsIn(season)}/18 stars · ${fmt(S.xp)} XP</p>
+    <div class="row" style="justify-content:center"><button class="btn ${season === 1 ? 'ghost' : 'primary'}" id="home">Back to lab</button>${season === 1 ? `<button class="btn primary" id="to2">${S.robot2 ? 'Go to robot #2' : 'Build robot #2'} →</button>` : ''}</div>
+    <p class="dim" style="font-size:15px">${season === 1 ? 'Robot #2 is waiting in the garage, with harder missions.' : 'More robots are coming to the garage. Build 5 to unlock the Mega Bot!'}</p>
   </section></div>`;
   confetti(200); Sound.level();
   $('#home').onclick = () => go('home');
+  const t2 = $('#to2'); if (t2) t2.onclick = () => { S.season = 2; save(); go('home'); };
 }
 
 /* ============================== MISSION 1 widgets: Smart Shots ============================== */
@@ -1505,6 +1605,614 @@ const MISSIONS = [
 }
 ];
 
+/* ============================== ROBOT #2 (Season 2) ============================== */
+function robot2SVG(p = {}, opts = {}) {
+  const col = opts.color || S.color2 || '#2ec4b6', dk = shade(col, -.38), lt = shade(col, .3);
+  const fresh = k => opts.fresh === k ? ' install' : '';
+  const happy = opts.mood === 'happy';
+  const eyeCol = p.neuron ? '#b6ffda' : '#4d7aa6';
+  const eye = happy ? `<path d="M76 96 q24 -20 48 0" stroke="${eyeCol}" stroke-width="7" fill="none" stroke-linecap="round"/>`
+    : `<g class="blink"><rect x="72" y="80" width="56" height="18" rx="9" fill="${eyeCol}"/>${p.neuron ? `<circle class="scan" cx="86" cy="89" r="5" fill="#fff"/>` : ''}</g>`;
+  return `<svg viewBox="-20 -20 240 270" role="img" aria-label="Robot">
+  <defs><filter id="r2soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs>
+  <g class="${opts.still ? '' : p.jets ? 'hover' : 'bob'}">
+    ${p.radar ? `<g class="${fresh('radar')}"><line x1="100" y1="40" x2="100" y2="18" stroke="${dk}" stroke-width="5"/>
+      <path d="M70 6 Q100 34 130 6" fill="${lt}" stroke="${dk}" stroke-width="3"/><line x1="100" y1="20" x2="100" y2="0" stroke="${dk}" stroke-width="3"/><circle cx="100" cy="-2" r="5" fill="#ffd166"/>
+      <circle class="ping" cx="100" cy="-2" r="16" fill="none" stroke="#ffd166" stroke-width="2"/></g>`
+      : `<line x1="100" y1="40" x2="100" y2="26" stroke="${dk}" stroke-width="5" stroke-linecap="round"/><circle cx="100" cy="24" r="5" fill="${dk}"/>`}
+    <!-- fins / arms -->
+    <ellipse cx="30" cy="140" rx="12" ry="30" fill="${dk}"/><ellipse cx="170" cy="140" rx="12" ry="30" fill="${dk}"/>
+    <!-- capsule body -->
+    <rect x="38" y="40" width="124" height="158" rx="62" fill="${col}"/>
+    <ellipse cx="100" cy="60" rx="44" ry="14" fill="${lt}" opacity=".4"/>
+    <rect x="52" y="64" width="96" height="52" rx="26" fill="#0a1a2e" stroke="${dk}" stroke-width="3"/>
+    ${p.neuron ? `<g class="${fresh('neuron')}" stroke="#5be3a8" stroke-opacity=".5" stroke-width="1.5"><line x1="64" y1="76" x2="100" y2="72"/><line x1="64" y1="104" x2="100" y2="108"/><line x1="64" y1="76" x2="100" y2="108"/><line x1="64" y1="104" x2="100" y2="72"/><line x1="100" y1="72" x2="136" y2="90"/><line x1="100" y1="108" x2="136" y2="90"/>
+      ${[[64, 76], [64, 104], [100, 72], [100, 108], [136, 90]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="#5be3a8" stroke="none"/>`).join('')}</g>` : ''}
+    <g class="${fresh('neuron')}">${eye}</g>
+    ${p.neuron ? `<rect x="66" y="78" width="68" height="22" rx="11" fill="#b6ffda" opacity=".2" filter="url(#r2soft)"/>` : ''}
+    ${p.meter ? `<g class="${fresh('meter')}"><circle cx="26" cy="140" r="15" fill="#0a1a2e" stroke="#ffd166" stroke-width="2.5"/><path d="M15 144 A11 11 0 0 1 37 144" fill="none" stroke="#5be3a8" stroke-width="3"/>
+      <line class="needle" style="transform-origin:26px 145px" x1="26" y1="145" x2="26" y2="131" stroke="#ff6b7a" stroke-width="3" stroke-linecap="round"/></g>` : ''}
+    <!-- belly panel -->
+    <rect x="66" y="128" width="68" height="50" rx="14" fill="#0a1a2e" stroke="${dk}" stroke-width="3"/>
+    <g class="${fresh('sorter')}">${['#ff8a3d', '#7fd8ff', '#5be3a8'].map((c, i) => `<circle cx="${84 + i * 16}" cy="140" r="5.5" fill="${p.sorter ? c : '#2b4566'}"/>`).join('')}</g>
+    ${p.tree ? `<g class="${fresh('tree')}" stroke="#ffd166" stroke-width="2"><line x1="100" y1="152" x2="88" y2="166"/><line x1="100" y1="152" x2="112" y2="166"/><circle cx="100" cy="152" r="4" fill="#ffd166"/><circle cx="88" cy="167" r="3.5" fill="#ffd166"/><circle cx="112" cy="167" r="3.5" fill="#ffd166"/></g>`
+      : `<rect x="86" y="156" width="28" height="4" rx="2" fill="#2b4566"/>`}
+    <!-- jets or feet -->
+    ${p.jets ? `<g class="${fresh('jets')}"><path d="M66 192 h24 l-4 14 h-16z" fill="${dk}"/><path d="M110 192 h24 l-4 14 h-16z" fill="${dk}"/>
+      <ellipse class="flame" cx="78" cy="216" rx="7" ry="13" fill="#ffd166"/><ellipse class="flame" style="animation-delay:.09s" cx="122" cy="216" rx="7" ry="13" fill="#ffd166"/>
+      <ellipse cx="78" cy="214" rx="4" ry="7" fill="#fff"/><ellipse cx="122" cy="214" rx="4" ry="7" fill="#fff"/></g>`
+      : `<rect x="64" y="192" width="24" height="16" rx="5" fill="${dk}"/><rect x="112" y="192" width="24" height="16" rx="5" fill="${dk}"/><rect x="58" y="206" width="36" height="8" rx="4" fill="#132a47"/><rect x="106" y="206" width="36" height="8" rx="4" fill="#132a47"/>`}
+  </g></svg>`;
+}
+/* Locked garage blueprint (robots not built yet) */
+function blueprintSVG(big) {
+  return `<svg viewBox="-20 -20 240 270" aria-hidden="true"><g fill="none" stroke="var(--cyan)" stroke-opacity=".55" stroke-width="2" stroke-dasharray="6 5">
+    ${big ? `<rect x="20" y="10" width="160" height="110" rx="26"/><rect x="0" y="126" width="200" height="96" rx="22"/><line x1="100" y1="10" x2="100" y2="-14"/><circle cx="70" cy="60" r="14"/><circle cx="130" cy="60" r="14"/>`
+      : `<rect x="40" y="34" width="120" height="88" rx="24"/><rect x="48" y="132" width="104" height="76" rx="18"/><line x1="100" y1="34" x2="100" y2="14"/><circle cx="80" cy="76" r="10"/><circle cx="120" cy="76" r="10"/>`}
+  </g><text x="100" y="${big ? 186 : 178}" text-anchor="middle" font-family="var(--f-mono)" font-size="${big ? 34 : 30}" fill="var(--cyan)" fill-opacity=".6">?</text></svg>`;
+}
+const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+function srand(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const r2 = x => Math.round(x * 100) / 100;
+
+/* ---------- S2 M1: Word Map ---------- */
+const WORDS = [['hamster', 1, 10], ['mouse', 1, 5], ['kitten', 2, 9], ['puppy', 4, 9], ['cat', 3, 7], ['dog', 5, 7], ['horse', 8, 6], ['wolf', 6, 3], ['bear', 8, 3], ['shark', 4, 1], ['tiger', 7, 1], ['lion', 9, 1], ['elephant', 10, 4]];
+const WX = x => 60 + x / 11 * 430, WY = y => 290 - (y + .5) / 11.5 * 270;
+function wordFrame() {
+  return `<rect x="60" y="20" width="430" height="270" fill="var(--bg-deep)" stroke="var(--line)"/>
+    <g class="axis">${[0, 2, 4, 6, 8, 10].map(v => `<line x1="${WX(v)}" x2="${WX(v)}" y1="20" y2="290" stroke-opacity=".18"/><text x="${WX(v)}" y="306" text-anchor="middle">${v}</text>`).join('')}
+    ${[0, 2, 4, 6, 8, 10].map(v => `<line x1="60" x2="490" y1="${WY(v)}" y2="${WY(v)}" stroke-opacity=".18"/><text x="52" y="${WY(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    <text x="275" y="324" text-anchor="middle" fill="var(--ink-dim)">size: tiny → huge</text>
+    <text x="16" y="155" text-anchor="middle" fill="var(--ink-dim)" transform="rotate(-90 16 155)">wild → pet</text></g>`;
+}
+const wordDot = (w, cls = '', fill = 'var(--ink)') => `<g class="wd ${cls}" data-w="${w[0]}" style="cursor:pointer"><rect x="${WX(w[1]) - 10}" y="${WY(w[2]) - 15}" width="${w[0].length * 9.5 + 24}" height="30" fill="transparent"/><circle cx="${WX(w[1])}" cy="${WY(w[2])}" r="6.5" fill="${fill}"/><text x="${WX(w[1]) + 10}" y="${WY(w[2]) + 5}" font-size="15" fill="${fill}">${w[0]}</text></g>`;
+function nearestOf(t) { return WORDS.filter(w => w !== t).map(w => ({ w, d: Math.hypot(w[1] - t[1], w[2] - t[2]) })).sort((a, b) => a.d - b.d); }
+function wWordNear(el, api) {
+  const rounds = shuffle(WORDS.filter(t => { const n = nearestOf(t); return n[1].d - n[0].d >= .3; })).slice(0, 3);
+  let r = 0, tried = [], wrongs = 0, busy = false;
+  el.innerHTML = `<svg class="svgbox" viewBox="0 0 560 330" id="wm"></svg>
+    <div class="row" style="margin-top:10px"><div class="goal" id="goal" style="flex:1;min-width:220px"><span class="chk"></span><span>Find the closest word, 3 times (<span id="rc">0</span>/3)</span></div></div>
+    <div class="callout cyan" id="calc" style="margin-top:10px">Tap the word you think is <b>closest</b> to the gold one.</div>`;
+  const svg = $('#wm', el);
+  function draw() {
+    const t = rounds[Math.min(r, 2)];
+    let lines = '';
+    tried.forEach(({ w, d }) => {
+      const x0 = WX(t[1]), y0 = WY(t[2]), x1 = WX(w[1]), y1 = WY(w[2]), ok = w === nearestOf(t)[0].w;
+      lines += `<path d="M${x0} ${y0} L${x1} ${y0} L${x1} ${y1}" fill="none" stroke="var(--ink-faint)" stroke-dasharray="4 4"/>
+        <line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${ok ? 'var(--good)' : 'var(--accent)'}" stroke-width="3"/>
+        <text x="${(x0 + x1) / 2 + 6}" y="${(y0 + y1) / 2 - 6}" font-size="13" font-weight="700" fill="${ok ? 'var(--good)' : 'var(--accent)'}">${fmt(d, 2)}</text>`;
+    });
+    svg.innerHTML = wordFrame() + lines + WORDS.map(w => wordDot(w, '', w === t ? 'var(--gold)' : tried.some(x => x.w === w) ? 'var(--ink-dim)' : 'var(--ink)')).join('') +
+      `<circle cx="${WX(t[1])}" cy="${WY(t[2])}" r="12" fill="none" stroke="var(--gold)" stroke-width="2.5"/>`;
+    $$('.wd', svg).forEach(g => g.onclick = () => tap(WORDS.find(w => w[0] === g.dataset.w)));
+  }
+  function tap(w) {
+    const t = rounds[r]; if (busy || !t || w === t || tried.some(x => x.w === w)) return;
+    const dx = w[1] - t[1], dy = w[2] - t[2], d = Math.hypot(dx, dy); tried.push({ w, d });
+    const best = nearestOf(t)[0];
+    $('#calc', el).innerHTML = `<b>${t[0]}</b> (${t[1]}, ${t[2]}) to <b>${w[0]}</b> (${w[1]}, ${w[2]}): across ${Math.abs(dx)}, up/down ${Math.abs(dy)}.<br>distance = √(${Math.abs(dx)}² + ${Math.abs(dy)}²) = √${dx * dx + dy * dy} ≈ <b>${fmt(d, 2)}</b>`;
+    if (w === best.w) {
+      Sound.good(); busy = true; r++; $('#rc', el).textContent = r; draw(); api.xp(10);
+      if (r >= 3) { $('#goal', el).classList.add('met'); Sound.level(); confetti(90); api.say('You found every nearest neighbor! Words that are close on the map have similar meanings. This is how AI knows "kitten" and "puppy" are related.'); api.complete(); return; }
+      api.say(`Yes! <b>${w[0]}</b> is closest to <b>${t[0]}</b>. Next word...`);
+      const tm = setTimeout(() => { tried = []; wrongs = 0; busy = false; draw(); api.say(`Now find the closest word to <b>${rounds[r][0]}</b>.`); }, 1400); onCleanup(() => clearTimeout(tm));
+    } else {
+      Sound.bad(); wrongs++; if (wrongs === 2) api.mistake(); draw();
+      api.say(`That's ${fmt(d, 2)} away. Something is closer! Look for the smallest across + up/down.`);
+    }
+  }
+  draw(); api.say(`Tap the word closest to <b>${rounds[0][0]}</b>. Eyeball it first, then I'll measure.`);
+}
+
+/* ---------- S2 M2: Food Truck Town (k-means) ---------- */
+const HOUSES = (() => { const r = srand(11), c = [[22, 72], [76, 76], [55, 24]], out = []; c.forEach(([cx, cy]) => { for (let i = 0; i < 8; i++) out.push([Math.round(clamp(cx + (r() - .5) * 30, 4, 96)), Math.round(clamp(cy + (r() - .5) * 26, 4, 96))]); }); return out; })();
+const TCOL = ['#ff8a3d', '#7fd8ff', '#5be3a8'];
+const KX = x => 30 + x / 100 * 450, KY = y => 300 - y / 100 * 280, KXi = x => (x - 30) / 450 * 100, KYi = y => (300 - y) / 280 * 100;
+function nearestT(h, T) { let b = 0, bd = 1e9; T.forEach((t, k) => { const d = Math.hypot(h[0] - t[0], h[1] - t[1]); if (d < bd) { bd = d; b = k; } }); return [b, bd]; }
+const walkTotal = T => HOUSES.reduce((a, h) => a + nearestT(h, T)[1], 0);
+function kmeansRun(T) { T = T.map(t => t.slice()); for (let it = 0; it < 30; it++) { const g = T.map(() => []); HOUSES.forEach(h => g[nearestT(h, T)[0]].push(h)); T = T.map((t, k) => g[k].length ? [g[k].reduce((a, h) => a + h[0], 0) / g[k].length, g[k].reduce((a, h) => a + h[1], 0) / g[k].length] : t); } return T; }
+function wTrucks(el, api) {
+  let T = [[42, 46], [50, 54], [58, 44]], assign = null, met = false, steps = 0;
+  const best = walkTotal(kmeansRun([[22, 72], [76, 76], [55, 24]])), goal = Math.ceil(best * 1.06);
+  el.innerHTML = `<svg class="svgbox" viewBox="0 0 500 310" id="tm"><g id="tmd"></g><g id="tmt"></g></svg>
+    <div class="row" style="margin-top:10px"><button class="btn" id="as">1. Assign houses</button><button class="btn primary" id="mv">2. Move trucks to the average</button><span class="spacer"></span>
+    <span class="mono" style="font-size:14px">Total walking: <b id="tw"></b> · target under ${goal}</span></div>
+    <div class="callout cyan" id="exp" style="margin-top:10px;font-size:15px">Each house walks to its <b>nearest</b> truck. Press <b>Assign</b>, then <b>Move</b>, and repeat. You can also drag the trucks.</div>
+    <div class="goal" id="goal" style="margin-top:10px"><span class="chk"></span><span>Get total walking under ${goal}</span></div>`;
+  const svg = $('#tm', el);
+  function draw() {
+    let s = `<rect x="30" y="20" width="450" height="280" fill="var(--bg-deep)" stroke="var(--line)"/>`;
+    HOUSES.forEach((h, i) => {
+      const k = assign ? assign[i] : -1;
+      if (k >= 0) s += `<line x1="${KX(h[0])}" y1="${KY(h[1])}" x2="${KX(T[k][0])}" y2="${KY(T[k][1])}" stroke="${TCOL[k]}" stroke-opacity=".35" stroke-width="1.5"/>`;
+      s += `<path d="M${KX(h[0]) - 7} ${KY(h[1]) + 6} v-7 l7 -6 l7 6 v7z" fill="${k >= 0 ? TCOL[k] : 'var(--ink-dim)'}" stroke="#0a2240" stroke-width="1"/>`;
+    });
+    $('#tmd', el).innerHTML = s;
+    T.forEach((t, k) => { const g = $(`#tk${k}`, el); g.setAttribute('transform', `translate(${KX(t[0])} ${KY(t[1])})`); });
+    $('#tw', el).textContent = fmt(walkTotal(T));
+  }
+  $('#tmt', el).innerHTML = T.map((t, k) => `<g id="tk${k}" style="cursor:grab"><rect x="-17" y="-12" width="34" height="20" rx="5" fill="${TCOL[k]}" stroke="#fff" stroke-width="2.5"/><rect x="5" y="-8" width="9" height="7" rx="1" fill="#0a1a2e"/><circle cx="-9" cy="10" r="4" fill="#0a1a2e"/><circle cx="9" cy="10" r="4" fill="#0a1a2e"/></g>`).join('');
+  T.forEach((_, k) => draggable($(`#tk${k}`, el), svg, p => { T[k] = [clamp(KXi(p.x), 0, 100), clamp(KYi(p.y), 0, 100)]; assign = null; draw(); }, check));
+  function check() { if (!met && walkTotal(T) <= goal) { met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(90); api.xp(25); api.say(`Under ${goal}! Every truck sits in the middle of its own group. Nobody told me what the groups were. I <b>found</b> them. That's called <b>clustering</b>.`); api.complete(); } }
+  $('#as', el).onclick = () => { assign = HOUSES.map(h => nearestT(h, T)[0]); steps++; Sound.click(); draw(); const c = [0, 1, 2].map(k => assign.filter(a => a === k).length); $('#exp', el).innerHTML = `Assigned! Orange has <b>${c[0]}</b> houses, blue has <b>${c[1]}</b>, green has <b>${c[2]}</b>. Now move each truck to the average of its houses.`; };
+  $('#mv', el).onclick = () => {
+    if (!assign) { $('#exp', el).innerHTML = 'Press <b>Assign</b> first, so each truck knows which houses are its customers.'; Sound.bad(); return; }
+    const from = T.map(t => t.slice());
+    const to = T.map((t, k) => { const g = HOUSES.filter((h, i) => assign[i] === k); return g.length ? [g.reduce((a, h) => a + h[0], 0) / g.length, g.reduce((a, h) => a + h[1], 0) / g.length] : t; });
+    const g0 = HOUSES.filter((h, i) => assign[i] === 0);
+    $('#exp', el).innerHTML = g0.length ? `Orange's ${g0.length} houses have x-values adding to ${g0.reduce((a, h) => a + h[0], 0)}, so the average x is ${g0.reduce((a, h) => a + h[0], 0)} ÷ ${g0.length} ≈ <b>${fmt(to[0][0], 1)}</b>. Same for y ≈ <b>${fmt(to[0][1], 1)}</b>.` : 'Orange has no houses, so it stays put. Try dragging it somewhere new!';
+    Sound.swish(); steps++;
+    const t0 = performance.now(), an = now => { const t = clamp((now - t0) / 600, 0, 1), e = 1 - (1 - t) ** 3; T = from.map((f, k) => [f[0] + (to[k][0] - f[0]) * e, f[1] + (to[k][1] - f[1]) * e]); draw(); if (t < 1) requestAnimationFrame(an); else { assign = null; draw(); check(); } };
+    requestAnimationFrame(reduceMotion() ? () => an(t0 + 600) : an);
+  };
+  draw();
+}
+function elbowSVG() {
+  const v = [640, 390, 150, 132, 119, 108], X = k => 60 + (k - 1) * 84, Y = t => 200 - t / 640 * 170;
+  return `<svg class="svgbox" viewBox="0 0 500 240" style="max-width:520px"><g class="axis"><line x1="40" y1="200" x2="490" y2="200"/>${v.map((t, i) => `<text x="${X(i + 1)}" y="220" text-anchor="middle">${i + 1}</text>`).join('')}<text x="265" y="238" text-anchor="middle" fill="var(--ink-dim)">number of trucks</text></g>
+    ${v.map((t, i) => `<rect x="${X(i + 1) - 22}" y="${Y(t)}" width="44" height="${200 - Y(t)}" rx="4" fill="var(--cyan)" opacity=".8"/><text x="${X(i + 1)}" y="${Y(t) - 6}" text-anchor="middle" font-size="12" fill="var(--ink-dim)">${t}</text>`).join('')}</svg>`;
+}
+
+/* ---------- S2 M3: Twenty Questions ---------- */
+function wGuess(el, api) {
+  let secret, lo, hi, n, over, met = false;
+  const reset = () => { secret = rnd(1, 100); lo = 1; hi = 100; n = 0; over = false; };
+  reset();
+  el.innerHTML = `<div class="kv"><div><span class="label">Possible numbers left</span><div class="v" id="rng"></div></div><div><span class="label">Guesses used</span><div class="v" id="gu"></div></div></div>
+    <svg class="svgbox" viewBox="0 0 500 40" style="margin-top:12px"><rect x="10" y="12" width="480" height="16" rx="8" fill="var(--bg-deep)" stroke="var(--line)"/><rect id="bar" y="12" height="16" rx="8" fill="var(--accent)"/></svg>
+    <form class="ans-row" id="gf" autocomplete="off"><input class="ans" id="gi" inputmode="numeric" aria-label="Your guess" placeholder="1-100"><button class="btn primary" type="submit">Guess</button><button class="btn ghost" type="button" id="ng" hidden>New number</button></form>
+    <div class="goal" id="goal" style="margin-top:12px"><span class="chk"></span><span>Find my number in 7 guesses or fewer</span></div>`;
+  function draw() {
+    $('#rng', el).textContent = over ? '–' : `${lo} to ${hi} (${hi - lo + 1})`; $('#gu', el).textContent = n + ' / 7';
+    const b = $('#bar', el); b.setAttribute('x', 10 + (lo - 1) / 100 * 480); b.setAttribute('width', Math.max(6, (hi - lo + 1) / 100 * 480));
+  }
+  $('#gf', el).onsubmit = e => {
+    e.preventDefault(); if (met || over) return;
+    const g = parseInt($('#gi', el).value, 10); if (isNaN(g) || g < 1 || g > 100) return;
+    n++; $('#gi', el).value = '';
+    if (g === secret) {
+      draw(); met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(90); api.xp(n <= 7 ? 25 : 10);
+      api.say(`Got it in <b>${n}</b> guesses! The trick: guess the <b>middle</b>. Each guess cuts the possibilities in half: 100 → 50 → 25 → 13 → 7 → 4 → 2 → 1. That's 7 halvings.`); api.complete(); return;
+    }
+    if (g < secret) lo = Math.max(lo, g + 1); else hi = Math.min(hi, g - 1);
+    Sound.tick(); draw();
+    const mid = Math.floor((lo + hi) / 2);
+    if (n >= 7) { over = true; api.mistake(); Sound.bad(); api.say(`Out of guesses! It was <b>${secret}</b>. Try again, and always guess the middle of what's left.`); $('#ng', el).hidden = false; draw(); return; }
+    api.say(`My number is <b>${g < secret ? 'HIGHER' : 'LOWER'}</b> than ${g}. ${Math.abs(g - mid) > (hi - lo) / 4 ? `Tip: the middle of ${lo} to ${hi} is about ${mid}.` : 'Nice split!'}`);
+  };
+  $('#ng', el).onclick = () => { reset(); $('#ng', el).hidden = true; draw(); api.say('New number! 1 to 100. Go.'); };
+  draw(); setTimeout(() => $('#gi', el).focus({ preventScroll: true }), 80);
+}
+const TBOTS = ['Zip', 'Bop', 'Kit', 'Rex', 'Max', 'Dot', 'Jet', 'Ace'].map((nm, i) => ({ nm, red: !!(i & 1), antenna: !!(i & 2), wheels: !!(i & 4), eyes3: i === 3 || i === 6, z: nm[0] === 'Z' }));
+const TQS = [['red', 'Is it red?'], ['antenna', 'Does it have an antenna?'], ['wheels', 'Does it have wheels?'], ['eyes3', 'Does it have 3 eyes?'], ['z', 'Does its name start with Z?']];
+function tbotGlyph(b) {
+  const c = b.red ? '#ff6b7a' : '#5b8cff', eyes = b.eyes3 ? [9, 17, 25] : [11, 23];
+  return `<span class="tbot"><svg viewBox="0 0 34 44" width="34" height="44">${b.antenna ? '<line x1="17" y1="2" x2="17" y2="9" stroke="#eaf4ff" stroke-width="2"/><circle cx="17" cy="3" r="2.5" fill="#ffd166"/>' : ''}
+    <rect x="3" y="9" width="28" height="22" rx="6" fill="${c}"/>${eyes.map(x => `<circle cx="${x}" cy="19" r="3" fill="#0a1a2e"/>`).join('')}
+    ${b.wheels ? '<circle cx="10" cy="37" r="5" fill="#0a1a2e" stroke="#eaf4ff" stroke-width="1.5"/><circle cx="24" cy="37" r="5" fill="#0a1a2e" stroke="#eaf4ff" stroke-width="1.5"/>' : '<line x1="11" y1="31" x2="11" y2="42" stroke="#eaf4ff" stroke-width="3"/><line x1="23" y1="31" x2="23" y2="42" stroke="#eaf4ff" stroke-width="3"/>'}</svg><span>${b.nm}</span></span>`;
+}
+function wTree(el, api) {
+  let root, met = false;
+  const reset = () => { root = { items: TBOTS.slice(), depth: 0, used: [] }; };
+  reset();
+  el.innerHTML = `<p class="dim" style="font-size:15px">I'm thinking of one of these 8 robots. Build a question tree so you can <b>always</b> find the right robot in <b>3 questions or fewer</b>. Pick a question for each group that's still mixed.</p>
+    <div class="scroll-x" style="margin-top:12px"><div id="tree" style="min-width:560px"></div></div>
+    <div class="row" style="margin-top:12px"><div class="goal" id="goal" style="flex:1;min-width:220px"><span class="chk"></span><span>Every robot found in 3 questions or fewer</span></div><button class="btn ghost sm" id="tr">Start over</button></div>`;
+  const open = n => n.items.length > 1 && !n.q;
+  function firstOpen(n) { const q = [n]; while (q.length) { const x = q.shift(); if (open(x)) return x; if (x.yes) q.push(x.yes, x.no); } return null; }
+  function maxDepth(n) { return n.yes ? Math.max(maxDepth(n.yes), maxDepth(n.no)) : n.depth; }
+  function nodeHTML(n, active) {
+    const isActive = n === active;
+    let h = `<div class="tnode ${n.items.length === 1 ? 'leaf' : ''} ${isActive ? 'active' : ''}"><div class="tbots">${n.items.map(tbotGlyph).join('')}</div>`;
+    if (n.q) h += `<div class="tq">${TQS.find(q => q[0] === n.q)[1]}</div>`;
+    else if (n.items.length === 1) h += `<div class="tq good">Found in ${n.depth} question${n.depth === 1 ? '' : 's'}</div>`;
+    else if (isActive) h += `<div class="tq-pick">${TQS.map(([k, t]) => { const y = n.items.filter(b => b[k]).length; const dis = y === 0 || y === n.items.length; return `<button class="chip" data-q="${k}" ${dis ? 'disabled' : ''}>${t} <span class="dim">(${y} yes / ${n.items.length - y} no)</span></button>`; }).join('')}</div>`;
+    h += `</div>`;
+    if (n.yes) h += `<div class="tkids"><div><span class="label" style="color:var(--good)">yes</span>${nodeHTML(n.yes, active)}</div><div><span class="label" style="color:var(--bad)">no</span>${nodeHTML(n.no, active)}</div></div>`;
+    return `<div class="tbranch">${h}</div>`;
+  }
+  function draw() {
+    const active = firstOpen(root);
+    $('#tree', el).innerHTML = nodeHTML(root, active);
+    $$('[data-q]', el).forEach(b => b.onclick = () => {
+      const k = b.dataset.q; active.q = k; Sound.click();
+      active.yes = { items: active.items.filter(x => x[k]), depth: active.depth + 1 }; active.no = { items: active.items.filter(x => !x[k]), depth: active.depth + 1 };
+      const y = active.yes.items.length, nn = active.no.items.length;
+      api.say(y === nn ? `A perfect split: ${y} and ${nn}. Half the robots are gone with one question!` : `That splits ${y} and ${nn}. Uneven splits can leave a big group that needs extra questions...`);
+      draw();
+    });
+    if (!active) {
+      const d = maxDepth(root);
+      if (d <= 3 && !met) { met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(100); api.xp(25); api.say('Every robot in 3 questions! The best questions split the group in <b>half</b>. You just built a <b>decision tree</b>, a type of AI used by banks, doctors, and game designers.'); api.complete(); }
+      else if (!met) { api.mistake(); Sound.bad(); api.say(`Worst case, that tree takes <b>${d}</b> questions. 8 robots → 4 → 2 → 1 is only 3 halvings. Start over and look for questions that split groups evenly.`); }
+    }
+  }
+  $('#tr', el).onclick = () => { reset(); Sound.click(); draw(); api.say('Fresh tree. Which question splits the 8 robots best?'); };
+  draw();
+}
+
+/* ---------- S2 M4: Neuron Builder ---------- */
+function wNeuron(el, api) {
+  let w = [2, 0, 0], b = 0, met = false;
+  const ROWS = []; for (let i = 0; i < 8; i++) { const s = (i >> 2) & 1, h = (i >> 1) & 1, r = i & 1; ROWS.push({ s, h, r, want: h === 1 && r === 0 }); }
+  const names = ['Sunny', 'Homework done', 'Raining'];
+  el.innerHTML = `<p class="q-text" style="font-size:18px">Rule to teach me: <b style="color:var(--accent)">Play outside only if your homework is done AND it's not raining.</b> (Sunshine doesn't matter.)</p>
+    <div class="two-col" style="margin-top:14px">
+      <div class="stack">${names.map((nm, k) => `<div><label class="label" for="w${k}">Weight for "${nm}": <b class="mono" id="wv${k}"></b></label><input type="range" id="w${k}" min="-5" max="5" step="1" value="${w[k]}"></div>`).join('')}
+        <div><label class="label" for="wb">Bias (starting number): <b class="mono" id="wbv"></b></label><input type="range" id="wb" min="-5" max="5" step="1" value="${b}"></div>
+        <div class="formula" style="font-size:15px">total = sunny×<span class="hi" id="f0"></span> + homework×<span class="hi" id="f1"></span> + rain×<span class="hi" id="f2"></span> + <span class="hi2" id="fb"></span><br>if total &gt; 0 → <b>PLAY</b></div></div>
+      <div class="scroll-x"><table class="tbl" id="nt"></table></div></div>
+    <div class="goal" id="goal" style="margin-top:12px"><span class="chk"></span><span>Get all 8 situations right (<span id="nc"></span>/8)</span></div>`;
+  function draw() {
+    let ok = 0;
+    const yn = v => v ? '<b style="color:var(--ink)">1</b>' : '<span style="color:var(--ink-faint)">0</span>';
+    const rows = ROWS.map(R => { const tot = R.s * w[0] + R.h * w[1] + R.r * w[2] + b, fire = tot > 0, good = fire === R.want; if (good) ok++; return `<tr style="${good ? '' : 'background:rgba(255,107,122,.14)'}"><td>${yn(R.s)}</td><td>${yn(R.h)}</td><td>${yn(R.r)}</td><td class="mono">${tot}</td><td style="color:${fire ? 'var(--good)' : 'var(--ink-faint)'};white-space:nowrap">${fire ? 'PLAY' : 'stay'}</td><td style="white-space:nowrap">${R.want ? 'PLAY' : 'stay'}</td><td style="color:${good ? 'var(--good)' : 'var(--bad)'}">${good ? '✓' : '✗'}</td></tr>`; }).join('');
+    $('#nt', el).innerHTML = `<thead><tr><th>Sun</th><th>Home-<br>work</th><th>Rain</th><th>Total</th><th>Neuron</th><th>Should</th><th></th></tr></thead><tbody>${rows}</tbody>`;
+    w.forEach((v, k) => { $('#wv' + k, el).textContent = v; $('#f' + k, el).textContent = v; }); $('#wbv', el).textContent = b; $('#fb', el).textContent = b;
+    $('#nc', el).textContent = ok;
+    if (ok === 8 && !met) { met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(100); api.xp(30); api.say(`8 for 8! Look at your weights: homework is <b>positive</b> (it pushes toward PLAY), rain is <b>negative</b> (it pushes against it), and sunshine is ${w[0] === 0 ? 'zero, because it doesn\'t matter' : 'small enough not to matter'}. Weights are how a neuron decides what's important.`); api.complete(); }
+  }
+  [0, 1, 2].forEach(k => $('#w' + k, el).oninput = e => { w[k] = +e.target.value; Sound.tick(); draw(); });
+  $('#wb', el).oninput = e => { b = +e.target.value; Sound.tick(); draw(); };
+  draw();
+}
+function wStairs(el, api) {
+  let A = 0, B = 0; const seen = new Set(); let met = false;
+  el.innerHTML = `<p class="dim" style="font-size:15px">A stair light has a switch at the top and at the bottom. Flip <b>either</b> switch and the light changes. The light is on when <b>exactly one</b> switch is up. One neuron (one straight line) can't learn this. Two layers can!</p>
+    <svg class="svgbox" viewBox="0 0 560 290" id="net" style="margin-top:8px"></svg>
+    <div class="row" style="justify-content:center;margin-top:6px"><button class="btn" id="sa">Top switch: DOWN</button><button class="btn" id="sb">Bottom switch: DOWN</button></div>
+    <div class="goal" id="goal" style="margin-top:12px"><span class="chk"></span><span>Try all 4 switch combos (<span id="sc">0</span>/4)</span></div>`;
+  function draw() {
+    const h1t = A + B - .5, h2t = A + B - 1.5, h1 = h1t > 0 ? 1 : 0, h2 = h2t > 0 ? 1 : 0, ot = h1 - 2 * h2 - .5, on = ot > 0;
+    const node = (x, y, val, fire) => `<circle cx="${x}" cy="${y}" r="28" fill="${fire ? 'rgba(91,227,168,.25)' : 'var(--bg-deep)'}" stroke="${fire ? 'var(--good)' : 'var(--line-strong)'}" stroke-width="3"/><text x="${x}" y="${y + 6}" text-anchor="middle" font-size="18" font-weight="700" fill="${fire ? 'var(--good)' : 'var(--ink)'}">${val}</text>`;
+    const lbl = (x, y, t, sub) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="13" font-family="var(--f-mono)" fill="var(--cyan)">${t}</text>${sub ? `<text x="${x}" y="${y + 15}" text-anchor="middle" font-size="11" fill="var(--ink-faint)">${sub}</text>` : ''}`;
+    const edge = (x1, y1, x2, y2, wt, act, f = .28) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${act ? 'var(--accent)' : 'var(--line-strong)'}" stroke-width="${act ? 3 : 2}"/><rect x="${x1 + (x2 - x1) * f - 16}" y="${y1 + (y2 - y1) * f - 10}" width="32" height="18" rx="5" fill="#0a1a2e"/><text x="${x1 + (x2 - x1) * f}" y="${y1 + (y2 - y1) * f + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--gold)">×${wt}</text>`;
+    $('#net', el).innerHTML = `<defs><filter id="bulbglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs>` + edge(70, 90, 270, 90, 1, A) + edge(70, 90, 270, 220, 1, A, .22) + edge(70, 220, 270, 90, 1, B, .22) + edge(70, 220, 270, 220, 1, B) + edge(270, 90, 430, 155, 1, h1, .45) + edge(270, 220, 430, 155, -2, h2, .45) +
+      node(70, 90, A, A) + node(70, 220, B, B) + lbl(70, 46, 'TOP') + lbl(70, 270, 'BOTTOM') +
+      node(270, 90, h1, h1) + node(270, 220, h2, h2) + lbl(270, 36, `H1 = A+B−0.5 = ${fmt(h1t, 1)}`, '"at least one up?"') + lbl(270, 266, `H2 = A+B−1.5 = ${fmt(h2t, 1)}`, '"both up?"') +
+      node(430, 155, on ? 1 : 0, on) + lbl(430, 108, `H1−2·H2−0.5 = ${fmt(ot, 1)}`) +
+      `<g transform="translate(510 155)"><circle r="20" fill="${on ? '#ffd166' : '#2b4566'}" ${on ? 'filter="url(#bulbglow)"' : ''}/><circle r="14" fill="${on ? '#fff4c4' : '#2b4566'}"/><rect x="-7" y="18" width="14" height="10" rx="2" fill="var(--ink-faint)"/></g>
+      <text x="510" y="206" text-anchor="middle" font-size="12" fill="${on ? 'var(--gold)' : 'var(--ink-faint)'}">${on ? 'LIGHT ON' : 'off'}</text>`;
+    $('#sa', el).textContent = 'Top switch: ' + (A ? 'UP' : 'DOWN'); $('#sb', el).textContent = 'Bottom switch: ' + (B ? 'UP' : 'DOWN');
+    seen.add(A + '' + B); $('#sc', el).textContent = seen.size;
+    if (seen.size === 4 && !met) { met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(90); api.xp(20); api.say('All 4 work! The first layer asks two simple questions ("at least one up?" and "both up?"). The second layer combines them. Stacking layers lets AI learn shapes a single line never could. More layers = <b>deep learning</b>.'); api.complete(); }
+  }
+  $('#sa', el).onclick = () => { A = 1 - A; Sound.click(); draw(); };
+  $('#sb', el).onclick = () => { B = 1 - B; Sound.click(); draw(); };
+  draw();
+}
+
+/* ---------- S2 M5: Memorize or Learn? (overfitting) ---------- */
+const OF_TRAIN = [[0.5, 46], [1.5, 43], [3, 60], [4, 68], [5.5, 63], [7, 75], [9, 73], [11, 83]];
+const OF_TEST = [[1, 42], [2.5, 57], [6, 66], [8, 79], [10, 76], [11.5, 79]];
+function polyFit(pts, deg) {
+  const n = deg + 1, A = Array.from({ length: n }, () => Array(n + 1).fill(0));
+  pts.forEach(([x, y]) => { const t = (x - 6) / 6, pw = []; for (let k = 0; k < n; k++) pw.push(t ** k); for (let r = 0; r < n; r++) { for (let c = 0; c < n; c++) A[r][c] += pw[r] * pw[c]; A[r][n] += pw[r] * y; } });
+  for (let r = 0; r < n; r++) A[r][r] += 1e-9;
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; for (let r = 0; r < n; r++) { if (r === c) continue; const f = A[r][c] / A[c][c]; for (let k = c; k <= n; k++) A[r][k] -= f * A[c][k]; } }
+  return A.map((row, i) => row[n] / row[i]);
+}
+const polyEval = (co, x) => { const t = (x - 6) / 6; return co.reduce((a, c, k) => a + c * t ** k, 0); };
+const polyErr = (co, pts) => pts.reduce((a, [x, y]) => a + (polyEval(co, x) - y) ** 2, 0) / pts.length;
+function wOverfit(el, api) {
+  let deg = 1, sawWild = false, met = false, showTest = false;
+  const errs = [1, 2, 3, 4, 5, 6, 7].map(d => { const co = polyFit(OF_TRAIN, d); return { d, tr: polyErr(co, OF_TRAIN), te: polyErr(co, OF_TEST) }; });
+  const bestTe = Math.min(...errs.map(e => e.te));
+  const PX = x => 50 + x / 12 * 440, PY = y => 290 - (y - 30) / 70 * 270;
+  el.innerHTML = `<svg class="svgbox" viewBox="0 0 500 330" id="of"></svg>
+    <div class="two-col" style="margin-top:8px"><div><label class="label" for="dg">Wiggliness (how many bends the curve can make): <b class="mono" id="dgv"></b></label><input type="range" id="dg" min="1" max="7" step="1" value="1">
+      <div class="row"><button class="btn" id="tt">Reveal the test data</button><button class="btn primary" id="lk" disabled>Lock in this curve</button></div></div>
+      <div class="kv"><div><span class="label">Training error</span><div class="v" id="tre"></div></div><div><span class="label">Test error</span><div class="v" id="tee">hidden</div></div></div></div>
+    <div class="goal" id="goal" style="margin-top:10px"><span class="chk"></span><span>Find the curve that does best on the <b>test</b> data</span></div>`;
+  function draw() {
+    const co = polyFit(OF_TRAIN, deg); let d = '';
+    for (let x = 0; x <= 12.001; x += .1) d += (x ? 'L' : 'M') + PX(x).toFixed(1) + ' ' + clamp(PY(polyEval(co, x)), -200, 600).toFixed(1);
+    $('#of', el).innerHTML = `<rect x="50" y="20" width="440" height="270" fill="var(--bg-deep)" stroke="var(--line)"/>
+      <g class="axis">${[0, 2, 4, 6, 8, 10, 12].map(x => `<text x="${PX(x)}" y="306" text-anchor="middle">${x}</text>`).join('')}${[30, 50, 70, 90].map(y => `<text x="44" y="${PY(y) + 4}" text-anchor="end">${y}%</text><line x1="50" x2="490" y1="${PY(y)}" y2="${PY(y)}" stroke-opacity=".2"/>`).join('')}
+      <text x="270" y="324" text-anchor="middle" fill="var(--ink-dim)">hours of practice per week →</text><text x="14" y="155" text-anchor="middle" fill="var(--ink-dim)" transform="rotate(-90 14 155)">free-throw % →</text></g>
+      <clipPath id="ofc"><rect x="50" y="20" width="440" height="270"/></clipPath>
+      <path clip-path="url(#ofc)" d="${d}" fill="none" stroke="var(--accent)" stroke-width="3"/>
+      ${OF_TRAIN.map(([x, y]) => `<circle cx="${PX(x)}" cy="${PY(y)}" r="6" fill="#fff" stroke="#0a2240" stroke-width="2"/>`).join('')}
+      ${showTest ? OF_TEST.map(([x, y]) => `<rect x="${PX(x) - 6}" y="${PY(y) - 6}" width="12" height="12" fill="none" stroke="var(--cyan)" stroke-width="2.5" transform="rotate(45 ${PX(x)} ${PY(y)})"/>`).join('') : ''}
+      <g font-size="12"><circle cx="70" cy="36" r="5" fill="#fff"/><text x="80" y="40" fill="var(--ink-dim)">training (I studied these)</text>${showTest ? `<rect x="255" y="31" width="10" height="10" fill="none" stroke="var(--cyan)" stroke-width="2" transform="rotate(45 260 36)"/><text x="272" y="40" fill="var(--ink-dim)">test (never seen)</text>` : ''}</g>`;
+    const e = errs[deg - 1];
+    $('#dgv', el).textContent = deg; $('#tre', el).textContent = fmt(e.tr, 1); $('#tee', el).textContent = showTest ? fmt(e.te, 1) : 'hidden';
+    $('#tee', el).style.color = showTest ? (e.te <= bestTe * 1.15 ? 'var(--good)' : e.te > bestTe * 3 ? 'var(--bad)' : 'var(--gold)') : '';
+    $('#lk', el).disabled = !showTest || !sawWild || met;
+  }
+  $('#dg', el).oninput = ev => {
+    deg = +ev.target.value; Sound.tick(); if (deg >= 6) sawWild = true; draw();
+    if (deg === 7) api.say(`Training error is almost <b>zero</b>! The curve goes through every white dot... but look how crazy it is between them. It <b>memorized</b> the dots instead of learning the pattern.${showTest ? '' : ' Reveal the test data to see the problem.'}`);
+  };
+  $('#tt', el).onclick = () => { showTest = !showTest; $('#tt', el).textContent = showTest ? 'Hide test data' : 'Reveal the test data'; Sound.click(); draw(); if (showTest && !sawWild) api.say('Now slide the wiggliness all the way up to 7 and watch the test error.'); };
+  $('#lk', el).onclick = () => {
+    const e = errs[deg - 1];
+    if (e.te <= bestTe * 1.15) { met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(100); api.xp(30); api.say(`Locked in wiggliness ${deg}. Test error ${fmt(e.te, 1)}, the best possible. A gentle curve that <b>learned the trend</b> beats a wild one that memorized. When AI memorizes, it's called <b>overfitting</b>.`); api.complete(); draw(); }
+    else { api.mistake(); Sound.bad(); api.say(`Test error is ${fmt(e.te, 1)}. Some other wiggliness does better on data I've never seen. Keep looking!`); }
+  };
+  draw();
+}
+
+/* ---------- S2 M6: Maze Runner (reinforcement learning) ---------- */
+const GW = 6, GH = 5, GOAL = [5, 0], PITS = ['3,1', '1,2', '4,3'], WALLS = ['2,0', '2,1', '3,3', '1,4'], START = [0, 4];
+function wGrid(el, api) {
+  let V = {}, rounds = 0, bot = START.slice(), met = false, running = false;
+  const key = (x, y) => x + ',' + y, isWall = (x, y) => WALLS.includes(key(x, y)), inb = (x, y) => x >= 0 && y >= 0 && x < GW && y < GH && !isWall(x, y);
+  const term = (x, y) => (x === GOAL[0] && y === GOAL[1]) ? 10 : PITS.includes(key(x, y)) ? -10 : null;
+  const reset = () => { V = {}; for (let x = 0; x < GW; x++) for (let y = 0; y < GH; y++) V[key(x, y)] = term(x, y) ?? 0; rounds = 0; bot = START.slice(); };
+  const nbrs = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => inb(a, b));
+  const best = (x, y) => nbrs(x, y).sort((p, q) => V[key(q[0], q[1])] - V[key(p[0], p[1])])[0];
+  reset();
+  const C = 64;
+  el.innerHTML = `<div class="two-col"><svg class="svgbox" viewBox="0 0 ${GW * C + 4} ${GH * C + 4}" id="gw" style="max-width:420px"></svg>
+    <div class="stack"><div class="kv"><div><span class="label">Spread rounds</span><div class="v" id="gr">0</div></div><div><span class="label">Start square's value</span><div class="v" id="sv">0</div></div></div>
+      <div class="callout cyan" style="font-size:15px">Each round, every square takes <b>0.9 ×</b> the best value next to it. The treasure (+10) spreads backward. Pits are −10.</div>
+      <div class="row"><button class="btn" id="sp">Spread rewards</button><button class="btn primary" id="run">Run the robot</button><button class="btn ghost sm" id="rs">Reset</button></div>
+      <div class="goal" id="goal"><span class="chk"></span><span>Get the robot to the treasure</span></div></div></div>`;
+  function draw() {
+    let s = '';
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const X = 2 + x * C, Y = 2 + y * C, k = key(x, y);
+      if (isWall(x, y)) { s += `<rect x="${X}" y="${Y}" width="${C - 2}" height="${C - 2}" rx="6" fill="#132a47"/><path d="M${X + 8} ${Y + C - 10} L${X + C - 10} ${Y + 8}" stroke="var(--line-strong)" stroke-width="2"/>`; continue; }
+      const v = V[k], t = term(x, y);
+      const fill = t === 10 ? 'rgba(255,209,102,.35)' : t === -10 ? 'rgba(255,107,122,.3)' : v > 0 ? `rgba(91,227,168,${(.08 + v / 10 * .45).toFixed(2)})` : 'var(--bg-deep)';
+      s += `<rect x="${X}" y="${Y}" width="${C - 2}" height="${C - 2}" rx="6" fill="${fill}" stroke="var(--line)"/>`;
+      if (t === 10) s += `<text x="${X + C / 2 - 1}" y="${Y + 30}" text-anchor="middle" font-size="22">💎</text><text x="${X + C / 2 - 1}" y="${Y + 52}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--gold)">+10</text>`;
+      else if (t === -10) s += `<circle cx="${X + C / 2 - 1}" cy="${Y + 26}" r="12" fill="#0a1a2e"/><text x="${X + C / 2 - 1}" y="${Y + 54}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--bad)">−10</text>`;
+      else {
+        s += `<text x="${X + C / 2 - 1}" y="${Y + 40}" text-anchor="middle" font-size="15" font-weight="700" fill="${v > 0 ? 'var(--ink)' : 'var(--ink-faint)'}">${v ? fmt(v, 1) : '0'}</text>`;
+        if (v > 0) { const [bx, by] = best(x, y), ax = (bx - x) * 18, ay = (by - y) * 18, cx0 = X + C / 2 - 1, cy0 = Y + C / 2 - 1; s += `<line x1="${cx0 + ax * .3}" y1="${cy0 + ay * .3 - 12}" x2="${cx0 + ax}" y2="${cy0 + ay - 12}" stroke="var(--good)" stroke-width="2" marker-end="url(#ga)"/>`; }
+      }
+    }
+    s += `<defs><marker id="ga" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6z" fill="var(--good)"/></marker></defs>`;
+    s += `<g transform="translate(${2 + bot[0] * C + C / 2 - 1} ${2 + bot[1] * C + C / 2 + 14})"><rect x="-13" y="-13" width="26" height="20" rx="7" fill="${S.color2 || '#2ec4b6'}" stroke="#fff" stroke-width="2"/><rect x="-8" y="-8" width="16" height="7" rx="3.5" fill="#0a1a2e"/></g>`;
+    $('#gw', el).innerHTML = s; $('#gr', el).textContent = rounds; $('#sv', el).textContent = fmt(V[key(...START)], 2);
+  }
+  $('#sp', el).onclick = () => {
+    if (running) return;
+    const nv = Object.assign({}, V);
+    for (let x = 0; x < GW; x++) for (let y = 0; y < GH; y++) { if (isWall(x, y) || term(x, y) !== null) continue; const m = Math.max(...nbrs(x, y).map(([a, b]) => V[key(a, b)])); nv[key(x, y)] = Math.max(0, r2(.9 * m)); }
+    V = nv; rounds++; Sound.tone(400 + rounds * 40, .08, 'triangle', .05); draw();
+    if (V[key(...START)] > 0 && rounds > 0) api.say(`The reward reached my starting square after ${rounds} rounds! Its value is ${fmt(V[key(...START)], 2)}. Now I know which way to go. Press Run!`);
+  };
+  $('#run', el).onclick = () => {
+    if (running || met) return; bot = START.slice(); draw();
+    if (V[key(...START)] <= 0) { Sound.bad(); api.say('I have no idea where to go! Every square around me is 0. Spread the rewards more so the treasure\'s value reaches me.'); return; }
+    running = true; let n = 0;
+    const step = () => {
+      if (term(...bot) === 10) { running = false; met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(120); api.xp(30); api.say('Treasure! Nobody told me the path. I learned it from <b>rewards</b>, spreading the value backward. That\'s <b>reinforcement learning</b>, how AIs learn games and how robots learn to walk.'); api.complete(); return; }
+      if (n++ > 20) { running = false; return; }
+      bot = best(...bot); Sound.tick(); draw();
+      const t = setTimeout(step, reduceMotion() ? 40 : 320); onCleanup(() => clearTimeout(t));
+    };
+    step();
+  };
+  $('#rs', el).onclick = () => { if (running) return; reset(); draw(); api.say('All values back to 0. Spread the rewards again!'); };
+  draw();
+}
+function wFish(el, api) {
+  const means = shuffle([3, 5, 9]); let casts = 0, total = 0, met = false;
+  const st = [0, 1, 2].map(() => ({ n: 0, t: 0 }));
+  const names = ['Rocky Point', 'Lily Pond', 'Deep Bay'];
+  el.innerHTML = `<p class="dim" style="font-size:15px">Three fishing spots. Each one has a different (secret) average catch. You get <b>30 casts</b>. Too much testing wastes casts. Too little and you might miss the best spot. This is the <b>explore vs. exploit</b> problem.</p>
+    <div class="kv" style="margin-top:12px" id="spots"></div>
+    <div class="kv" style="margin-top:12px"><div><span class="label">Casts left</span><div class="v" id="cl"></div></div><div><span class="label">Fish caught</span><div class="v" id="ft" style="color:var(--gold)"></div></div><div><span class="label">Goal</span><div class="v">200+</div></div></div>
+    <div class="row" style="margin-top:10px"><div class="goal" id="goal" style="flex:1;min-width:200px"><span class="chk"></span><span>Catch at least 200 fish in 30 casts</span></div><button class="btn ghost sm" id="again" hidden>Try again</button></div>`;
+  function draw() {
+    $('#spots', el).innerHTML = names.map((nm, k) => `<div><span class="label">${nm}</span><div class="mono" style="font-size:14px;margin:4px 0 8px">casts: ${st[k].n} · avg: <b>${st[k].n ? fmt(st[k].t / st[k].n, 1) : '?'}</b></div><button class="btn primary sm" data-k="${k}" ${casts >= 30 || met ? 'disabled' : ''}>Cast here</button></div>`).join('');
+    $('#cl', el).textContent = 30 - casts; $('#ft', el).textContent = total;
+    $$('[data-k]', el).forEach(b => b.onclick = () => cast(+b.dataset.k));
+  }
+  function cast(k) {
+    if (casts >= 30 || met) return;
+    const f = Math.max(0, Math.round(means[k] + (Math.random() - .5) * 8)); casts++; total += f; st[k].n++; st[k].t += f;
+    Sound.tone(500 + f * 40, .07, 'triangle', .05); draw();
+    if (casts === 30) {
+      if (total >= 200) { met = true; $('#goal', el).classList.add('met'); Sound.level(); confetti(100); api.xp(25); api.say(`${total} fish! You <b>explored</b> a little, then <b>exploited</b> the best spot. YouTube and game AIs do the same: mostly show what works, but keep testing new things.`); api.complete(); draw(); }
+      else { api.mistake(); Sound.bad(); $('#again', el).hidden = false; api.say(`${total} fish. Close! The best spot averaged ${Math.max(...means)}. Try a few casts at each spot, then stick with the winner.`); }
+    } else if (casts === 6) api.say('Look at the averages so far. Is one spot pulling ahead? Remember, a few casts can be lucky or unlucky.');
+  }
+  $('#again', el).onclick = () => { casts = 0; total = 0; st.forEach(s => { s.n = 0; s.t = 0; }); means.splice(0, 3, ...shuffle([3, 5, 9])); $('#again', el).hidden = true; draw(); api.say('New day, new spots (they got shuffled!). 30 casts. Go!'); };
+  draw();
+}
+
+/* ---------- Season 2 mission data ---------- */
+const MISSIONS2 = [
+{
+  id: 'words', season: 2, num: 1, title: 'Word Map', topic: 'Distance · Pythagoras', part: 'radar', partName: 'Meaning Radar', time: '~14 min',
+  blurb: 'Turn words into points on a map. Measure meaning with the Pythagorean theorem.',
+  skills: 'Coordinates, the Pythagorean theorem, square roots, vectors (moves on a grid)',
+  outro: '{robot} can tell which words mean similar things. That\'s the first step to understanding language!',
+  steps: [
+    { type: 'talk', say: 'Hi {name}! I\'m {robot}, robot #2. My missions are harder, and you\'re ready. First upgrade: a <b>Meaning Radar</b>. Computers don\'t understand words. They understand <b>numbers</b>.',
+      html: () => `<span class="tag">Words as points</span><p class="q-text" style="margin-top:6px">So AI turns every word into a <b>point on a map</b>. Words with similar meanings end up close together.</p>
+        <svg class="svgbox" viewBox="0 0 560 330" style="margin-top:12px">${wordFrame()}${WORDS.map(w => wordDot(w)).join('')}</svg>
+        <p class="dim">This map has 2 directions: size and how much of a pet it is. Real AI maps have <b>thousands</b> of directions.</p>` },
+    { type: 'talk', say: 'To find similar words, I need to measure distance. For slanted lines, there\'s a 2,500-year-old trick: the <b>Pythagorean theorem</b>.',
+      html: () => `<div class="two-col" style="align-items:center"><svg viewBox="0 0 260 200" style="width:100%;max-width:300px"><path d="M30 170 H190 V50 Z" fill="rgba(127,216,255,.1)" stroke="var(--cyan)" stroke-width="3"/><rect x="176" y="156" width="14" height="14" fill="none" stroke="var(--cyan)" stroke-width="2"/>
+        <text x="110" y="192" text-anchor="middle" font-family="var(--f-mono)" font-size="16" fill="var(--ink)">a = 4</text><text x="214" y="115" font-family="var(--f-mono)" font-size="16" fill="var(--ink)">b = 3</text><text x="100" y="100" text-anchor="end" font-family="var(--f-mono)" font-size="16" font-weight="700" fill="var(--accent)">c = 5</text></svg>
+        <div class="stack"><div class="formula"><span class="hi2">a²</span> + <span class="hi2">b²</span> = <span class="hi">c²</span></div><p>Go across <b>4</b> and up <b>3</b>: 4² + 3² = 16 + 9 = 25. The slanted distance is √25 = <b style="color:var(--accent)">5</b>.</p>
+        <p class="dim">√ means "square root": what number times itself makes 25? 5 × 5 = 25.</p></div></div>` },
+    { type: 'widget', say: 'Let\'s find nearest neighbors. Tap the word you think is closest to the gold one.', mount: wWordNear },
+    { type: 'quiz', say: 'Your turn to measure, with no map.', gen: () => {
+      const [a, b, c] = pick([[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 6, 10], [9, 12, 15]]), x = rnd(1, 4), y = rnd(1, 4);
+      return { q: `The word "<b>pizza</b>" is at <span class="mono em">(${x}, ${y})</span> and "<b>tacos</b>" is at <span class="mono em">(${x + a}, ${y + b})</span>. How far apart are they?`, a: c,
+        hint: `Across: ${x + a} − ${x} = ${a}. Up: ${y + b} − ${y} = ${b}. Now ${a}² + ${b}² = ?, then take the square root.`, explain: `${a}² + ${b}² = ${a * a} + ${b * b} = ${c * c}, and √${c * c} = <b>${c}</b>.` }; } },
+    { type: 'quiz', say: '<b>Challenge question!</b> Here\'s a shortcut real AI uses to save time.', challenge: true, gen: () => {
+      const A = [rnd(2, 5), rnd(1, 3)], B = [rnd(3, 6), rnd(4, 6)], dA = A[0] ** 2 + A[1] ** 2, dB = B[0] ** 2 + B[1] ** 2;
+      if (dA === dB) B[1]++;
+      const dB2 = B[0] ** 2 + B[1] ** 2;
+      return { kind: 'choice', q: `From "<b>soccer</b>", the word "<b>goal</b>" is ${A[0]} across and ${A[1]} up. The word "<b>kick</b>" is ${B[0]} across and ${B[1]} up. Which one is closer? (Hint: you don't need square roots to compare!)`,
+        choices: ['goal', 'kick'], a: dA < dB2 ? 0 : 1, explain: `goal: ${A[0]}² + ${A[1]}² = <b>${dA}</b>. kick: ${B[0]}² + ${B[1]}² = <b>${dB2}</b>. Smaller squared distance = closer, so <b>${dA < dB2 ? 'goal' : 'kick'}</b> wins. Skipping the square root is a real trick that makes AI faster.` }; } },
+    { type: 'quiz', say: 'Now something amazing. Moves on the map have meaning too!', gen: () => ({ kind: 'pair',
+      q: 'On the map, going from "<b>kitten</b>" (2, 9) to "<b>cat</b>" (3, 7) is a move of <span class="mono em">(+1, −2)</span>. That move means "grow up." Make the same move starting from "<b>puppy</b>" (4, 9). Where do you land?', a: [5, 7],
+      hint: 'Add +1 to the first number and −2 to the second: (4 + 1, 9 − 2).', explain: '(4 + 1, 9 − 2) = <b>(5, 7)</b>, which is exactly where "<b>dog</b>" is! <i>kitten → cat</i> is the same move as <i>puppy → dog</i>. Real AI found moves like "king − man + woman ≈ queen."' }) },
+    { type: 'real', say: 'Word maps are hiding inside almost every AI you use.', cards: [
+      ['Chatbots', 'Every word is a list of numbers', 'Before ChatGPT or Claude reads your message, each word-piece becomes a point with thousands of numbers. Similar meanings, close points.'],
+      ['Music', 'Song recommendations', 'Spotify puts songs on a map using how people listen. Songs near the ones you love show up in your playlists.'],
+      ['Search', 'Search by meaning', 'Search for "sneakers" and get results that say "running shoes." The search engine looked for close points, not matching letters.'],
+      ['Math history', 'Pythagoras', 'The a² + b² = c² rule is about 2,500 years old. Ancient builders used 3-4-5 ropes to make perfect square corners. Now it powers AI.']] }
+  ]
+},
+{
+  id: 'trucks', season: 2, num: 2, title: 'Food Truck Town', topic: 'Averages · Clustering', part: 'sorter', partName: 'Group Sorter', time: '~12 min',
+  blurb: 'Place food trucks so nobody walks far. Discover how AI finds groups with no labels.',
+  skills: 'Mean (average) of many numbers, averaging coordinates, distance, the k-means algorithm',
+  outro: '{robot} can find groups all by itself. Next: asking smart questions.',
+  steps: [
+    { type: 'talk', say: 'Upgrade #2: the <b>Group Sorter</b>. Last robot, you gave me labels ("cat," "dog"). This time, <b>no labels</b>. I have to find the groups myself. That\'s called <b>unsupervised learning</b>.',
+      html: () => `<span class="tag">The job</span><p class="q-text" style="margin-top:6px">The town wants <b>3 food trucks</b>. Put them where people walk the least. Where should they park?</p>
+        <div class="callout cyan" style="margin-top:14px">The secret tool: the <b>average</b>. The average of a group of points is its center. Add up all the x's and divide by how many. Do the same for the y's.</div>` },
+    { type: 'quiz', say: 'Warm-up: find the center of a group.', gen: () => {
+      const cx = rnd(3, 8), cy = rnd(3, 8), d = [[-2, 1], [0, -3], [2, 2]].map(([a, b]) => [cx + a, cy + b]);
+      return { kind: 'pair', q: `Three houses are at ${d.map(p => `<span class="mono em">(${p[0]}, ${p[1]})</span>`).join(', ')}. Where is their center (the average point)?`, a: [cx, cy],
+        hint: `Average x = (${d.map(p => p[0]).join(' + ')}) ÷ 3. Average y = (${d.map(p => p[1]).join(' + ')}) ÷ 3.`, explain: `x: ${d.map(p => p[0]).join(' + ')} = ${cx * 3}, ÷ 3 = ${cx}. y: ${d.map(p => p[1]).join(' + ')} = ${cy * 3}, ÷ 3 = ${cy}. Center: <b>(${cx}, ${cy})</b>.` }; } },
+    { type: 'widget', say: 'The trucks all parked in the middle of town. Bad idea! Use the two-step trick: <b>Assign</b>, then <b>Move</b>. Repeat until they stop moving.', mount: wTrucks },
+    { type: 'quiz', say: '<b>Challenge question!</b> Do one step of the algorithm by hand.', challenge: true, gen: () => {
+      const pts = [[1, 2], [5, 4], [6, 9], [4, 1]].map(([a, b]) => [a + rnd(0, 2) * 2, b + rnd(0, 1) * 4]);
+      const sx = pts.reduce((a, p) => a + p[0], 0), sy = pts.reduce((a, p) => a + p[1], 0);
+      return { kind: 'pair', q: `The orange truck's customers live at ${pts.map(p => `(${p[0]}, ${p[1]})`).join(', ')}. Where does the truck move? <span class="dim">(Decimals are OK.)</span>`, a: [sx / 4, sy / 4], tol: .05,
+        hint: `Add the 4 x-values (${sx}) and divide by 4. Then do the y-values.`, explain: `x: ${sx} ÷ 4 = ${sx / 4}. y: ${sy} ÷ 4 = ${sy / 4}. The truck moves to <b>(${sx / 4}, ${sy / 4})</b>.` }; } },
+    { type: 'quiz', say: 'How many groups should we look for? Engineers use a chart like this.', gen: () => ({ kind: 'choice', visual: elbowSVG(),
+      q: 'This chart shows total walking for 1 to 6 trucks. More trucks always means less walking, but trucks cost money. Where does adding trucks <b>stop helping much</b>?', choices: ['2 trucks', '3 trucks', '5 trucks', '6 trucks'], a: 1,
+      explain: 'Going from 2 to 3 trucks saves 240. Going from 3 to 4 only saves 18. The big drop stops at <b>3</b>, the "elbow" of the chart. That tells us the town has 3 natural groups.' }) },
+    { type: 'real', say: 'Finding groups without labels is everywhere.', cards: [
+      ['NBA', 'More than 5 positions', 'An analyst grouped NBA players by their stats instead of their listed positions and found 13 player types, like "scoring rebounder" and "3-point rebounder."'],
+      ['Shopping', 'Customer groups', 'Stores group shoppers who buy similar things, so they can recommend products and plan sales.'],
+      ['Space', 'Sorting the sky', 'Astronomers use clustering to sort millions of stars and galaxies into types, without labeling each one by hand.'],
+      ['Phones', 'Photo albums', 'Your phone groups photos of the same face together, even though nobody told it who\'s who.']] }
+  ]
+},
+{
+  id: 'tree', season: 2, num: 3, title: 'Twenty Questions', topic: 'Halving · Decision trees', part: 'tree', partName: 'Logic Tree', time: '~12 min',
+  blurb: 'Win the guessing game with halving, then build the kind of tree banks and doctors use.',
+  skills: 'Halving, powers of 2 in reverse (an intro to logarithms), choosing even splits, decision trees',
+  outro: '{robot} can ask smart yes/no questions now. Next: building an artificial brain cell.',
+  steps: [
+    { type: 'talk', say: 'Upgrade #3: a <b>Logic Tree</b>. The smartest way to figure something out is to ask questions that cut the possibilities in <b>half</b>. Let\'s play!',
+      html: () => `<span class="tag">The game</span><p class="q-text" style="margin-top:6px">I'm thinking of a number from <b>1 to 100</b>. Guess it, and I'll say "higher" or "lower." Can you always win in <b>7 guesses</b>?</p>` },
+    { type: 'widget', say: 'Guess my number! I\'ll tell you higher or lower.', mount: wGuess },
+    { type: 'quiz', say: 'Halving is just doubling backward.', gen: () => {
+      const [N, a] = pick([[1000, 10], [500, 9], [250, 8], [2000, 11]]);
+      return { q: `How many yes/no questions do you need to <b>always</b> find a number from 1 to <span class="em">${fmt(N)}</span>?`, a, hint: `Keep doubling 1 until you pass ${fmt(N)}: 2, 4, 8, 16, 32... How many doublings?`, explain: `2<sup>${a}</sup> = ${fmt(2 ** a)}, which is at least ${fmt(N)}, but 2<sup>${a - 1}</sup> = ${fmt(2 ** (a - 1))} isn't enough. So <b>${a}</b> questions. Mathematicians call this the <b>logarithm</b>: log₂(${fmt(N)}) ≈ ${fmt(Math.log2(N), 1)}.` }; } },
+    { type: 'quiz', say: '<b>Challenge question!</b> Think big.', challenge: true, gen: () => ({ q: 'There are about <span class="em">8 billion</span> people on Earth. How many perfect yes/no questions would it take to find any one person?', a: 33, tol: 0,
+      hint: '2<sup>10</sup> ≈ 1 thousand, 2<sup>20</sup> ≈ 1 million, 2<sup>30</sup> ≈ 1 billion. Keep going past 8 billion.', explain: '2<sup>30</sup> ≈ 1.07 billion, 2<sup>32</sup> ≈ 4.3 billion, 2<sup>33</sup> ≈ 8.6 billion. Just <b>33</b> questions to find anyone on Earth! That\'s the power of halving.' }) },
+    { type: 'widget', say: 'Now build a <b>decision tree</b>: a map of questions. Pick a question for each mixed-up group.', mount: wTree },
+    { type: 'real', say: 'Decision trees are one of the most-used AI tools in the world.', cards: [
+      ['Money', 'Banks and loans', 'Many lenders use big collections of decision trees (called "random forests" and "boosted trees") to help decide who gets a loan.'],
+      ['Medicine', 'ER decisions', 'Doctors use question trees to decide quickly if a patient with chest pain needs urgent care.'],
+      ['Games', 'Guessing games', 'Online guessing games that read your mind use the same idea: each question splits the possibilities.'],
+      ['Teamwork', 'Random forests', 'Instead of one tree, AI often grows hundreds of slightly different trees and lets them <b>vote</b>. A crowd of trees beats one tree.']] }
+  ]
+},
+{
+  id: 'neuron', season: 2, num: 4, title: 'Neuron Builder', topic: 'Negative numbers · Neural networks', part: 'neuron', partName: 'Neuron Core', time: '~14 min',
+  blurb: 'Build an artificial brain cell with weights, then stack them into a network.',
+  skills: 'Multiplying and adding negative numbers, weighted sums, thresholds, layers',
+  outro: '{robot}\'s Neuron Core is online. You built a tiny neural network! Next: the biggest trap in AI.',
+  steps: [
+    { type: 'talk', say: 'Upgrade #4: a <b>Neuron Core</b>. Your brain has about 86 billion neurons. Each one adds up signals and decides whether to <b>fire</b>. AI copies that with math.',
+      html: () => `<span class="tag">An artificial neuron</span>
+        <div class="formula" style="margin:12px 0">total = (input₁ × <span class="hi">weight₁</span>) + (input₂ × <span class="hi">weight₂</span>) + ... + <span class="hi2">bias</span></div>
+        <div class="kv"><div><span class="label">Positive weight</span><div class="v" style="font-size:17px;color:var(--good)">"this matters, say YES"</div></div><div><span class="label">Negative weight</span><div class="v" style="font-size:17px;color:var(--bad)">"this matters, say NO"</div></div><div><span class="label">Zero weight</span><div class="v" style="font-size:17px">"ignore this"</div></div></div>
+        <p class="dim" style="margin-top:12px">If the total is more than 0, the neuron fires. Learning means finding the right weights.</p>` },
+    { type: 'quiz', say: 'Let\'s run a neuron by hand. Careful with the negatives!', gen: () => {
+      const x = [1, rnd(0, 1), 1], w = [rnd(2, 5), -rnd(1, 4), -rnd(2, 6)], b = rnd(-2, 3), tot = x[0] * w[0] + x[1] * w[1] + x[2] * w[2] + b;
+      return { q: `Inputs: <span class="mono em">${x.join(', ')}</span>. Weights: <span class="mono em">${w.join(', ')}</span>. Bias: <span class="mono em">${b}</span>. What's the total?`, a: tot,
+        hint: `Multiply each pair: ${x[0]}×${w[0]}, ${x[1]}×(${w[1]}), ${x[2]}×(${w[2]}). Add them, then add ${b}.`, explain: `${x[0] * w[0]} + ${x[1] * w[1]} + ${x[2] * w[2]} + ${b} = <b>${tot}</b>. ${tot > 0 ? 'More than 0, so it fires!' : 'Not more than 0, so it stays quiet.'}` }; } },
+    { type: 'widget', say: 'Teach me a rule by setting my weights. Slide them until all 8 situations are right.', mount: wNeuron },
+    { type: 'quiz', say: '<b>Challenge question!</b> Make the neuron decide.', challenge: true, gen: () => {
+      const wA = rnd(2, 4), wB = -rnd(3, 5), b = pick([-1, 0, 1]);
+      const rows = [[1, 0], [0, 1], [1, 1], [0, 0]], fires = rows.filter(([a, c]) => a * wA + c * wB + b > 0);
+      const pickRow = pick(rows), t = pickRow[0] * wA + pickRow[1] * wB + b;
+      return { kind: 'choice', q: `A neuron has weights <span class="mono em">${wA}</span> for "friend is free" and <span class="mono em">${wB}</span> for "it's a school night," with bias <span class="mono em">${b}</span>. Friend free = ${pickRow[0] ? 'yes (1)' : 'no (0)'}, school night = ${pickRow[1] ? 'yes (1)' : 'no (0)'}. Does it fire ("invite the friend over")?`,
+        choices: ['Yes, it fires', 'No, it stays quiet'], a: t > 0 ? 0 : 1, explain: `${pickRow[0]}×${wA} + ${pickRow[1]}×(${wB}) + ${b} = <b>${t}</b>. ${t > 0 ? 'More than 0: fire!' : '0 or less: no fire.'}` }; } },
+    { type: 'widget', say: 'Some rules are too tricky for one neuron. Remember drawing one line to split cats and dogs? This one needs <b>two</b> lines, so I stack neurons into layers.', mount: wStairs },
+    { type: 'real', say: 'You just built what powers modern AI, in miniature.', cards: [
+      ['Scale', 'Billions of weights', 'Your neuron had 4 numbers. Big AI models have hundreds of billions of weights, all set by gradient descent (remember robot #1?).'],
+      ['Deep learning', 'Layers on layers', 'Image AIs stack dozens of layers. Early layers find edges, middle layers find shapes like eyes, and late layers recognize faces.'],
+      ['Brains', 'Inspired by biology', 'Artificial neurons were invented in 1943, inspired by brain cells. Real neurons are much more complicated, but the idea stuck.'],
+      ['Your stairs', 'Logic gates', 'Your stair-light rule is called XOR. Computer chips are built from billions of tiny logic gates like it.']] }
+  ]
+},
+{
+  id: 'overfit', season: 2, num: 5, title: 'Memorize or Learn?', topic: 'Curve fitting · Testing', part: 'meter', partName: 'Truth Meter', time: '~12 min',
+  blurb: 'A robot that memorizes every answer can still fail. Learn the biggest trap in AI.',
+  skills: 'Curve fitting, training vs. test data, percentages, why accuracy can mislead',
+  outro: '{robot} knows the difference between memorizing and learning. One upgrade left: learning by trial and error!',
+  steps: [
+    { type: 'talk', say: 'Upgrade #5: a <b>Truth Meter</b>. Imagine a kid who memorizes every answer on the practice test, then bombs the real one. AI can do the same thing!',
+      html: () => `<span class="tag">The trap</span><div class="kv" style="margin-top:12px"><div><span class="label">Memorizing</span><div class="v" style="font-size:17px">"Question 7 is B"</div><p class="dim" style="font-size:14px;margin-top:4px">Perfect on the practice test. Useless on new questions.</p></div><div><span class="label">Learning</span><div class="v" style="font-size:17px">"Here's WHY it's B"</div><p class="dim" style="font-size:14px;margin-top:4px">Maybe not perfect, but it works on new questions.</p></div></div>
+        <div class="callout cyan" style="margin-top:14px">So AI engineers always hide some data, called the <b>test set</b>. The AI never studies it. It's the real exam.</div>` },
+    { type: 'widget', say: 'Here\'s data on practice hours and free-throw %. Make my curve more or less wiggly. Then reveal the test data and find the curve that works best on <b>new</b> data.', mount: wOverfit },
+    { type: 'quiz', say: 'Which robot would you trust?', gen: () => {
+      const a1 = pick([99, 100]), a2 = pick([55, 60, 62]), b1 = pick([84, 86, 88]), b2 = b1 - rnd(1, 3), flip = Math.random() < .5;
+      const A = `Robot ${flip ? 'B' : 'A'}: ${a1}% on training data, ${a2}% on test data`, B = `Robot ${flip ? 'A' : 'B'}: ${b1}% on training data, ${b2}% on test data`;
+      return { kind: 'choice', q: 'Two robots learned to spot sharks in beach photos. Which one should the lifeguards use?', choices: flip ? [B, A] : [A, B], a: flip ? 0 : 1,
+        explain: `The ${a1}% robot <b>memorized</b> its training photos and only gets ${a2}% on new ones. The other robot does about the same on new photos (${b2}%), so it actually <b>learned</b>. Always trust the test score.` }; } },
+    { type: 'quiz', say: 'Engineers split their data before training.', gen: () => {
+      const N = pick([250, 400, 1200, 5000]), p = pick([20, 25, 10]);
+      return { q: `You have <span class="em">${fmt(N)}</span> photos. You hide <span class="em">${p}%</span> of them for testing. How many photos are left for <b>training</b>?`, a: N * (100 - p) / 100, unit: 'photos',
+        hint: `${p}% of ${fmt(N)} is ${fmt(N * p / 100)}. Subtract that from ${fmt(N)}.`, explain: `${p}% of ${fmt(N)} = ${fmt(N * p / 100)} for testing, so ${fmt(N)} − ${fmt(N * p / 100)} = <b>${fmt(N * (100 - p) / 100)}</b> for training.` }; } },
+    { type: 'quiz', say: '<b>Challenge question!</b> This one fools grown-ups.', challenge: true, gen: () => {
+      const n = pick([100, 200, 1000]), k = n / 100;
+      return { q: `A rare disease affects <span class="em">${k} in ${fmt(n)}</span> people. A lazy robot always says "healthy" no matter what. What's its accuracy, in percent?`, a: 99, unit: '%', tol: .01,
+        hint: `It's right about every healthy person. How many of the ${fmt(n)} are healthy?`, explain: `It's right about ${fmt(n - k)} of ${fmt(n)} people = <b>99%</b> accurate... and it catches <b>zero</b> sick people! A high accuracy score can hide a useless AI. That's why engineers also check "how many did it catch?"` }; } },
+    { type: 'real', say: 'Testing AI properly is a big deal in the real world.', cards: [
+      ['Medicine', 'Testing medical AI', 'Before a medical AI is trusted, it\'s tested on patients from different hospitals it never trained on, because one hospital\'s data can trick it.'],
+      ['Famous fail', 'The snow detector', 'Researchers once found an AI that "recognized wolves" was really just looking for snow in the background. It memorized a shortcut instead of learning what a wolf looks like.'],
+      ['School', 'Same as studying', 'This is why teachers give new problems on tests instead of the exact homework problems. They want to see if you learned, not memorized.'],
+      ['AI safety', 'Checking AI carefully', 'AI companies run big hidden tests on new models before releasing them, to check they work on situations they haven\'t practiced.']] }
+  ]
+},
+{
+  id: 'maze', season: 2, num: 6, title: 'Maze Runner', topic: 'Rewards · Reinforcement learning', part: 'jets', partName: 'Hover Jets', time: '~14 min',
+  blurb: 'No answers, just rewards. Teach a robot to find treasure by trial and error.',
+  skills: 'Multiplying decimals, repeated multiplication (0.9 × 0.9 × ...), running averages, explore vs. exploit',
+  outro: '{robot} can fly and learn from rewards! You\'ve learned the core ideas of machine learning, {name}.',
+  steps: [
+    { type: 'talk', say: 'Final upgrade: <b>Hover Jets</b>! To fly, I have to learn the way a dog learns tricks: try things, get rewards, do more of what works. That\'s <b>reinforcement learning</b>.',
+      html: () => `<span class="tag">Rewards</span><div class="kv" style="margin-top:12px"><div><span class="label">Find the treasure</span><div class="v" style="color:var(--gold)">+10</div></div><div><span class="label">Fall in a pit</span><div class="v" style="color:var(--bad)">−10</div></div></div>
+        <p class="q-text" style="margin-top:14px">The trick: a square <b>next to</b> the treasure is almost as good as the treasure. A square 2 steps away is a little less good. Each step back, multiply by <b class="mono" style="color:var(--accent)">0.9</b>.</p>` },
+    { type: 'quiz', say: 'Let\'s practice the 0.9 rule.', gen: () => {
+      const R = pick([10, 20, 100]), s = 2;
+      return { q: `The treasure is worth <span class="em">${R}</span>. Each step away, multiply by 0.9. What's the value of a square <span class="em">${s} steps</span> away?`, a: R * .81, tol: .01,
+        hint: `One step: ${R} × 0.9 = ${fmt(R * .9, 1)}. Two steps: multiply by 0.9 again.`, explain: `${R} × 0.9 = ${fmt(R * .9, 2)}, × 0.9 = <b>${fmt(R * .81, 2)}</b>. That's ${R} × 0.9², an exponent!` }; } },
+    { type: 'widget', say: 'Press <b>Spread rewards</b> again and again. Watch the treasure\'s value flow backward through the maze. When it reaches me, press <b>Run</b>.', mount: wGrid },
+    { type: 'quiz', say: '<b>Challenge question!</b> Why does the 0.9 matter?', challenge: true, gen: () => ({ kind: 'choice',
+      q: 'Two paths reach the same treasure (+10). Path A takes 3 steps. Path B takes 6 steps. With the 0.9 rule, Path A is worth 10 × 0.9³ = 7.29. What is Path B worth, and which will the robot pick?', choices: ['About 5.31, so it picks A', 'About 7.29, so it doesn\'t care', 'About 9.4, so it picks B', 'About 0.5, so it picks B'], a: 0,
+      explain: '10 × 0.9⁶ ≈ 10 × 0.531 = <b>5.31</b>. The shorter path is worth more, so the robot learns to take the <b>quickest</b> route. That\'s exactly why the 0.9 is there.' }) },
+    { type: 'widget', say: 'One more problem every learning robot faces: should I keep trying new things, or stick with what works?', mount: wFish },
+    { type: 'real', say: 'Learning from rewards is behind some of AI\'s most famous wins.', cards: [
+      ['Games', 'AlphaZero', 'AlphaZero learned chess just by playing millions of games against itself, getting +1 for a win and −1 for a loss. In hours it became stronger than any human.'],
+      ['Robots', 'Learning to walk', 'Robots learn to walk in computer simulations first: falling = bad reward, moving forward = good reward. Then the skill moves to a real body.'],
+      ['Chatbots', 'Thumbs up, thumbs down', 'Chatbots are improved with reinforcement learning from human feedback: people rate answers, and the AI learns to give more answers like the good ones.'],
+      ['Your apps', 'Explore vs. exploit', 'Video apps mostly show you things like what you watched before (exploit), but slip in new things to see if you like them (explore).']] }
+  ]
+}
+];
+
+/* ---------- More daily puzzles ---------- */
+const FERMI2 = [
+  ['How many times does Earth spin around in 100 years?', 36525, 'Once a day: 365 × 100 + 25 leap days = 36,525.'],
+  ['How many seconds old is an 11-year-old?', 347000000, '11 × 365 × 24 × 60 × 60 ≈ 347 million seconds.'],
+  ['How many words do you speak in a day?', 16000, 'Studies found people say about 16,000 words a day, roughly 1,000 an hour while awake.'],
+  ['How many basketball games are in one NBA regular season (all teams)?', 1230, '30 teams × 82 games ÷ 2 (each game has 2 teams) = 1,230.'],
+  ['How many pitches are thrown in a 9-inning MLB game (both teams)?', 290, 'About 145-150 per team. Roughly 290 total.'],
+  ['How many miles would you drive in a car going 60 mph for a whole day?', 1440, '60 miles per hour × 24 hours = 1,440 miles. About Boston to Miami.'],
+  ['How many hot dogs could you line up across the USA (about 2,800 miles)?', 30000000, '2,800 miles × 5,280 feet × 2 hot dogs per foot (6 inches each) ≈ 30 million.'],
+  ['How much does the International Space Station weigh, in pounds?', 925000, 'About 925,000 pounds, about as much as 320 cars.'],
+  ['How many people could stand on a football field (shoulder to shoulder)?', 23000, 'A field with end zones is about 57,600 square feet. Each person needs about 2.5 square feet, so about 23,000.'],
+  ['How many dimples are on a golf ball?', 350, 'Most golf balls have 300-500 dimples. A popular number is about 350.'],
+  ['How many Lego bricks, stacked, would reach the tip of the Empire State Building?', 46000, 'It\'s 1,454 feet to the tip, about 443,000 mm. A brick is 9.6 mm tall: 443,000 ÷ 9.6 ≈ 46,000.'],
+  ['How many miles of blood vessels are in your body?', 60000, 'About 60,000 miles, enough to wrap around Earth more than twice.'],
+  ['How many weights (numbers) are in a big modern AI model?', 400000000000, 'The biggest open models have hundreds of billions of weights. Meta\'s largest Llama 3 has 405 billion.'],
+  ['How many piano keys are there?', 88, '52 white keys + 36 black keys = 88.'],
+  ['How many times does a hummingbird beat its wings in one minute?', 3000, 'About 50 beats per second × 60 seconds = 3,000.'],
+  ['How far does a baseball travel from the pitcher\'s mound to home plate, in feet?', 60.5, '60 feet, 6 inches. It has been that distance since 1893.']
+];
+
 /* ============================== Speed Round ============================== */
 const SPEED_GENS = {
   base: [() => { const a = rnd(3, 12), b = rnd(3, 12); return { q: `${a} × ${b}`, a: a * b }; }, () => { const a = rnd(12, 89), b = rnd(11, 59); return { q: `${a} + ${b}`, a: a + b }; }, () => { const b = rnd(3, 12), a = b * rnd(2, 12); return { q: `${a} ÷ ${b}`, a: a / b }; }, () => { const a = rnd(40, 99), b = rnd(11, 39); return { q: `${a} − ${b}`, a: a - b }; }],
@@ -1513,10 +2221,16 @@ const SPEED_GENS = {
   codes: [() => { const h = rnd(7, 12), k = rnd(3, 11); return { q: `${h} o'clock + ${k} hrs`, a: ((h + k - 1) % 12) + 1 }; }, () => { const n = pick([3, 4, 5, 7, 10]), a = rnd(11, 40); return { q: `Remainder of ${a} ÷ ${n}`, a: a % n }; }],
   vision: [() => { const m = rnd(2, 5), b = rnd(1, 9), x = rnd(2, 9); return { q: `y = ${m}x + ${b}<br><small>when x = ${x}</small>`, a: m * x + b }; }],
   learn: [() => { const a = rnd(4, 15); return { q: `${a}²`, a: a * a }; }, () => { const a = rnd(2, 9) * 10, b = a + rnd(-9, 9); return { q: `Error: ${b} − ${a}`, a: b - a }; }],
-  talk: [() => { const [k, n] = pick([[1, 2], [1, 4], [3, 4], [1, 5], [2, 5], [3, 10], [7, 10], [1, 10], [9, 20], [3, 20]]); return { q: `${k}/${n} = ?%`, a: k / n * 100 }; }]
+  talk: [() => { const [k, n] = pick([[1, 2], [1, 4], [3, 4], [1, 5], [2, 5], [3, 10], [7, 10], [1, 10], [9, 20], [3, 20]]); return { q: `${k}/${n} = ?%`, a: k / n * 100 }; }],
+  words: [() => { const [a, b, c] = pick([[3, 4, 5], [6, 8, 10], [5, 12, 13], [9, 12, 15], [8, 15, 17]]); return { q: `√(${a}² + ${b}²)`, a: c }; }, () => { const a = rnd(2, 12); return { q: `√${a * a}`, a }; }],
+  trucks: [() => { const m = rnd(3, 20), d = rnd(1, 4); return { q: `Average of<br>${m - d}, ${m}, ${m + d}`, a: m }; }, () => { const m = rnd(4, 15), x = [m - 3, m - 1, m + 1, m + 3]; return { q: `Average of<br>${x.join(', ')}`, a: m }; }],
+  tree: [() => { const n = rnd(3, 10); return { q: `Questions to find<br>1 of ${fmt(2 ** n)}`, a: n }; }, () => { const n = rnd(3, 8); return { q: `${2 ** n} → halve ${n} times`, a: 1 }; }],
+  neuron: [() => { const a = rnd(2, 5), b = -rnd(1, 5), c = rnd(-3, 3); return { q: `${a}×1 + (${b})×1 + ${c}`, a: a + b + c }; }, () => { const a = -rnd(2, 9), b = rnd(2, 6); return { q: `(${a}) × ${b}`, a: a * b }; }],
+  overfit: [() => { const n = pick([200, 250, 400, 500, 1000]), p = pick([10, 20, 25]); return { q: `${p}% of ${n}`, a: n * p / 100 }; }],
+  maze: [() => { const R = pick([10, 100]); return { q: `${R} × 0.9`, a: R * .9 }; }, () => { const R = pick([10, 100]); return { q: `${R} × 0.9 × 0.9`, a: r2(R * .81) }; }, () => { const R = pick([8, 16, 20, 40]); return { q: `${R} × 0.5 × 0.5`, a: R / 4 }; }]
 };
 function speedProblem() {
-  const pools = ['base', 'base'].concat(MISSIONS.filter(m => (S.missions[m.id] || {}).done).map(m => m.id));
+  const pools = ['base', 'base'].concat(allMissions().filter(isDone).map(m => m.id));
   return pick(SPEED_GENS[pick(pools)])();
 }
 function screenSpeed() {
@@ -1530,7 +2244,7 @@ function screenSpeed() {
   function body() {
     const b = $('#body');
     if (state === 'ready') {
-      const unlocked = MISSIONS.filter(m => (S.missions[m.id] || {}).done).map(m => m.title);
+      const unlocked = allMissions().filter(isDone).map(m => m.title);
       b.innerHTML = `<section class="card complete"><div class="robot-wrap" style="width:150px">${robotSVG(partsOn())}</div><h2>60 seconds. Go fast.</h2>
         <p class="dim" style="max-width:50ch">Every right answer builds your combo (up to ×5). A wrong answer resets it. Problems come from basic math${unlocked.length ? ' plus your finished missions: ' + unlocked.join(', ') : '. Finish missions to add new problem types'}.</p>
         <p class="mono" style="color:var(--gold)">High score: ${fmt(S.speedBest)}</p><button class="btn primary lg" id="start">Start</button></section>`;
@@ -1540,7 +2254,7 @@ function screenSpeed() {
           <div class="sp-hud"><span class="tag">Score <b class="mono" id="sc" style="font-size:20px;color:var(--ink)">${score}</b></span><span class="combo" id="cb">×${combo}</span><span class="mono" id="tl" style="font-size:20px">${left}s</span></div>
           <div class="timer"><i id="tb" style="width:${left / 60 * 100}%"></i></div>
           <div class="sp-problem" id="pr">${prob.q}</div><div class="sp-answer" id="an">${ans || '&nbsp;'}</div></section>
-        <div class="keypad">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '−', '0', '⌫'].map(k => `<button data-k="${k}">${k}</button>`).join('')}<button class="enter" data-k="enter">Enter</button></div></div>`;
+        <div class="keypad">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '−'].map(k => `<button data-k="${k}">${k}</button>`).join('')}<button data-k="⌫" aria-label="Delete">⌫</button><button class="enter" data-k="enter">Enter</button></div></div>`;
       $$('.keypad button').forEach(x => x.onclick = () => key(x.dataset.k));
     } else {
       const best = score > S.speedBest; if (best) { S.speedBest = score; save(); }
@@ -1585,7 +2299,7 @@ function screenSpeed() {
 }
 
 /* ============================== Fermi: Guess the Number ============================== */
-const FERMI = [
+const FERMI_BASE = [
   ['How many seconds are in one day?', 86400, '24 hours × 60 minutes × 60 seconds = 86,400.'],
   ['How many times does your heart beat in one day?', 100000, 'About 70 beats a minute × 60 minutes × 24 hours ≈ 100,000.'],
   ['How many hours old is an 11-year-old?', 96000, '11 years × 365 days × 24 hours ≈ 96,000.'],
@@ -1615,6 +2329,7 @@ const FERMI = [
   ['How many words are in the first Harry Potter book (US edition)?', 77000, 'About 77,000 words. The whole 7-book series is about 1.1 million.'],
   ['How much does a typical car weigh, in pounds?', 4000, 'About 4,000 pounds. That\'s about 2 tons, or roughly 30 grown-ups.']
 ];
+const FERMI = FERMI_BASE.concat(FERMI2);
 function screenFermi(opt = {}) {
   const t = today(), daily = !opt.bonus;
   const idx = daily ? ((dayNum(t) % FERMI.length) + FERMI.length) % FERMI.length : opt.idx;
@@ -1667,7 +2382,7 @@ function screenReport() {
   const days = Array.from({ length: 14 }, (_, k) => { const d = new Date(); d.setDate(d.getDate() - (13 - k)); const key = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); return { key, lbl: d.toLocaleDateString('en-US', { weekday: 'narrow' }), sec: (S.stats.days[key] || {}).sec || 0, prob: (S.stats.days[key] || {}).problems || 0 }; });
   const maxS = Math.max(60, ...days.map(d => d.sec));
   const acc = S.stats.problems ? Math.round(S.stats.correct / S.stats.problems * 100) : 0;
-  const totalStars = MISSIONS.reduce((a, m) => a + ((S.missions[m.id] || {}).stars || 0), 0);
+  const totalStars = starsIn(1) + starsIn(2);
   let confirmReset = false;
   app.innerHTML = `<div class="wrap">${topbar()}<header class="m-top"><button class="btn ghost sm" id="back">← Lab</button><div class="m-title"><span class="tag">For grown-ups</span><h1>Lab Report: ${esc(S.name)}</h1></div></header>
     <div class="stack">
@@ -1675,7 +2390,7 @@ function screenReport() {
         <div><span class="label">Time practicing</span><div class="v">${Math.round(S.stats.sec / 60)} min</div></div>
         <div><span class="label">Problems solved</span><div class="v">${fmt(S.stats.problems)}</div></div>
         <div><span class="label">Accuracy</span><div class="v">${acc}%</div></div>
-        <div><span class="label">Missions</span><div class="v">${MISSIONS.filter(m => (S.missions[m.id] || {}).done).length}/6 · ${totalStars}★</div></div>
+        <div><span class="label">Missions</span><div class="v">${allMissions().filter(isDone).length}/12 · ${totalStars}★</div></div>
         <div><span class="label">Day streak</span><div class="v">${S.streak.count}</div></div>
         <div><span class="label">Speed best</span><div class="v">${fmt(S.speedBest)}</div></div>
       </div>
@@ -1683,14 +2398,15 @@ function screenReport() {
       <p class="dim" style="font-size:14px;margin-top:10px">Time counts only while the game is open and being used. Progress is saved on this device only.</p></section>
       <section class="card stage"><span class="tag">What each mission teaches</span>
         <div class="scroll-x" style="margin-top:10px"><table class="tbl"><thead><tr><th>Mission</th><th style="text-align:left">Math skills</th><th>Stars</th></tr></thead><tbody>
-        ${MISSIONS.map(m => `<tr><td>${m.num}. ${m.title}</td><td style="text-align:left;font-family:var(--f-body)">${({ shots: 'Percents, decimals, multiplying probabilities, expected value', growth: 'Powers and exponents, percent growth, compound interest, log scales', codes: 'Modular (clock) arithmetic, counting, frequency analysis', vision: 'Coordinate graphs, accuracy %, y = mx + b, classification', learn: 'Lines and slope, prediction, squaring, error, gradient descent', talk: 'Fractions to percents, probability, sampling' })[m.id]}</td><td>${(S.missions[m.id] || {}).done ? starsRow(S.missions[m.id].stars) : '–'}</td></tr>`).join('')}
+        ${allMissions().map(m => `<tr><td>#${seasonOf(m)} · ${m.num}. ${m.title}</td><td style="text-align:left;font-family:var(--f-body)">${({ shots: 'Percents, decimals, multiplying probabilities, expected value', growth: 'Powers and exponents, percent growth, compound interest, log scales', codes: 'Modular (clock) arithmetic, counting, frequency analysis', vision: 'Coordinate graphs, accuracy %, y = mx + b, classification', learn: 'Lines and slope, prediction, squaring, error, gradient descent', talk: 'Fractions to percents, probability, sampling' })[m.id] || m.skills}</td><td>${(S.missions[m.id] || {}).done ? starsRow(S.missions[m.id].stars) : '–'}</td></tr>`).join('')}
         </tbody></table></div>
         <p class="dim" style="font-size:14px;margin-top:10px">Good conversation starters: "Why do NBA teams shoot so many threes now?", "How many folds to reach the Moon?", "How does a chatbot pick its next word?"</p></section>
       <section class="card stage"><span class="tag">Settings</span>
         <div class="stack" style="margin-top:12px">
           <div class="row"><span style="flex:1">Sound effects</span><button class="btn sm" id="snd">${S.sound ? 'On' : 'Off'}</button></div>
           <div class="row"><span style="flex:1">Unlock every mission (lets a grown-up preview)</span><button class="btn sm" id="unl">${S.unlockAll ? 'Unlocked' : 'Unlock all'}</button></div>
-          <div class="row"><label for="rn" style="flex:1">Robot name</label><input id="rn" class="ans" style="width:180px;font-size:17px" maxlength="16" value="${esc(S.robot)}"><button class="btn sm" id="rnb">Save</button></div>
+          <div class="row"><label for="rn" style="flex:1">Robot #1 name</label><input id="rn" class="ans" style="width:180px;font-size:17px" maxlength="16" value="${esc(S.robot)}"><button class="btn sm" id="rnb">Save</button></div>
+          ${S.robot2 ? `<div class="row"><label for="rn2" style="flex:1">Robot #2 name</label><input id="rn2" class="ans" style="width:180px;font-size:17px" maxlength="16" value="${esc(S.robot2)}"><button class="btn sm" id="rnb2">Save</button></div>` : ''}
           <div class="row"><span style="flex:1">Erase all progress on this device</span><button class="btn sm ghost" id="rst" style="color:var(--bad);border-color:var(--bad)">Reset</button></div>
         </div></section>
     </div></div>`;
@@ -1698,6 +2414,7 @@ function screenReport() {
   $('#snd').onclick = () => { S.sound = !S.sound; save(); go('report'); };
   $('#unl').onclick = () => { S.unlockAll = !S.unlockAll; save(); go('report'); };
   $('#rnb').onclick = () => { const v = $('#rn').value.trim(); if (v) { S.robot = v; save(); toast('Saved'); } };
+  const rb2 = $('#rnb2'); if (rb2) rb2.onclick = () => { const v = $('#rn2').value.trim(); if (v) { S.robot2 = v; save(); toast('Saved'); } };
   $('#rst').onclick = () => { if (!confirmReset) { confirmReset = true; $('#rst').textContent = 'Tap again to erase'; return; } S = defaults(); save(); go('onboarding'); };
 }
 
