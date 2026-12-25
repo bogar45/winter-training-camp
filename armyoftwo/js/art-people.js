@@ -177,7 +177,10 @@ function fgReplay(g, B, n) {
 // layers' live pass (FG.flat) the bands lie on one material each (a sleeve, a hand): its shade tone, no blend change.
 function fgFlushShade(g) {
   if (FIG_SN === 0) { FG.warm = 0; return; }
-  if (FG.flat && FG.flatM >= 0) { if (FG.lod >= 1 && FIG_TS.bw > 0) { g.fillStyle = fgS(FG.flatM); fgReplay(g, FIG_SB, FIG_SN); g.fill(); } }
+  if (FG.flat && FG.flatM >= 0) {
+    const m = FG.flatM, sk = FG.warm && m >= FM.skin && m <= FM.skinD;   // flat tones: skin's shade is the warm one (art-spec 1.12)
+    if (FG.lod >= 1 && FIG_TS.bw > 0) { g.fillStyle = sk ? fgL(fgSkinDk(m, 1)) : fgS(m); fgReplay(g, FIG_SB, FIG_SN); g.fill(); }
+  }
   else if (FG.lod >= 1 && FIG_TS.bw > 0) {
     const op = g.globalCompositeOperation;
     g.globalCompositeOperation = 'multiply'; g.fillStyle = FG.warm === 2 ? FIG_TS.mulH : FG.warm ? FIG_TS.mulW : FIG_TS.mul; fgReplay(g, FIG_SB, FIG_SN); g.fill();
@@ -556,7 +559,7 @@ function fgPaint(g, R, O) {
   for (let i = 0; i < FIG_PN; i++) {
     const k = FIG_PK[i];
     if (!(mask & (1 << k))) continue;
-    if (k < 10) fgFlushShade(g);
+    fgFlushShade(g);                            // each part's shade on its own: a hand's is the warm skin shade
     if (lay) {
       if (k === 1 || k === 2 || k === 3 || k === 9) { if (!bodyDone) { fgLayerBlit(g, 0); bodyDone = 1; } continue; }
       if (k === 6) { fgLayerBlit(g, 1); continue; }
@@ -646,6 +649,8 @@ function fgArm(g, R, O, sh, el, ha, sgn) {
     g.moveTo(ax + n1x * w0, ay + n1y * w0); g.lineTo(bx + nx * w1, by + ny * w1); g.lineTo(wx + n2x * w2, wy + n2y * w2);
     g.lineTo(wx - n2x * w2, wy - n2y * w2); g.lineTo(bx - nx * w1, by - ny * w1); g.lineTo(ax - n1x * w0, ay - n1y * w0);
     g.quadraticCurveTo(ax - ex / e * w0 * 1.4, ay - ey / e * w0 * 1.4, ax + n1x * w0, ay + n1y * w0); g.fill();
+    // close up, a fine edge in the shade tone parts the sleeve from a body of the same cloth
+    if (FG.lod >= 2 && FG.headPx >= 14 && !FG.flat) { g.strokeStyle = fgS(m); g.lineWidth = Math.min(.9, 100 / FG.dp); g.stroke(); }
   }
   if (FG.lod >= 2) {
     if (O.shirtChk && O.top === FT_SHIRT && FG.lod >= 3) {
@@ -689,7 +694,7 @@ function fgHand(g, R, O, ha, el, sgn) {
   } else if (R.item === FIG_IT.drum && FR.pose === 'lower') {
     g.strokeStyle = fgL(FM.stick); g.lineWidth = 1.15; g.beginPath(); g.moveTo(cx, cy - 1); g.lineTo(cx + sgn * 1.5, cy + 13); g.stroke();
   }
-  if (FG.lod >= 1 && O.kind === 1) sbE(cx, cy, r, r * 1.08, 0, Math.PI * 1.5, Math.PI * .5, true);
+  if (FG.lod >= 1 && O.kind === 1) { sbE(cx, cy, r, r * 1.08, 0, Math.PI * 1.5, Math.PI * .5, true); FG.warm = 1; }
 }
 // The back layer: coat tails, braid, bun, queue, the cloak and the fringe of a shawl seen from behind.
 function fgBack(g, R, O) {
@@ -1032,6 +1037,9 @@ function fgBraid(g, O, sx, sy, cx, cy, ex, ey, w) {
     g.fillStyle = fgL(hm); g.beginPath(); g.moveTo(ex - w * .42, ey + w * .25); g.lineTo(ex + w * .1, ey + w * 1.5); g.lineTo(ex + w * .42, ey + w * .25); g.closePath(); g.fill();
   }
 }
+// The skin tone n steps darker in the skin series (skin, skinW, skinT, skinB, skinD, then the eye's dark): the warm
+// lines of a face (lids, the nose) in the figure's own complexion.
+function fgSkinDk(m, n) { const i = m - FM.skin; if (i < 0 || i > 4) return m; const j = i + n; return j <= 4 ? FM.skin + j : FM.eye; }
 function fgFace(g, R, O, hx, hy, rx, ry, psi) {
   // by moonlight (art-spec 2.4) a face is simplified to its eyes and mouth: the figures read as near-silhouettes
   const night = FIG_TS.night > .62, lod = night ? Math.min(1, FG.lod) : FG.lod, big = !night && FG.headPx >= 17, hh = R.hh, woman = O.kind === 1, sp = Math.sin(psi);
@@ -1052,7 +1060,7 @@ function fgFace(g, R, O, hx, hy, rx, ry, psi) {
     for (let i = 0; i < n; i++) { const ex = (i ? ex1 : ex0) + hh * .016; g.moveTo(ex + hh * .016, ey - hh * .02); g.ellipse(ex, ey - hh * .02, hh * .016, hh * .016, 0, 0, FIG_TAU); }
     g.fill();
     // the upper lids, a little wider than the eye
-    g.strokeStyle = fgD(O.skin); g.lineWidth = hh * .02; g.beginPath();
+    g.strokeStyle = fgL(fgSkinDk(O.skin, 3)); g.lineWidth = hh * .02; g.beginPath();
     for (let i = 0; i < n; i++) { const ex = i ? ex1 : ex0, w = (i ? ew1 : ew0) * 1.45; g.moveTo(ex - w, ey - hh * .018); g.quadraticCurveTo(ex, ey - hh * .095, ex + w, ey - hh * .02); }
     g.stroke();
   }
@@ -1068,9 +1076,9 @@ function fgFace(g, R, O, hx, hy, rx, ry, psi) {
   }
   // nose: a shade on the shaded side, and the tip
   const nx = hx + rx * .96 * sp, ny = hy + ry * .34;
-  if (lod >= 2 && Math.abs(sp) < .6) { g.strokeStyle = fgD(O.skin); g.lineWidth = hh * .03; g.beginPath(); g.moveTo(nx - hh * .025, ey + hh * .04); g.quadraticCurveTo(nx - hh * .05, ny, nx + hh * .01, ny + hh * .01); g.stroke(); }
+  if (lod >= 2 && Math.abs(sp) < .6) { g.strokeStyle = fgL(fgSkinDk(O.skin, 2)); g.lineWidth = hh * .03; g.beginPath(); g.moveTo(nx - hh * .025, ey + hh * .04); g.quadraticCurveTo(nx - hh * .05, ny, nx + hh * .01, ny + hh * .01); g.stroke(); }
   if (big && Math.abs(sp) < .6) {                                     // the small shadow under the nose, on the shaded side
-    g.fillStyle = fgS(O.skin); g.beginPath(); g.moveTo(nx - hh * .05, ny + hh * .012); g.lineTo(nx + hh * .035, ny + hh * .026); g.lineTo(nx - hh * .015, ny + hh * .055); g.closePath(); g.fill();
+    g.fillStyle = fgL(fgSkinDk(O.skin, 1)); g.beginPath(); g.moveTo(nx - hh * .05, ny + hh * .012); g.lineTo(nx + hh * .035, ny + hh * .026); g.lineTo(nx - hh * .015, ny + hh * .055); g.closePath(); g.fill();
   }
   // cheeks
   if (woman && lod >= 2) {
@@ -1352,7 +1360,8 @@ function fgWorldK() { return (S.camView ? S.camView.z : 1) * deviceScale(); }
 // f.hat, 0 = bareheaded (as seed bit 3: seeds 8-15 are the same men without their hats).
 function drawFigure(c, P, t, f) {
   const a = f.alpha != null ? +f.alpha : 1; if (!(a > 0)) return;
-  const type = FIG_FT[f.type] ? f.type : 'seaman', x = +f.x || 0, y = +f.y || 0;
+  const type = FIG_FT[f.type] ? f.type : 'seaman', x = f.x == null ? 0 : +f.x, y = f.y == null ? 0 : +f.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const h = f.h != null ? +f.h : Art.figH(type, y); if (!(h > 0)) return;
   const gh = f.ghost === true ? 1 : clamp(+f.ghost || 0, 0, 1), sep = clamp(+f.sepia || 0, 0, 1);
   const hold = f.hold ? (FIG_HOLD[f.hold] || 0) : -1;
@@ -1669,7 +1678,7 @@ const FC_PAGE = new Int16Array(FIG_CMAX), FC_SX = new Int16Array(FIG_CMAX), FC_S
 let FIG_CN = 0;
 const FIG_PAGES = [];                // {name, lv, shelfY, shelfH, x, n, build, cv: [4], st: [4]}
 const FIG_CVI = new WeakMap();       // page canvas -> {p, s, f: Uint8Array} (which cells are painted in it)
-const FIG_AT = {stamp: -1, t: -1, left: 0, painted: 0, drawn: 0, forced: 0, ci: -1};
+const FIG_AT = {stamp: -1, t: -1, left: 0, painted: 0, drawn: 0, forced: 0, ci: -1, frame: 0};
 function figureSprite(type, pose, frame, seed, view, hBucket) {
   const ti = FIG_TYPES.indexOf(type), pi = FIG_POSES.indexOf(pose), v = view === 'back' ? 1 : view === 'side' ? 2 : 0, hb = hBucket > 1.5 ? 1 : 0;
   const key = (((((ti + 1) * 32 + pi + 1) * 8 + (frame & 7)) * 16 + (seed & 15)) * 3 + v) * 2 + hb;
@@ -1694,16 +1703,30 @@ function fgLevel(dp, maxLv) { const lv = dp <= 19 ? 0 : dp <= 38 ? 1 : dp <= 76 
 // budget is larger, for prefetching.
 function fgAtTick() {
   const now = performance.now();
-  if (S.clock !== FIG_AT.stamp || now - FIG_AT.t > 40) { FIG_AT.stamp = S.clock; FIG_AT.t = now; FIG_AT.left = S.mode === 'play' ? 9 : 24; FIG_AT.forced = 0; }
+  if (S.clock !== FIG_AT.stamp || now - FIG_AT.t > 40) { FIG_AT.stamp = S.clock; FIG_AT.t = now; FIG_AT.left = S.mode === 'play' ? 9 : 24; FIG_AT.forced = 0; FIG_AT.frame++; }
 }
-// All cells or pages taken (a very long session): start the atlas afresh; cells are painted again on demand.
+// All cells taken (a very long session): start the atlas afresh; cells are painted again on demand.
 function fgAtlasReset() {
   for (const s of FIG_SPR.values()) { s.cells.fill(-1); s.cv = null; }
   FIG_CN = 0; FIG_PAGES.length = 0; FC_SPR.fill(null);
   Art.cache.invalidate('crew:');
 }
+// The page used longest ago (not this frame), emptied for reuse: its cells are forgotten and painted again when next
+// needed. -1 when every page is in use this frame.
+function fgRecyclePage() {
+  let best = -1, bu = Infinity;
+  for (let i = 0; i < FIG_PAGES.length; i++) { const u = FIG_PAGES[i].used; if (u !== FIG_AT.frame && u < bu) { bu = u; best = i; } }
+  if (best < 0) return -1;
+  for (let ci = 0; ci < FIG_CN; ci++) if (FC_PAGE[ci] === best && FC_SPR[ci]) {
+    const sp = FC_SPR[ci], slot = (FC_FACE[ci] === -1 ? 1 : 0) * 5 + FC_LV[ci];
+    if (sp.cells[slot] === ci) sp.cells[slot] = -1;
+    FC_SPR[ci] = null; FC_PAGE[ci] = -1;
+  }
+  const pg = FIG_PAGES[best]; Art.cache.invalidate(pg.name); pg.cv.fill(null); pg.stamp.fill(-1);
+  return best;
+}
 // The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages);
-// -2 when the figure is too big for a page at that size.
+// -2 when the figure is too big for a page at that size, -3 when all 16 pages are in use this frame.
 function fgCellFor(s, fi, lv) {
   const slot = fi * 5 + lv; let ci = s.cells[slot];
   if (ci !== -1) return ci;
@@ -1741,7 +1764,11 @@ function fgCellFor(s, fi, lv) {
     if (pg.x + w <= FIG_PW && h <= pg.shelfH) { p = i; break; }
     if (pg.shelfY + pg.shelfH + h <= FIG_PH) { pg.shelfY += pg.shelfH; pg.shelfH = h; pg.x = 0; p = i; break; }
   }
-  if (p < 0) { if (FIG_PAGES.length >= FIG_PMAX) fgAtlasReset(); p = FIG_PAGES.length; fgNewPage(lv, h); }
+  if (p < 0 && FIG_PAGES.length >= FIG_PMAX) {                       // all pages taken: reuse the one used longest ago
+    p = fgRecyclePage(); if (p < 0) return -3;
+    const q = FIG_PAGES[p]; q.lv = lv; q.shelfY = 0; q.shelfH = h; q.x = 0; q.n = 0;
+  }
+  if (p < 0) { p = FIG_PAGES.length; fgNewPage(lv, h); }
   const pg = FIG_PAGES[p];
   ci = FIG_CN++;
   FC_PAGE[ci] = p; FC_SX[ci] = pg.x; FC_SY[ci] = pg.shelfY; FC_SW[ci] = w; FC_SH[ci] = h; FC_AX[ci] = 1 - x0 * k; FC_AY[ci] = 1 - y0 * k;
@@ -1751,13 +1778,13 @@ function fgCellFor(s, fi, lv) {
   return ci;
 }
 function fgNewPage(lv, h) {
-  const p = FIG_PAGES.length, pg = {name: 'crew:' + p, lv, shelfY: 0, shelfH: h, x: 0, n: 0, build: null, cv: [null, null, null, null], stamp: [-1, -1, -1, -1]};
+  const p = FIG_PAGES.length, pg = {name: 'crew:' + p + ':', lv, shelfY: 0, shelfH: h, x: 0, n: 0, build: null, cv: [null, null, null, null], stamp: [-1, -1, -1, -1], used: -1};
   pg.build = (g, w, hh, key) => { FIG_CVI.set(g.canvas, {p, s: key | 0, f: new Uint8Array(1024)}); };
   FIG_PAGES.push(pg);
 }
 // The canvas of page p for light state st (once per page and state per frame), or null.
 function fgPageCanvas(p, st) {
-  const pg = FIG_PAGES[p];
+  const pg = FIG_PAGES[p]; if (!pg) return null;
   let cv = pg.cv[st];
   if (pg.stamp[st] !== FIG_AT.stamp || !cv || cv.width === 0) {
     cv = Art.cache.get(pg.name, st, FIG_PW, FIG_PH, pg.build); pg.cv[st] = cv; pg.stamp[st] = FIG_AT.stamp;
@@ -1780,7 +1807,7 @@ function fgPaintCell(ci, cv, st) {
   }
   fgPaint(g, FR, O); FG.atlas = 0;
   g.restore();
-  FIG_AT.painted++;
+  FIG_AT.painted++; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
 }
 // The canvas holding cell ci painted at state st, painting it now if the budget allows; else null.
 function fgCellCanvas(ci, st, force) {
@@ -1795,7 +1822,7 @@ function fgCellCanvas(ci, st, force) {
 }
 // Any painted canvas for cell ci (another light state), used for a frame or two while the right one is painted.
 function fgCellStale(ci) {
-  const pg = FIG_PAGES[FC_PAGE[ci]];
+  const pg = FIG_PAGES[FC_PAGE[ci]]; if (!pg) return null;
   for (let st = 0; st < 4; st++) { const cv = pg.cv[st]; if (cv && cv.width > 0) { const inf = FIG_CVI.get(cv); if (inf && inf.f[FC_LI[ci]]) return cv; } }
   return null;
 }
@@ -1805,7 +1832,7 @@ function fgBlit(c, cv, ci, x, y, h) {
 }
 // The painted canvas of cell ci at state st, or null (paints nothing).
 function fgCellPeek(ci, st) {
-  const cv = FIG_PAGES[FC_PAGE[ci]].cv[st]; if (!cv || cv.width === 0) return null;
+  const pg = FIG_PAGES[FC_PAGE[ci]], cv = pg ? pg.cv[st] : null; if (!cv || cv.width === 0) return null;
   const inf = FIG_CVI.get(cv); return inf && inf.s === st && inf.f[FC_LI[ci]] ? cv : null;
 }
 // A painted canvas of cell ci at st, else at another light state, or null.
@@ -1840,7 +1867,7 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
     if (!cvA && FIG_AT.forced < 2) { FIG_AT.forced++; ci = spr.cells[fi * 5 + lv]; cvA = fgCellCanvas(ci, st, true); }
     if (!cvA) { fgSilSprite(c, spr, x, y, h, alpha, face); return; }
   }
-  fgSprFields(spr, ci, cvA); FIG_AT.ci = ci;
+  fgSprFields(spr, ci, cvA); FIG_AT.ci = ci; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
   const ga = c.globalAlpha;
   if (cvB) {                                                          // crossfade so the blend equals a lerp of the two lights
     const aA = alpha * (1 - f) / (1 - alpha * f);
