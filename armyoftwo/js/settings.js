@@ -46,7 +46,7 @@ const Settings = {
     const pill = (act, on, label) => `<button class="pill${on ? ' on' : ''}" data-act="${act}">${label}</button>`;
     const nudge = (act, sign, label) => `<button class="nudge" data-act="${act}" aria-label="${label}">${sign}</button>`;
     const put = (k, v) => () => { this.set(k, v); re(); };
-    show(`<h2>Settings</h2><div class="sub">Set the fife and drum to suit you</div><div class="rule"></div>
+    show(`<h2>Settings</h2><div class="sub set-sub">Set the fife and drum to suit you</div><div class="rule set-rule"></div>
       <div class="set">
         <b>Volume</b><input type="range" min="0" max="100" step="5" value="${vol}" data-set="volume" aria-label="Volume"><span class="v" data-v="volume">${vol}%</span>
         <b>Tap timing</b><span class="row">${nudge('in_dn', '\u2212', 'Taps judged later')}${nudge('in_up', '+', 'Taps judged earlier')}</span><span class="v">${this.ms(io)}</span>
@@ -58,7 +58,7 @@ const Settings = {
       <p class="small set-help">If the game calls your taps late when they felt right, press + by Tap timing; if it calls them early, press \u2212. If the music lags behind the notes (wireless headphones), press + by Sound timing. Or tune your drum, and the drummer sets both for you.</p>
       ${this.wireless() ? `<p class="small">${this.WIRELESS}</p>` : ''}
       <button class="btn" data-act="done">Done</button><button class="btn alt" data-act="tune">Tune Your Drum</button>
-      <div><button class="setlink" data-act="reset">Put everything back as it was</button></div>`,
+      <div class="set-reset"><button class="setlink" data-act="reset"><span class="set-long">Put everything back as it was</span><span class="set-short">Put it all back</span></button></div>`,
       {done: () => back(), tune: () => this.calibrate(re),
        in_dn: put('inputOffsetMs', clamp(io - 5, -250, 250)), in_up: put('inputOffsetMs', clamp(io + 5, -250, 250)),
        au_dn: put('audioOffsetMs', clamp(ao - 10, -100, 400)), au_up: put('audioOffsetMs', clamp(ao + 10, -100, 400)),
@@ -210,6 +210,7 @@ const Settings = {
 .nudge{font-family:Georgia,serif;font-size:19px;line-height:1;width:40px;height:30px;padding:0;border-radius:15px;border:1.5px solid var(--ink-soft);background:rgba(255,255,255,.35);color:var(--ink);cursor:pointer}
 .nudge:active,.setlink:active{transform:translateY(1px)}
 .setlink{font-family:"IM Fell English SC",Georgia,serif;font-size:17px;color:var(--navy);background:none;border:none;border-bottom:1px dotted var(--navy);border-radius:0;padding:0 2px;margin:10px 4px 0;cursor:pointer}
+.set-short{display:none}
 .card:has(>.setlink.corner){position:relative}
 .setlink.corner{position:absolute;top:12px;right:16px;margin:0;font-size:16px}
 .tune-pad{width:150px;height:150px;margin:10px auto 8px;border-radius:50%;cursor:pointer;touch-action:none;transition:transform .06s;
@@ -221,7 +222,10 @@ const Settings = {
 .dots i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink-soft);box-sizing:border-box}
 .dots i.on{background:var(--red-deep);border-color:var(--red-deep)}
 @media (max-width:640px),(max-height:520px){.set{gap:6px 8px}.set b{font-size:16px}.tune-pad{width:104px;height:104px}}
-@media (max-width:520px){.setlink.corner{position:static;display:block;margin:10px auto 0}}`;
+@media (max-width:520px){.setlink.corner{position:static;display:block;margin:10px auto 0}}
+@media (max-height:520px){.set{gap:3px 10px;margin:0 0 6px}.set .pill{font-size:14px;padding:2px 10px 3px}.nudge{height:26px;width:36px;font-size:17px}
+  .set-help,.set-rule,.set-long{display:none}.set-short{display:inline}.card .set-sub{margin-bottom:8px}.setlink{margin-top:4px}
+  .set-reset{display:inline-block;margin-left:6px}.tune-pad{margin:4px auto}.dots{margin:4px 0 8px}}`;
     document.head.appendChild(s);
   }
 };
