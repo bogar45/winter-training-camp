@@ -24,8 +24,11 @@ function initAudio() {
   const ctx = A;
   // iOS 'interrupted' (a call, Siri) or a lost device stops the music mid-round: pause the game with it.
   ctx.onstatechange = () => { if (ctx === A && ctx.state !== 'running' && ctx.state !== 'closed' && S.mode === 'play' && !S.paused) togglePause(); };
+  // the master bus ends in a safety limiter (fast, hard knee, 20:1 from -4 dBFS): below about -6 dBFS everything
+  // passes as before (masterGain .70 with this curve's make-up gain gives m1's level), and stacked cues (a rout of
+  // four barges and a drum hit) stay under -1 dBFS instead of clipping
   const comp = A.createDynamicsCompressor();
-  comp.threshold.value = -14; comp.ratio.value = 4;
+  comp.threshold.value = -4; comp.knee.value = 0; comp.ratio.value = 20; comp.attack.value = .001; comp.release.value = .1;
   master = A.createGain(); master.gain.value = masterGain();
   master.connect(comp); comp.connect(A.destination);
   fifeWaveFor(A);
@@ -44,7 +47,7 @@ function initAudio() {
   } catch (e) { roomSend = null; }
 }
 // master.gain follows the volume setting (B.11): 0 is mute; the square makes the slider feel even.
-function masterGain() { const v = clamp(+Settings.get('volume') || 0, 0, 1); return .85 * v * v; }
+function masterGain() { const v = clamp(+Settings.get('volume') || 0, 0, 1); return .70 * v * v; }
 function applyVolume(tc = .03) { if (A && master) master.gain.setTargetAtTime(masterGain(), A.currentTime, tc); }
 // Pausing the sound without a click (contract note 11; screens.js and story.js call these): audioPause() fades master
 // to silence (time constant 8 ms) and suspends the context 60 ms later if it is still paused then; audioResume()
