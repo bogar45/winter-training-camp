@@ -1,13 +1,57 @@
 'use strict';
-/* The Army of Two: shared helpers: math, colours, the Art toolkit and its cache, storage. Owner: W5 (render pipeline).
+/* The Army of Two: shared helpers: math, colors, the Art toolkit and its cache, storage. Owner: W5 (render pipeline).
    Everything here is a contract (aot/contracts.md B.7); keep the signatures. */
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const rand = (a, b) => a + Math.random() * (b - a);
 function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
-function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-function mix(a, b, t) { const A = hexToRgb(a), B = hexToRgb(b); return '#' + A.map((v, i) => Math.round(lerp(v, B[i], t)).toString(16).padStart(2, '0')).join(''); }
-function rgba(h, a) { const [r, g, b] = hexToRgb(h); return `rgba(${r},${g},${b},${a})`; }
+
+/* Colors without garbage (controls-perf R4). Every helper below returns exactly what it returned before the memo:
+   - hexToRgb parses each '#rrggbb' once; the array it returns is shared, so never mutate it.
+   - mix(a, b, t) computes its channels as always and looks the '#rrggbb' string up by the resulting color (a 24-bit
+     integer key), so a continuously changing t (palette eases, flicker) allocates only for colors not seen before, and
+     a hit allocates nothing.
+   - rgba(h, a) remembers its string per color and alpha. Alpha is quantized to 1/255: a canvas stores color alpha
+     in 8 bits (measured: any alpha a and round(255 a) / 255 paint identical pixels), so this is exact. It is finer than
+     the 1/64 contracts.md B.7 names (a REQUEST to the contract records why).
+   The memos are bounded (every insert counts): past their caps they are emptied and refill with the colors in use. */
+const COLOR_CACHE = {rgb: new Map(), mix: new Map(), rgba: new Map(), hex2: [], nMix: 0, nRgba: 0, clears: 0, MAX_RGB: 4096, MAX_MIX: 16384, MAX_RGBA: 20000};
+for (let i = 0; i < 256; i++) COLOR_CACHE.hex2.push((i < 16 ? '0' : '') + i.toString(16));
+function hexToRgb(h) {
+  const M = COLOR_CACHE.rgb; let v = M.get(h);
+  if (v === undefined) {
+    const n = parseInt(h.slice(1), 16); v = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    if (M.size >= COLOR_CACHE.MAX_RGB) { M.clear(); COLOR_CACHE.clears++; }
+    M.set(h, v);
+  }
+  return v;
+}
+function mix(a, b, t) {
+  const A = hexToRgb(a), B = hexToRgb(b);
+  const r = Math.round(A[0] + (B[0] - A[0]) * t), g = Math.round(A[1] + (B[1] - A[1]) * t), bl = Math.round(A[2] + (B[2] - A[2]) * t);
+  if (r >= 0 && r <= 255 && g >= 0 && g <= 255 && bl >= 0 && bl <= 255) {   // NaN fails every test
+    const C = COLOR_CACHE, key = (r << 16) | (g << 8) | bl;
+    let s = C.mix.get(key);
+    if (s === undefined) {
+      if (C.nMix >= C.MAX_MIX) { C.mix.clear(); C.nMix = 0; C.clears++; }
+      const X = C.hex2; s = '#' + X[r] + X[g] + X[bl]; C.mix.set(key, s); C.nMix++;
+    }
+    return s;
+  }
+  return '#' + [r, g, bl].map(v => v.toString(16).padStart(2, '0')).join('');   // out of range or NaN: as it always was
+}
+function rgba(h, a) {
+  const q = Math.round(a * 255);
+  if (!(q >= -1e9 && q <= 1e9)) { const [r, g, b] = hexToRgb(h); return `rgba(${r},${g},${b},${a})`; }   // NaN or infinite: unmemoized
+  const C = COLOR_CACHE, k = q < 0 ? 0 : q > 255 ? 255 : q;   // the canvas clamps alpha to 0..1 anyway
+  let row = C.rgba.get(h);
+  if (row !== undefined) { const s = row[k]; if (s !== undefined) return s; }
+  if (C.nRgba >= C.MAX_RGBA) { C.rgba.clear(); C.nRgba = 0; C.clears++; row = undefined; }
+  if (row === undefined) { row = []; C.rgba.set(h, row); }
+  const v = hexToRgb(h), s = row[k] = 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + (k / 255) + ')';
+  C.nRgba++;
+  return s;
+}
 // k in -1..1: toward black (k < 0) or white (k > 0) by |k|. Returns '#rrggbb'.
 function shade(h, k) { return k >= 0 ? mix(h, '#ffffff', k) : mix(h, '#000000', -k); }
 // S.mix as two discrete palettes and a fraction, for caches built per palette and crossfaded (draw palette a, then b at
@@ -25,60 +69,125 @@ const Art = {
     let a = seed >>> 0;
     return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   },
-  overlay: null,      // R2: the pre-composited grain and vignette canvas (W5); null = drawn live, as today
+  overlay: null,      // R2: the pre-composited grain and vignette canvas, set by render.js on its first frame (null before)
   light: null, tone: null, ftAt: null, figH: null, shadowXform: null, contactShadow: null,   // attached later (above)
-  // Offscreen canvases for cached art (art-spec 5.3, controls-perf R5). An entry is (name, key): name is the family
-  // ('cloud:3', 'ship', 'map'), key the variant (light state 0-3, zoom bucket, ...). draw(g, w, h, key) paints the
-  // empty w x h device-pixel canvas through its 2D context g. Never keep a returned canvas across frames.
+  /* Offscreen canvases for cached art (art-spec 5.3, controls-perf R5; contracts.md B.7). An entry is (name, key):
+     name is the family ('cloud:3', 'ship', 'map'), key the variant (light state 0-3, zoom bucket, ...; numbers, or
+     strings that already exist: build no key strings per frame). draw(g, w, h, key) paints the empty w x h device-pixel
+     canvas through its 2D context g. Never keep a returned canvas across frames.
+     The rebuild policy (binding for every cache user): key by the INTEGER light state, crossfade fractional mixes, at
+     most perFrame (1) builds per frame (a family's first build is always immediate; otherwise the entry's own older
+     canvas, or else the newest canvas of its family, is returned stale until a later frame builds it), sharp layers at
+     the zoom buckets zb(z) = 1 | 2.6 and live above z 2.7, soft layers at z 1, LIMIT 64 MB with least-recently-used
+     eviction. A hit allocates nothing (two Map lookups). LIMIT also covers W5's screen caches (the paper overlay, the
+     HUD and strip caches: ext, set by render() every frame), so the D budget "caches <= 64 MB" holds for the sum. */
   cache: {
-    LIMIT: 64 * 1024 * 1024, perFrame: 1, left: 1, rebuilt: 0, bytes: 0, map: new Map(), last: new Map(), warm: new Map(),
-    // The canvas for (name, key). It is built now if this frame's build budget allows (perFrame builds; tick() resets
-    // it) or if name has no canvas yet; otherwise the newest canvas of the same name is returned (stale) and the
-    // build happens on a later frame. opt.soft marks a soft layer (it survives invalidate('sharp')).
+    LIMIT: 64 * 1024 * 1024, perFrame: 1, left: 1, rebuilt: 0, bytes: 0, ext: 0, n: 0, frame: 0, MAXSIDE: 8192, warned: false,
+    fams: new Map(),                 // name -> {name, map: Map(key -> entry), newest}
+    warm: new Map(), warmList: [],   // names registered by crossfade(), for prewarm()
+    st: {builds: 0, hits: 0, stale: 0, evicted: 0, prewarmed: 0, peak: 0, ms: 0, msFrame: 0},
+    // A canvas side in whole device px: a size that is not a finite positive number (NaN from a bad input, 0, huge)
+    // becomes a valid one, so the byte count and eviction stay sound and the entry does not rebuild every frame.
+    side(v) { v = Math.ceil(v); return v >= 1 && v <= this.MAXSIDE ? v : v > this.MAXSIDE ? this.MAXSIDE : 1; },
     get(name, key, w, h, draw, opt) {
-      w = Math.max(1, Math.ceil(w)); h = Math.max(1, Math.ceil(h));
-      const id = name + '|' + key; let e = this.map.get(id);
-      if (e && e.w === w && e.h === h) { this.map.delete(id); this.map.set(id, e); return e.cv; }
-      const old = this.last.get(name);
-      if (this.left <= 0 && old) return old.cv;
-      this.left--; this.rebuilt++;
-      if (e) this.free(id, e);
+      const w1 = this.side(w), h1 = this.side(h);
+      if (!this.warned && (w1 !== Math.ceil(w) || h1 !== Math.ceil(h))) { this.warned = true; console.warn('Art.cache.get(' + name + '): size ' + w + ' x ' + h + ' clamped'); }
+      w = w1; h = h1;
+      let f = this.fams.get(name);
+      if (f === undefined) { f = {name, map: new Map(), newest: null}; this.fams.set(name, f); }
+      let e = f.map.get(key);
+      if (e !== undefined && e.w === w && e.h === h && !e.dirty) { e.used = this.frame; this.st.hits++; return e.cv; }
+      if (this.left <= 0 && (e !== undefined || f.newest !== null)) {
+        const old = e !== undefined ? e : f.newest; old.used = this.frame; this.st.stale++; return old.cv;
+      }
+      this.left--; this.rebuilt++; this.st.builds++;
+      if (e !== undefined) this.free(f, key, e);
+      const t0 = performance.now();
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       draw(cv.getContext('2d'), w, h, key);
-      e = {cv, w, h, name, soft: !!(opt && opt.soft)};
-      this.map.set(id, e); this.last.set(name, e); this.bytes += w * h * 4;
-      for (const [k, v] of this.map) { if (this.bytes <= this.LIMIT) break; if (v !== e) this.free(k, v); }
+      const dt = performance.now() - t0; this.st.ms += dt; this.st.msFrame += dt;
+      e = {cv, w, h, key, soft: !!(opt && opt.soft), dirty: false, used: this.frame};
+      f.map.set(key, e); f.newest = e; this.n++; this.bytes += w * h * 4;
+      if (this.bytes > this.st.peak) this.st.peak = this.bytes;
+      if (this.bytes + this.ext > this.LIMIT) this.evict(e);
       return cv;
     },
     // Draws entry name into the rect (x, y, w, h) of the current transform, crossfading the integer light states
-    // floor(mix) and the next one by the fraction of mix. The canvases are w x h times opt.res (default deviceScale())
-    // device pixels; draw receives the state as its key. Registered names are what prewarm() builds.
+    // floor(mix) and the next one by the fraction of mix (clamped to the states that exist; NaN draws state 0). The
+    // canvases are w x h times opt.res (default deviceScale()) device pixels; draw receives the state as its key.
+    // Registered names are what prewarm() builds.
     crossfade(c, name, mix, x, y, w, h, draw, opt) {
-      const a = Math.floor(mix), b = Math.min(LIGHT.length - 1, a + 1), f = mix - a, s = (opt && opt.res) || deviceScale();
-      let r = this.warm.get(name); if (!r) this.warm.set(name, r = {});
-      r.w = w * s; r.h = h * s; r.draw = draw; r.opt = opt;
-      c.drawImage(this.get(name, a, r.w, r.h, draw, opt), x, y, w, h);
-      if (f > 0 && b !== a) { const ga = c.globalAlpha; c.globalAlpha = ga * f; c.drawImage(this.get(name, b, r.w, r.h, draw, opt), x, y, w, h); c.globalAlpha = ga; }
+      const L = LIGHT.length - 1, m = mix >= 0 ? (mix <= L ? mix : L) : 0;
+      const a = Math.floor(m), b = Math.min(L, a + 1), f = m - a, res = opt && opt.res, s = res || deviceScale();
+      let r = this.warm.get(name);
+      if (r === undefined) { r = {name, w: 0, h: 0, res: 0, draw: null, opt: null, used: 0}; this.warm.set(name, r); this.warmList.push(r); }
+      r.w = w; r.h = h; r.res = res || 0; r.draw = draw; r.opt = opt; r.used = this.frame;
+      c.drawImage(this.get(name, a, w * s, h * s, draw, opt), x, y, w, h);
+      if (f > 0 && b !== a) { const ga = c.globalAlpha; c.globalAlpha = ga * f; c.drawImage(this.get(name, b, w * s, h * s, draw, opt), x, y, w, h); c.globalAlpha = ga; }
     },
-    // Builds the given light state of every name registered by crossfade(), at most ms of work per call (call it
-    // each frame behind cards). Returns true when nothing is left to build.
+    // Builds the given light state of every name registered by crossfade() and drawn in the last 3600 frames, at the
+    // current device scale, spending at most ms of work per call (the frame loop calls it every frame while a card or a
+    // card view is up). Its builds do not use up the frame's own build budget. Returns true when nothing is left.
     prewarm(state, ms = 4) {
-      const t0 = performance.now();
-      for (const [name, r] of this.warm) {
-        if (this.map.has(name + '|' + state)) continue;
+      const t0 = performance.now(), ds = deviceScale();
+      for (let i = 0; i < this.warmList.length; i++) {
+        const r = this.warmList[i];
+        if (r.draw === null || this.frame - r.used > 3600) continue;
+        const s = r.res || ds, w = this.side(r.w * s), h = this.side(r.h * s);
+        const f = this.fams.get(r.name), e = f && f.map.get(state);
+        if (e !== undefined && e.w === w && e.h === h && !e.dirty) continue;
         if (performance.now() - t0 > ms) return false;
-        this.left = Math.max(this.left, 1); this.get(name, state, r.w, r.h, r.draw, r.opt);
+        const left = this.left, rebuilt = this.rebuilt;
+        this.left = 1; this.get(r.name, state, w, h, r.draw, r.opt);
+        this.left = left; this.rebuilt = rebuilt; this.st.prewarmed++;
       }
       return true;
     },
-    // Frees entries: what undefined or 'all' = everything; 'sharp' = entries not marked soft; 'soft' = soft entries;
-    // anything else = the names that start with it. W5 calls invalidate('sharp') when the device scale changes.
+    // what undefined or 'all' = everything, or the names that start with what: freed now (and dropped from prewarm).
+    // 'sharp' = entries not marked soft, 'soft' = soft entries: marked for rebuild. They are rebuilt at the frame budget
+    // and shown (stale) until then, so a resolution change never leaves a hole or builds everything in one frame.
+    // W5 calls invalidate('sharp') when the device scale changes.
     invalidate(what) {
-      for (const [k, e] of this.map) if (!what || what === 'all' || (what === 'sharp' ? !e.soft : what === 'soft' ? e.soft : e.name.startsWith(what))) this.free(k, e);
+      if (what === 'sharp' || what === 'soft') {
+        const soft = what === 'soft';
+        for (const f of this.fams.values()) for (const e of f.map.values()) if (e.soft === soft) e.dirty = true;
+        return;
+      }
+      const all = !what || what === 'all';
+      for (const f of this.fams.values()) {
+        if (!all && !f.name.startsWith(what)) continue;
+        for (const [k, e] of f.map) this.free(f, k, e);
+        this.fams.delete(f.name);
+      }
+      for (let i = this.warmList.length - 1; i >= 0; i--) {
+        const r = this.warmList[i];
+        if (all || r.name.startsWith(what)) { this.warm.delete(r.name); this.warmList.splice(i, 1); }
+      }
     },
-    free(k, e) { this.bytes -= e.w * e.h * 4; this.map.delete(k); if (this.last.get(e.name) === e) this.last.delete(e.name); e.cv.width = e.cv.height = 0; },
-    tick() { this.left = this.perFrame; this.rebuilt = 0; },          // render() calls it once per frame
-    stats() { return {bytes: this.bytes, entries: this.map.size, rebuildsThisFrame: this.rebuilt}; },
+    free(f, k, e) {
+      this.bytes -= e.w * e.h * 4; this.n--; f.map.delete(k);
+      if (f.newest === e) { f.newest = null; for (const o of f.map.values()) { f.newest = o; break; } }
+      e.cv.width = e.cv.height = 0;
+    },
+    // Least recently used first, never an entry drawn in this frame (keep: the one just built).
+    evict(keep) {
+      while (this.bytes + this.ext > this.LIMIT) {
+        let best = null, bf = null, bk = null;
+        for (const f of this.fams.values()) for (const [k, e] of f.map) if (e !== keep && e.used < this.frame && (best === null || e.used < best.used)) { best = e; bf = f; bk = k; }
+        if (best === null) break;
+        this.free(bf, bk, best); this.st.evicted++;
+      }
+    },
+    tick() { this.left = this.perFrame; this.rebuilt = 0; this.frame++; this.st.msFrame = 0; },   // render() calls it once per frame
+    stats() {
+      const s = this.st;
+      return {bytes: this.bytes, entries: this.n, rebuildsThisFrame: this.rebuilt, families: this.fams.size, builds: s.builds, hits: s.hits,
+        stale: s.stale, evicted: s.evicted, prewarmed: s.prewarmed, peakBytes: s.peak, buildMs: Math.round(s.ms * 10) / 10,
+        buildMsThisFrame: Math.round(s.msFrame * 100) / 100, limit: this.LIMIT, screenBytes: this.ext};
+    },
+    // The zoom bucket for sharp cached art at camera zoom z (B.7): 1 up to z 1.15 (the play focus zoom upscales it a
+    // little), 2.6 up to 2.7 (drawn downscaled), 0 above it: draw live.
+    zb(z) { return z <= 1.15 ? 1 : z <= 2.7 ? 2.6 : 0; },
   },
 };
 const store = {
