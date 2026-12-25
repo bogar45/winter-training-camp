@@ -464,19 +464,24 @@ function wsBundles(g, part) {
   g.moveTo(-214, -79.2); g.lineTo(-252, -94.8 + dy); g.lineTo(-252.5, -93); g.lineTo(-214, -77.6 + dy * .5); g.closePath();
   g.moveTo(74.2, -97); g.lineTo(77.6 + dy * .4, -96); g.lineTo(78.2 + dy * .4, -47); g.lineTo(74.2, -45); g.closePath();
 }
-// Sprites. Art.cache builds at most perFrame canvases a frame and otherwise hands back the newest canvas of the same
-// name, which after a change of light can be another state, and its LRU may free any entry. So before drawing, a layer
-// asks the cache itself (Art.cache.has, no allocation) whether (name, state) exists at the size it needs;
-// a layer whose state is neither built nor buildable this frame is drawn live for that frame instead. A sprite is
-// painted at exactly res device px per unit on a canvas rounded up to whole pixels, and drawn at its own pixel size, so
-// at its bucket's zoom it lands 1:1 on the device pixels (art-spec 5.3 rule 5).
+// Sprites. Art.cache builds at most perFrame canvases a frame and otherwise hands back an older canvas: the entry's
+// own at its old size, else the newest of the same name, which after a change of light can be another state; its LRU
+// may free any entry. So before drawing, a layer asks the cache itself (Art.cache.has and hasKey, no allocation)
+// whether (name, state) exists: at the size it needs, or, when this frame's build budget is spent, at any size (after
+// a resolution step the old canvas is drawn into the same logical rect until the new one is built; contract note 4).
+// A layer whose state has no canvas at all and cannot be built this frame falls back: at play zoom to the bucket-1
+// sprite, else it is drawn live for that frame. A sprite is painted at exactly res device px per unit on a canvas
+// rounded up to whole pixels, and drawn at its own pixel size, so at its bucket's zoom it lands 1:1 on the device
+// pixels (art-spec 5.3 rule 5).
 const SHIP_CF_OPT = {res: 1};   // the crossfade options, one object reused (no allocation a frame)
 function shipIds(name) { return [name + '|0', name + '|1', name + '|2', name + '|3']; }
 function shipSprHave(name, st, W, H) { return Art.cache.has(name, st, W, H); }
-// Make sure (name, state) exists at W x H device px: true if it is built (now or before), false if it must wait.
+// Make sure (name, state) can be drawn at W x H device px: true if it is built at that size (now or before), or if the
+// budget is spent and the state has a canvas at another size; false if it must wait. The budget test stays explicit:
+// a bare get() would build a family's first entry past it.
 function shipSprEnsure(name, ids, st, W, H, draw) {
   if (shipSprHave(name, st, W, H)) return true;
-  if (Art.cache.stats().rebuildsThisFrame >= Art.cache.perFrame) return false;
+  if (Art.cache.rebuilt >= Art.cache.perFrame) return typeof Art.cache.hasKey === 'function' ? Art.cache.hasKey(name, st) : false;
   Art.cache.get(name, st, W, H, draw); return shipSprHave(name, st, W, H);
 }
 // The states that mix mx draws with: SPR_ST[0..n-1]. Between golden hour and dusk both 1 and 2 (the climbing line).
@@ -511,9 +516,9 @@ function wsLayer(c, layer, det, mx, res) {
     if (mx < 1.6) Art.cache.crossfade(c, name, 1, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
     if (mx >= 1.6) Art.cache.crossfade(c, name, 2, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
     else if (mx > 1.3) {
-      const B = Art.cache.get(name, 2, W, H, draw);
-      const yl = lerp(6, -262, (mx - 1.3) / .3), sy = Math.max(0, Math.min(H - 1, Math.floor((yl - box.y) * res)));
-      c.drawImage(B, 0, sy, W, H - sy, box.x, box.y + sy / res, bw, bh - sy / res);
+      const B = Art.cache.get(name, 2, W, H, draw);   // at its old size while a resolution step waits: ky scales the rows
+      const yl = lerp(6, -262, (mx - 1.3) / .3), sy = Math.max(0, Math.min(H - 1, Math.floor((yl - box.y) * res))), ky = B.height / H;
+      c.drawImage(B, 0, sy * ky, B.width, (H - sy) * ky, box.x, box.y + sy / res, bw, bh - sy / res);
     }
     return true;
   }
@@ -941,7 +946,7 @@ function wsFall(c, x0, y0, x1, y1) {
 // Sharp layers use the nearest zoom bucket at or above the zoom, downscaled (art-spec 5.3): bucket 1 at zoom 1, the
 // 2.6 bucket above WS_B26 (a hair above 1, so that float noise at zoom 1 keeps the 1:1 sprite); a downscaled blit asks
 // for mipmapped smoothing so the thin rigging stays continuous.
-const WS_B26 = 1.02;
+const WS_B26 = 1.02, WS_PLAYZ = 1.15;   // WS_PLAYZ: the play zooms, where a missing 2.6 sprite shows bucket 1 meanwhile
 function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   const wa = reflect || grp ? 1 : w.alpha;
   if (!w.visible || wa <= 0) return;
@@ -962,15 +967,16 @@ function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   }
   c.translate(ox, oy); if (heel) c.transform(1, 0, -Math.tan(heel * Math.PI / 180), 1, 0, 0); c.scale(sc, sc);
   // the rig: cached furled (both buckets) or with sail set (bucket 1 only: she sets sail in the departure, near zoom 1);
-  // closer than 1.6 with sail set, and above 2.7, it is drawn live
-  const rigLive = live || (!furled && ze > 1.6), rd = live ? 2 : rigLive ? 1 : furled ? det : 0;
-  if (rigLive || !wsLayer(c, furled ? 'rigF' : 'rigB', rd, mx, deviceScale() * WS_ZB[rd] * .62)) { c.save(); wsPaintRig(c, rd, 1 / px, furled); c.restore(); }
+  // closer than 1.6 with sail set, and above 2.7, it is drawn live. At play zoom (ze <= 1.15) a 2.6-bucket layer that
+  // has no canvas yet shows the bucket-1 one meanwhile (WS_PLAYZ), never a live paint; at cutscene zooms it paints live.
+  const rigLive = live || (!furled && ze > 1.6), rd = live ? 2 : rigLive ? 1 : furled ? det : 0, rl = furled ? 'rigF' : 'rigB';
+  if (rigLive || !(wsLayer(c, rl, rd, mx, deviceScale() * WS_ZB[rd] * .62) || (rd === 1 && ze <= WS_PLAYZ && wsLayer(c, rl, 0, mx, deviceScale() * .62)))) { c.save(); wsPaintRig(c, rd, 1 / px, furled); c.restore(); }
   if (!furled) wsSails(c, w, t, det, px);
   if (w.hoist && w.hoist.length) wsHoist(c, P, t, w, true, hb, px);
   if (!reflect && ze >= 2) wsDeck(c, w, t, hb, ze >= 2.6 ? 14 : 11);
   if (!reflect) wsOfficer(c, P, t, w, live, hb);
   if (hdy) c.translate(0, hdy);
-  if (live || !wsLayer(c, 'hull', det, mx, res)) { c.save(); wsPaintHull(c, live ? 2 : det, 1 / px); c.restore(); }
+  if (live || !(wsLayer(c, 'hull', det, mx, res) || (det === 1 && ze <= WS_PLAYZ && wsLayer(c, 'hull', 0, mx, deviceScale() * .62)))) { c.save(); wsPaintHull(c, live ? 2 : det, 1 / px); c.restore(); }
   if (hdy) c.translate(0, -hdy);
   wsCable(c, w, px);
   wsGun(c, w, !reflect);
@@ -1634,7 +1640,8 @@ function drawHarborVessel(c, P, t, v) {
   } else {   // towed: a little wash at the bow
     c.fillStyle = shipTn(BTM_FOAM); c.globalAlpha = ga * .6; c.beginPath(); c.moveTo(K.stem[1] + 2, -.5); c.quadraticCurveTo(K.stem[0] - 6, -1.6, K.stem[0] - 9, .8); c.quadraticCurveTo(K.stem[0], 1.6, K.stem[1] + 8, .9); c.fill(); c.globalAlpha = ga;
   }
-  if (live || !hvSprite(c, HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'][stage * 2 + det], mx, res)) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
+  const hid = HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'];   // at play zoom a missing 2.6 sprite shows bucket 1 meanwhile
+  if (live || !(hvSprite(c, hid[stage * 2 + det], mx, res) || (det === 1 && ze <= WS_PLAYZ && hvSprite(c, hid[stage * 2], mx, deviceScale())))) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
   // glowing seams while she burns or smolders
   if (charring > .3 && burn > 0) {
     const pu = .55 + .45 * Math.sin(t * 6.3 + (v.bob || 0) * 3) * Math.sin(t * 2.1 + 1);
