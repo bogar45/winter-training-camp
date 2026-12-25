@@ -1554,6 +1554,9 @@ function styAudioStart() {
   if (!A || !master) return;
   STY.bus = newStoryBus(.3);
   if (!STY.bus) return;
+  // AU1: the story's voices were written quiet (a scene measured -30 LUFS against -18 for a round), so the bus and the
+  // ring-outs stand 8 dB up; the master compressor and limiter keep the peaks in hand
+  STY.bus.gain.value = 2.5;
   // the muffle (B.11): open, it sits safely below Nyquist (a biquad at Nyquist is only marginally stable and clicks)
   STY.mufOff = Math.min(20000, A.sampleRate * .45);
   const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = STY.mufOff; f.Q.value = .707; f.connect(STY.bus);
@@ -1561,12 +1564,12 @@ function styAudioStart() {
   // the ring-out gains of earlier scenes are let go once their last note is over (no timers: a hidden page pauses the
   // audio clock, not setTimeout)
   for (let i = STY.rings.length - 1; i >= 0; i--) if (A.currentTime > STY.rings[i].end) { STY.rings[i].n.disconnect(); STY.rings.splice(i, 1); }
-  STY.ring = A.createGain(); STY.ring.connect(master);
+  STY.ring = A.createGain(); STY.ring.gain.value = 2.5; STY.ring.connect(master);
   // a scene that opens in the world with no bed of its own (the epilogue: the tune, then the gun) gets a quiet surf
   // under it, so the long wait for the boom is not dead silence; a later surf cue takes it over
   const s0 = STY.shots[0];
   if (s0 && !STY_CARD[s0.view] && !(s0.sfx || []).some(c => c.loop || c.cue === 'surf' || c.cue === 'wind')) {
-    styBed('surf', {gain: .07, fadeIn: 1.5}, Math.max(0, Story.t));
+    styBed('surf', {gain: .14, fadeIn: 1.5}, Math.max(0, Story.t));
   }
 }
 
@@ -1603,8 +1606,8 @@ function styCue(c, s, play, sh) {
     case 'creak': styCreak(w, 180, 140, .3, .045, D); break;
     case 'door': styNoise(w, .03, 'highpass', 3200, 1, .13, .001, D); styCreak(w + .05, 230, 160, .38, .04, D); boom(w + .42, .12, 85, .12, D); break;
     case 'drumLift': boom(w, .09, 210, .07, D); styNoise(w + .03, .13, 'bandpass', 3100, 1.4, .05, .004, D); break;
-    // E7's "soft fanfare": the data's .6 would stand 15 dB over the fife phrase before it, so at most .1
-    case 'fanfare': fanfare(w, c.notes || [67, 71, 74, 79], Math.min(gn != null ? gn : .16, .1), D); break;
+    // E7's "soft fanfare" (the data gives it .1, level with the fife phrase before it)
+    case 'fanfare': fanfare(w, c.notes || [67, 71, 74, 79], gn != null ? gn : .1, D); break;
     case 'fifeNote': fifeTone(w, c.midi || 79, c.dur || .25, gn != null ? gn : .08, D); break;
     case 'paper': styNoise(w, .3, 'highpass', 2600, .5, .08, .02, D); styNoise(w + .09, .16, 'bandpass', 4200, 1.4, .045, .01, D); break;
     case 'sails': for (let i = 0; i < 3; i++) styNoise(w + i * .3, .36, 'lowpass', 320 + i * 70, .7, .16 - i * .02, .04, D); break;
