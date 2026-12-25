@@ -383,7 +383,13 @@ const LandArt = {
         for (let b = 0; b <= n; b++) {
           const tn = hash(i * 31.7 + f * 7.3 + b * 3.1) * 2 - 1;
           if (pass === 0 ? tn < .42 : tn > -.42) continue;
-          this.bq(g, f, TC[i + 1] + .25, TC[i] - .25, b ? J[k0 + b - 1] + .03 : 0, b < n ? J[k0 + b] - .03 : 1);
+          const y0 = TC[i + 1] + .25, y1 = TC[i] - .25, u0 = b ? J[k0 + b - 1] + .03 : 0, u1 = b < n ? J[k0 + b] - .03 : 1;
+          if (f === 0 && y1 > 435.7 && u1 > U0 - .05 && u0 < U1 + .05) continue;        // not over the door
+          if (f === 1 && y1 > 409.5 && y0 < 415.5) {                                     // nor the window
+            const ym = (y0 + y1) / 2, xa = this.ex(1, ym), xw = this.ex(2, ym) - xa;
+            if (xa + xw * u1 > 1186.5 && xa + xw * u0 < 1189.5) continue;
+          }
+          this.bq(g, f, y0, y1, u0, u1);
         }
       }
       g.fillStyle = pass === 0 ? p.gJ : p.gJd; g.globalAlpha = pass === 0 ? .2 : .17; g.fill();
@@ -454,7 +460,13 @@ const LandArt = {
     c.lineWidth = .5; c.globalAlpha = a * .9; c.stroke();
     if (a2 > 0) {
       c.beginPath();
-      for (let k = 0; k < 9; k++) { const u = hash(k * 3.3 + 7), y = 438 + hash(k * 1.9 + 2) * 12, x = this.fu(0, u, y); c.moveTo(x + 1.1, y); c.arc(x, y, .6 + hash(k + 40) * .9, 0, 6.283); }
+      // lichen low on the stone where the spray reaches: either side of the door on the landward face, and across the
+      // seaward faces (never on the door)
+      for (let k = 0; k < 9; k++) {
+        const f = k % 3, h = hash(k * 3.3 + 7), r = .6 + hash(k + 40) * .9, y = 438 + hash(k * 1.9 + 2) * 12;
+        const u = f ? .12 + h * .76 : h < .5 ? .05 + h * 2 * (U0 - .14) : U1 + .09 + (h - .5) * 2 * (.86 - U1), x = this.fu(f, u, y);
+        c.moveTo(x + r, y); c.arc(x, y, r, 0, 6.283);
+      }
       c.fillStyle = p.gLich; c.globalAlpha = a2 * .22; c.fill();
     }
     c.globalAlpha = 1;
