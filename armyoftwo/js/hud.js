@@ -291,6 +291,56 @@ function paintHudMeter(g) {
   else { g.fillStyle = '#1d2f4f'; hudFill(g, Q.men > 0 ? `The British hear ${Q.men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35, '18px "IM Fell English SC", Georgia', 18, 'center', false); }
 }
 function paintHudCameo(g, k) { drawCameo(g, 50, 43, 26, S.P, null, k / 12); }
+
+// 'Run here!' (CT6): on Young Recruit, and in round 1 on Veteran, a pulsing gold chevron and 'Run here!' over the dune
+// of the lane where the leading rowing barge (the largest p, past .35) is, once that lead has been out of the sisters'
+// lane (S.lane) for .3 s. While it shows, it moves to a new lead's lane only when that lead has held for .3 s, so two
+// barges trading the lead never make it flicker; it goes as soon as the sisters arrive at its dune. It is HUD state
+// (S.clock times), never game state. One cached sprite (tip of the chevron at its origin), one drawImage while shown.
+const RUN_HINT = {spr: hudCache(-66, -50, 132, 56), text: 'Run here!', Y: 552, on: false, lane: -1, cand: -1, candT: 0,
+  outT: 0, onT: 0, offT: -1e9, fadeLane: -1};
+function paintRunHint(g) {
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-13, -16); g.lineTo(0, -4); g.lineTo(13, -16);
+  g.lineWidth = 9; g.strokeStyle = 'rgba(20,12,6,.6)'; g.stroke();
+  g.lineWidth = 5; g.strokeStyle = '#ffd25a'; g.stroke();
+  g.font = popFont(24); g.textAlign = 'center';
+  g.lineWidth = POP_M.haloW(24); g.strokeStyle = 'rgba(20,12,6,.6)'; g.strokeText(RUN_HINT.text, 0, -24);
+  g.fillStyle = '#ffe08a'; g.fillText(RUN_HINT.text, 0, -24);
+  g.lineCap = 'butt'; g.lineJoin = 'miter';
+}
+function drawRunHint(c, t) {
+  const M = RUN_HINT, now = S.clock;
+  if (S.mode !== 'play' || S.paused || (S.diff !== 'recruit' && S.round !== 0)) {
+    M.on = false; M.lane = M.cand = -1; M.outT = now; M.offT = -1e9; return;
+  }
+  let lead = -1, lp = .35;
+  for (let i = 0; i < S.boats.length; i++) { const b = S.boats[i]; if (b.st === 'row' && !b.story && b.p > lp) { lp = b.p; lead = b.lane; } }
+  if (lead !== M.cand) { M.cand = lead; M.candT = now; }
+  if (!M.on) {
+    M.lane = lead;
+    if (lead < 0 || lead === S.lane) M.outT = now;
+    else if (now - M.outT >= .3) { M.on = true; M.onT = now; }
+  } else {
+    if (now - M.candT >= .3) M.lane = M.cand;
+    if (M.lane < 0 || (S.lane === M.lane && Math.abs(S.sisX - LANES[M.lane]) < 14)) {
+      if (M.lane >= 0) M.fadeLane = M.lane;
+      M.on = false; M.offT = now; M.outT = now; M.lane = lead;
+    } else M.fadeLane = M.lane;
+  }
+  let a = 0, lane = -1;
+  if (M.on) { a = Math.min(1, (now - M.onT) / .15); lane = M.lane; }
+  else if (now - M.offT < .12 && M.fadeLane >= 0) { a = 1 - (now - M.offT) / .12; lane = M.fadeLane; }
+  if (a <= 0 || lane < 0) return;
+  const still = !!Settings.get('reducedMotion'), ph = Math.sin(t * 9.4);
+  if (!still) a *= .82 + .18 * ph;
+  const V = S.camView, z = V ? V.z : 1, fx = V ? V.fx : CX, fy = V ? V.fy : CY;
+  const sx = CX + z * (LANES[lane] - fx), sy = CY + z * (M.Y - fy) + (still ? 0 : 2.5 * ph);
+  const R = HUD_RES, e = hudReady(M.spr, 0, paintRunHint);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a;
+  c.drawImage(e.cv, Math.round(R.tx + sx * R.s) + e.rx, Math.round(R.ty + sy * R.s) + e.ry);
+  c.globalAlpha = 1; c.setTransform(R.s, 0, 0, R.s, R.tx, R.ty);
+}
 function drawHUD(c, t) {
   if (S.mode !== 'play' && S.mode !== 'between') return;
   hudFrame();
@@ -332,6 +382,7 @@ function drawHUD(c, t) {
     Q.gradReady = c.createLinearGradient(mx + 18, 0, mx + mw - 18, 0); Q.gradReady.addColorStop(0, '#b8860b'); Q.gradReady.addColorStop(1, '#ffe08a');
   }
   c.fillStyle = ready ? Q.gradReady : Q.grad; rr(c, mx + 18, 46, Math.max(14, (mw - 36) * S.meter / 100), 14, 7); c.fill();
+  drawRunHint(c, t);
   // count-in (S.e8, S.origin and S.countIn are state.js fields outside the contract: a REQUEST to W4 asks for them).
   // After Resume (game.js resumeLeft(): seconds until the band comes back in, 0 when no resume count-in plays):
   // 'Ready…' while more than a beat is left, 'Play!' in the last beat. Never during the round's opening count-in.
