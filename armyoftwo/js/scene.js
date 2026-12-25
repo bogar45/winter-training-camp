@@ -26,24 +26,8 @@
 // Per-step visual-only state. Called from update() every step, in every mode. Everything here is a function of t.
 function sceneUpdate(dt) {}
 
-/* Painted-paper texture (render.js draws it; W5 owns the grain pass) */
-const PAPER = (() => {
-  const pc = document.createElement('canvas'); pc.width = pc.height = 256; const c = pc.getContext('2d');
-  const img = c.createImageData(256, 256);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = 255 - Math.random() * 30 - (Math.random() < .015 ? 36 : 0);
-    img.data[i] = v; img.data[i + 1] = v - 4; img.data[i + 2] = v - 12; img.data[i + 3] = 255;
-  }
-  c.putImageData(img, 0, 0);
-  c.strokeStyle = 'rgba(120,90,50,.10)'; c.lineWidth = .7;
-  for (let i = 0; i < 70; i++) {
-    const x = Math.random() * 256, y = Math.random() * 256, a = Math.random() * Math.PI;
-    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a) * 10 + 4, y + Math.sin(a) * 10, x + Math.cos(a) * 22, y + Math.sin(a) * 22); c.stroke();
-  }
-  return pc;
-})();
-let paperPat = null;
 const CX = W / 2, CY = HW_Y / 2;
+// No reader in the game; kept while the integrator's probe lists it among scene.js's names (w2b-10).
 const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 
 const Scene2D = (() => {
@@ -230,7 +214,7 @@ const Scene2D = (() => {
     const deep = 1 - sst(-4, -9.5, sunEl);          // past civil twilight the bands merge into the night sky
     o.dusk = dusk; o.sunAz = sunAz; o.sunEl = sunEl; o.night = clamp(num(P.night, num(S.mix, 0) - 2), 0, 1);
     o.shadow = sst(1.5, -2.5, sunEl) * deep;        // the Earth's shadow, once the sun is down (mix 1.6-2.0)
-    o.belt = .92 * o.shadow;                        // the Belt of Venus above it, rising with it
+    o.belt = o.shadow;                              // the Belt of Venus above it, rising with it
     o.hs = Math.tan((Math.max(0, -sunEl) * 1.15 + .9) * DEG) * FOC / HZ;   // the shadow's top edge (sky height units)
     o.anti = (sunAz - 180) * DEG;                   // the anti-solar azimuth, relative to the view
     o.hazeK = .5 + .2 * (1 - dusk);
@@ -245,7 +229,7 @@ const Scene2D = (() => {
   // skyGradient (gl-sky-sea.js) is the same formula.
   const SC = {top: col3(), mid: col3(), low: col3(), haze: col3(), belt: col3(), shad: col3(), cl: col3(), cb: col3(), cs: col3(),
     far: col3(), near: col3(), shallow: col3(), seaHaze: col3(), s252: col3(), s300: col3(), s400: col3(),
-    t0: col3(), t1: col3(), t2: col3(), tg: col3(), tr: col3()};
+    t0: col3(), t1: col3(), t2: col3(), tg: col3(), tr: col3(), tc: col3()};
   function skyAt(o, h, az, out) {
     const m = o.midH;
     mix3(out, SC.low, SC.mid, sst(-.04, m + .14, h)); mix3(out, out, SC.top, sst(m - .04, 1.06, h));
@@ -263,7 +247,11 @@ const Scene2D = (() => {
   // The mean colour of a sea row as the water makes it: body colour, the fresnel reflection of the (blurred, cloudy)
   // sky, the shallows tint and the horizon haze, as the sea shader averages out (calibrated against it: TILT, BLUR).
   const TILT = .045, BLUR = 38;
-  function seaRow(o, y, out) {
+  // The WebGL sea mirrors less from CALM.y down (k of its fresnel reflection, eased in over CALM.y +- CALM.h): a calmer
+  // play sea. seaRow(..., true) models that, and seaCalm gives the WebGL rows the difference back, so they still
+  // average the 2D strip's (which keeps the full reflection: its waves are strokes, not reflections).
+  const CALM = {y: 330, h: 18, k: .55};
+  function seaRow(o, y, out, calm) {
     const d = Math.max(y - HZ, .3), dl = d / FOC, k = clamp((y - HZ) / (BEACH - HZ), 0, 1);
     const hp = d + 2 * TILT * FOC * (1 - .35 * k);   // the sky height (px) the mean wave face reflects
     const r = SC.t0; r[0] = r[1] = r[2] = 0; let ws = 0;
@@ -275,7 +263,7 @@ const Scene2D = (() => {
     r[0] /= ws; r[1] /= ws; r[2] /= ws;
     const cosT = (dl + TILT) / Math.sqrt((1 + dl * dl) * (1 + TILT * TILT)), fres = .02 + .98 * Math.pow(1 - cosT, 5);
     mix3(out, SC.far, SC.near, k);
-    mix3(out, out, r, clamp(fres * .85, 0, 1));
+    mix3(out, out, r, clamp(fres * .85 * (calm ? 1 + (CALM.k - 1) * sst(CALM.y - CALM.h, CALM.y + CALM.h, y) : 1), 0, 1));
     mix3(out, out, SC.shallow, .45 * sst(BEACH - 50, BEACH + 6, y));
     return mix3(out, out, SC.seaHaze, .3 * Math.exp(-d * .2));
   }
@@ -304,19 +292,21 @@ const Scene2D = (() => {
   }
   // The per-row offsets the WebGL sea adds (rgb 0..1 and y in w, at GRADE_Y), for palette P
   const GRADE_Y = [250, 258, 270, 290, 320, 360, 410, 446, 466, 512];
-  const GR = {P: null, v: new Float32Array(GRADE_Y.length * 4)};
+  const GR = {P: null, v: new Float32Array(GRADE_Y.length * 4), c: new Float32Array(GRADE_Y.length * 4)};
   function seaGrade(P) {
     if (GR.P === P) return GR.v;
     GR.P = P;
     const o = skyParams(P, SKYG); loadColours(P, o);
     for (let i = 0; i < GRADE_Y.length; i++) {
-      const y = GRADE_Y[i]; seaRow(o, y, SC.tr); seaTarget(y, SC.tg);
+      const y = GRADE_Y[i]; seaRow(o, y, SC.tr); seaTarget(y, SC.tg); seaRow(o, y, SC.tc, true);
       const gw = gradeW(y);
-      for (let ch = 0; ch < 3; ch++) GR.v[i * 4 + ch] = (SC.tg[ch] - SC.tr[ch]) * gw;
-      GR.v[i * 4 + 3] = y;
+      for (let ch = 0; ch < 3; ch++) { GR.v[i * 4 + ch] = (SC.tg[ch] - SC.tr[ch]) * gw; GR.c[i * 4 + ch] = SC.tr[ch] - SC.tc[ch]; }
+      GR.v[i * 4 + 3] = GR.c[i * 4 + 3] = y;
     }
     return GR.v;
   }
+  // what the calm costs the WebGL rows at GRADE_Y (rgb 0..1, y in w): the mean the reflection no longer gives
+  function seaCalm(P) { seaGrade(P); return GR.c; }
 
   /* ---------------- the sky and sea strip (2D) ---------------- */
   const NS = 128, NE = 256, STRIP_H = NS + NE + 4;
@@ -350,13 +340,17 @@ const Scene2D = (() => {
   }
 
   /* ---------------- per-palette colour strings ---------------- */
-  const PC = {P: null, waveLight: '', waveDark: '', fog: '', seam: ''};
+  const PC = {P: null, waveLight: '', waveDark: '', fog: '', seam: '', chopL: '', chopD: '', chopM: ''};
   function colours(P) {
     if (PC.P === P) return PC;
     PC.P = P;
     const hz = hexOr(P.horizon, P.skyLow), dusk = clamp(num(P.dusk, 0), 0, 1);
     PC.waveLight = mixHex(hz, '#ffffff', .25 * (1 - num(P.night, 0)));
     PC.waveDark = mixHex(hexOr(P.sea400, P.seaNear), hexOr(P.glSkyTop, P.skyTop), .35);
+    // the chop's tones (drawChop): sea252 lightened, sea400 darkened, and the moonlit ones toward the moon path's gold
+    PC.chopL = mixHex(hexOr(P.sea252, hexOr(P.seaFar, '#7f9fb0')), '#ffffff', .2);
+    PC.chopD = mixHex(hexOr(P.sea400, hexOr(P.seaNear, '#3f6f80')), '#000000', .28);
+    PC.chopM = mixHex(PC.chopL, '#f6cc8e', .55);
     // sea mist: the horizon whitened by day, a lifted horizon colour at dusk
     PC.fog = mixHex(mixHex(hz, '#ffffff', .3), mixHex(mixHex(hz, P.skyLow, .45), '#ffffff', .1), dusk);
     PC.seam = mixHex(hz, '#ffffff', .2);
@@ -386,8 +380,8 @@ const Scene2D = (() => {
     const cd = {type, x0: u * CSPAN - CPAD, yb, w, h, f, v: (1.5 + 1.5 * f) * (.85 + .3 * r()), seed: 1 + Math.floor(r() * 1e6), ord: 0,
       name: 'cloud2d:' + k, zname: 'cloud2dz:' + k, shape: null, draw: null, zdraw: null, has: false, zhas: false, vis: 0, x: 0, zf: false, seen: -1e9, cb: 0};
     // every build bumps cloudGen, so the sea's reflection of the clouds (cloudEnv) is redrawn with the new sprite
-    cd.draw = (g, cw, ch, st) => { cloudGen++; cd.has = true; cd.cb |= 1 << st; skyBuilds++; paintCloud(g, cd, st, cw); };
-    cd.zdraw = (g, cw, ch, st) => { cd.zhas = true; skyBuilds++; paintCloud(g, cd, st, cw); };
+    cd.draw = (g, cw, ch, st) => { cloudGen++; cd.has = true; cd.cb |= 1 << st; skyBuilds++; paintCloud(g, cd, st, cw, false); };
+    cd.zdraw = (g, cw, ch, st) => { cd.zhas = true; skyBuilds++; paintCloud(g, cd, st, cw, true); };
     return cd;
   }
   const CLOUDS = (() => {
@@ -465,20 +459,66 @@ const Scene2D = (() => {
   const DUSK_F = 7;                     // half the depth of the shadow's soft edge on a cloud, in world px
   let duskCv = null;                    // a scratch canvas for that edge, made on first use and kept for every build
   const baseY = (sh, x) => .8 * Math.sin(x * .085 + sh.ph1) + .45 * Math.sin(x * .23 + sh.ph2);   // the base's undulation
+  // The heaped clouds' gradients are in unit space (each lobe, underside or edge is scaled from them), so any build
+  // can use them: kept here by their colours and light, a build in a light state seen before makes none. At most 24
+  // are kept (past that the memo starts over), besides the dusk greys' (CGK), made at load below.
+  const CG = new Map(), CGK = new Map();
+  let cgKeep = false;
+  function cgGet(k) { const v = CGK.get(k); return v !== undefined ? v : CG.get(k); }
+  function cgSet(k, v) { if (cgKeep) CGK.set(k, v); else { if (CG.size >= 24) CG.clear(); CG.set(k, v); } }
+  function lobeGrads(g, lit, cool, lx, ly) {
+    const key = 'L' + lit + cool + lx + ',' + ly;
+    let e = cgGet(key);
+    if (e === undefined) {
+      const ux = -lx * .35, uy = -ly * .3 + .38, vx = lx * .3, vy = ly * .36;
+      e = {ux, uy, vx, vy, gs: g.createRadialGradient(ux, uy, 0, ux, uy, 1), gc: g.createRadialGradient(vx, vy, 0, vx, vy, 1.05)};
+      e.gs.addColorStop(0, rgba(cool, .5)); e.gs.addColorStop(.55, rgba(cool, .3)); e.gs.addColorStop(1, rgba(cool, 0));
+      e.gc.addColorStop(0, lit); e.gc.addColorStop(.4, lit); e.gc.addColorStop(.72, rgba(lit, .45)); e.gc.addColorStop(1, rgba(lit, 0));
+      cgSet(key, e);
+    }
+    return e;
+  }
+  function undersideGrad(g, base, shade) {   // top to bottom of the unit square
+    const key = 'U' + base + shade;
+    let gr = cgGet(key);
+    if (gr === undefined) {
+      const dk = mixHex(base, shade, .25);
+      gr = g.createLinearGradient(0, 0, 0, 1);
+      gr.addColorStop(0, rgba(base, 0)); gr.addColorStop(.45, rgba(base, .32)); gr.addColorStop(.72, rgba(base, .72)); gr.addColorStop(.84, rgba(base, .95)); gr.addColorStop(1, rgba(dk, 1));
+      cgSet(key, gr);
+    }
+    return gr;
+  }
+  function edgeGrad(g) {                     // the dusk edge's fade, top to bottom of the unit square
+    let gr = cgGet('E');
+    if (gr === undefined) { gr = g.createLinearGradient(0, 0, 0, 1); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000'); cgSet('E', gr); }
+    return gr;
+  }
+  // The dusk greys' gradients (a cloud in the Earth's shadow: colours and light that never change), made at load so
+  // that a build at dusk makes no more than its own light state's: no cloud build makes more than three. Should the
+  // canvas fail here, they are made on first use.
+  try {
+    const g = document.createElement('canvas').getContext('2d');
+    if (g) {
+      cgKeep = true;
+      const ll = Math.hypot(CL_LX[2], CL_LY[2]) || 1;
+      lobeGrads(g, DUSK_LOW[0], mixHex(DUSK_LOW[0], DUSK_LOW[2], .92), CL_LX[2] / ll, CL_LY[2] / ll);
+      undersideGrad(g, DUSK_LOW[1], DUSK_LOW[2]); edgeGrad(g);
+    }
+  } catch (e) { /* made on first use */ }
+  cgKeep = false;
   // the body: the union of the lobes in a half-lit tone; then, lobe by lobe from the top, a soft cool shadow on the
   // side away from the light and a soft sunlit cap toward it, so the lit top of each lower lobe stands in front of the
   // shaded underside of the one above it (the folds). Only the silhouette is crisp; no lobe is outlined.
-  function lobes(g, sh, lit, base, shade, lx, ly, streak) {
+  function lobes(g, sh, lit, base, shade, lx, ly, streak, zoom) {
     const pf = sh.pf;
-    if (streak) {                       // soft puffs, lit along the top, feathered all round
+    if (streak) {                       // soft puffs, lit along the top (not in close-ups), feathered all round
       const sb = mixHex(lit, base, .4), sd = mixHex(lit, base, .75);
-      for (let i = 0; i < pf.length; i += 4) {
-        const x = pf[i], y = pf[i + 1], rx = pf[i + 2], ry = pf[i + 3];
-        g.save(); g.translate(x, y); g.scale(rx, ry);
-        const gr = g.createRadialGradient(0, -.25, 0, 0, 0, 1);
-        gr.addColorStop(0, lit); gr.addColorStop(.42, sb); gr.addColorStop(.72, rgba(sd, .8)); gr.addColorStop(.86, rgba(sd, .45)); gr.addColorStop(1, rgba(sd, 0));
-        g.fillStyle = gr; g.fillRect(-1, -1, 2, 2); g.restore();
-      }
+      // one gradient for every puff, in the unit circle each puff is scaled from
+      const gr = g.createRadialGradient(0, -.25, 0, 0, 0, 1);
+      gr.addColorStop(0, zoom ? sb : lit); gr.addColorStop(.34, rgba(sb, .96)); gr.addColorStop(.6, rgba(sd, .68)); gr.addColorStop(.8, rgba(sd, .3)); gr.addColorStop(1, rgba(sd, 0));
+      g.fillStyle = gr;
+      for (let i = 0; i < pf.length; i += 4) { g.save(); g.translate(pf[i], pf[i + 1]); g.scale(pf[i + 2], pf[i + 3]); g.fillRect(-1, -1, 2, 2); g.restore(); }
       return;
     }
     const body = mixHex(lit, shade, .42), cool = mixHex(lit, shade, .92);
@@ -486,24 +526,24 @@ const Scene2D = (() => {
     for (let i = 0; i < pf.length; i += 4) { g.moveTo(pf[i] + pf[i + 2], pf[i + 1]); g.arc(pf[i], pf[i + 1], pf[i + 2], 0, TAU); }
     g.fill();
     const gco = g.globalCompositeOperation; g.globalCompositeOperation = 'source-atop';
+    // each lobe's cool shadow and sunlit cap, from the two gradients of the unit circle each lobe is scaled from
+    const e = lobeGrads(g, lit, cool, lx, ly), ux = e.ux, uy = e.uy, vx = e.vx, vy = e.vy, gs = e.gs, gc = e.gc;
     for (let i = 0; i < pf.length; i += 4) {
-      const x = pf[i], y = pf[i + 1], R = pf[i + 2];
-      let cx = x - lx * R * .35, cy = y - ly * R * .3 + R * .38, gr = g.createRadialGradient(cx, cy, 0, cx, cy, R);
-      gr.addColorStop(0, rgba(cool, .5)); gr.addColorStop(.55, rgba(cool, .3)); gr.addColorStop(1, rgba(cool, 0));
-      g.fillStyle = gr; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
-      cx = x + lx * R * .3; cy = y + ly * R * .36; gr = g.createRadialGradient(cx, cy, 0, cx, cy, R * 1.05);
-      gr.addColorStop(0, lit); gr.addColorStop(.4, lit); gr.addColorStop(.72, rgba(lit, .45)); gr.addColorStop(1, rgba(lit, 0));
-      g.fillStyle = gr; g.fillRect(cx - R * 1.05, cy - R * 1.05, 2.1 * R, 2.1 * R);
+      const R = pf[i + 2];
+      g.save(); g.translate(pf[i], pf[i + 1]); g.scale(R, R);
+      g.fillStyle = gs; g.fillRect(ux - 1, uy - 1, 2, 2);
+      g.fillStyle = gc; g.fillRect(vx - 1.05, vy - 1.05, 2.1, 2.1);
+      g.restore();
     }
     g.globalCompositeOperation = gco;
   }
   // the lower part cooling into the flat grey-blue base: the bottom sixth in the base colour
   function underside(g, sh, base, shade) {
-    const top = -sh.H * .6, gr = g.createLinearGradient(0, top, 0, 1), dk = mixHex(base, shade, .25);
-    gr.addColorStop(0, rgba(base, 0)); gr.addColorStop(.45, rgba(base, .32)); gr.addColorStop(.72, rgba(base, .72)); gr.addColorStop(.84, rgba(base, .95)); gr.addColorStop(1, rgba(dk, 1));
-    g.fillStyle = gr; g.fillRect(sh.x0, top, sh.x1 - sh.x0, 3 - top);
+    const top = -sh.H * .6;
+    g.save(); g.translate(0, top); g.scale(1, 1 - top);   // the unit square's 0..1 on top..1
+    g.fillStyle = undersideGrad(g, base, shade); g.fillRect(sh.x0, 0, sh.x1 - sh.x0, (3 - top) / (1 - top)); g.restore();
   }
-  function paintCloud(g, cd, st, cw) {
+  function paintCloud(g, cd, st, cw, zoom) {
     const sh = cloudShape(cd), Pk = PALETTES[st], s = cw / (sh.x1 - sh.x0), streak = cd.type === 1;
     const ll = Math.hypot(CL_LX[st], CL_LY[st]) || 1, lx = CL_LX[st] / ll, ly = CL_LY[st] / ll;
     let lit = Pk.cloud, base = hexOr(Pk.cloudBase, Pk.cloudShade), shade = Pk.cloudShade;
@@ -517,9 +557,13 @@ const Scene2D = (() => {
     // dusk: the Earth's shadow takes the low clouds first (art-spec 2.3, 2.6): greys below its edge, pink above, the
     // edge soft over 2 * DUSK_F px as on the sky's shadow band
     const line = st === 2 ? SHADOW_Y - cd.yb : 1e9, allLow = line < sh.y0 - DUSK_F;
-    const someLow = !allLow && line - DUSK_F < (streak ? sh.y1 : 1);
+    let someLow = !allLow && line - DUSK_F < (streak ? sh.y1 : 1);
     if (allLow) { lit = DUSK_LOW[0]; base = DUSK_LOW[1]; shade = DUSK_LOW[2]; }
-    lobes(g, sh, lit, base, shade, lx, ly, streak);
+    else if (someLow && streak) {       // a streak is thin: one blend of both, by where its middle lies in the edge
+      const k = sst(line - DUSK_F, line + DUSK_F, (sh.y0 + sh.y1) / 2);
+      lit = mixHex(lit, DUSK_LOW[0], k); base = mixHex(base, DUSK_LOW[1], k); shade = mixHex(shade, DUSK_LOW[2], k); someLow = false;
+    }
+    lobes(g, sh, lit, base, shade, lx, ly, streak, zoom);
     if (someLow) {                      // the cloud again in the shadow's greys, faded in down through the edge
       const w = g.canvas.width, h = g.canvas.height;
       if (!duskCv) duskCv = document.createElement('canvas');
@@ -527,10 +571,10 @@ const Scene2D = (() => {
       const d = duskCv.getContext('2d');
       d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(0, 0, w, h);
       d.setTransform(s, 0, 0, s, -sh.x0 * s, -sh.y0 * s);
-      lobes(d, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak);
-      const gr = d.createLinearGradient(0, line - DUSK_F, 0, line + DUSK_F);
-      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000');
-      d.globalCompositeOperation = 'destination-in'; d.fillStyle = gr; d.fillRect(sh.x0 - 1, sh.y0 - 1, sh.x1 - sh.x0 + 2, sh.y1 - sh.y0 + 2);
+      lobes(d, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak, zoom);
+      const e0 = line - DUSK_F, e2 = 2 * DUSK_F;   // the unit square's 0..1 on the edge's depth
+      d.globalCompositeOperation = 'destination-in'; d.fillStyle = edgeGrad(d);
+      d.save(); d.translate(0, e0); d.scale(1, e2); d.fillRect(sh.x0 - 1, (sh.y0 - 1 - e0) / e2, sh.x1 - sh.x0 + 2, (sh.y1 - sh.y0 + 2) / e2); d.restore();
       d.globalCompositeOperation = 'source-over';
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(duskCv, 0, 0, w, h, 0, 0, w, h); g.restore();
       base = DUSK_LOW[1]; shade = DUSK_LOW[2];
@@ -560,13 +604,23 @@ const Scene2D = (() => {
       const cd = CLOUDS[i]; if (!cd.vis) continue;
       if (!cd.has && gate && skyBuilds > 0) { cd.vis = 0; continue; }   // joins on a later frame
       const sh = cd.shape, y = cd.yb + sh.y0, w = sh.x1 - sh.x0, h = sh.y1 - sh.y0;
-      c.globalAlpha = ga * cd.vis;
       // zoomed: the sharper copy once it exists (one new one a frame), the z-1 sprite upscaled until then
       cd.zf = zoomOn && (cd.zhas || skyBuilds === 0);
-      if (cd.zf) Art.cache.crossfade(c, cd.zname, q, cd.x, y, w, h, cd.zdraw, CZ);
-      else Art.cache.crossfade(c, cd.name, q, cd.x, y, w, h, cd.draw, CO);
+      cloudSprite(c, cd, q, ga * cd.vis, cd.x, y, w, h);
     }
     c.globalAlpha = ga;
+  }
+  // One cloud's sprite at alpha a, the light states crossfaded. A streak is soft all over, so the usual crossfade (the
+  // later state at alpha f over the earlier one, opaque) would thicken its edges into a rim; it gets each state at its
+  // own share instead, (1 - f) and f, which keeps the edges and leaves the middle a little thinner while the mix moves.
+  function cloudSprite(c, cd, q, a, x, y, w, h) {
+    const nm = cd.zf ? cd.zname : cd.name, dr = cd.zf ? cd.zdraw : cd.draw, op = cd.zf ? CZ : CO, s0 = Math.floor(q), f = q - s0;
+    if (cd.type === 1 && f > 0 && s0 < 3) {
+      c.globalAlpha = a * (1 - f); Art.cache.crossfade(c, nm, s0, x, y, w, h, dr, op);
+      c.globalAlpha = a * f; Art.cache.crossfade(c, nm, s0 + 1, x, y, w, h, dr, op);
+      return;
+    }
+    c.globalAlpha = a; Art.cache.crossfade(c, nm, q, x, y, w, h, dr, op);
   }
   // The clouds drawn again over the moon's disc (centre x, y, radius R; clipped at the horizon), with the moon's halo
   // sprite over them (alpha ha, radius HR) as on the sky around the disc
@@ -579,8 +633,7 @@ const Scene2D = (() => {
       const sh = cd.shape, cy = cd.yb + sh.y0, cw = sh.x1 - sh.x0, ch = sh.y1 - sh.y0;
       if (cd.x > bx + bw || cd.x + cw < bx || cy > by + bh || cy + ch < by) continue;
       if (!any) { c.save(); c.beginPath(); c.rect(bx, by, bw, bh); c.clip(); c.beginPath(); c.arc(x, y, R + .5, 0, TAU); c.clip(); any = true; }
-      c.globalAlpha = ga * cd.vis;
-      if (cd.zf) Art.cache.crossfade(c, cd.zname, q, cd.x, cy, cw, ch, cd.zdraw, CZ); else Art.cache.crossfade(c, cd.name, q, cd.x, cy, cw, ch, cd.draw, CO);
+      cloudSprite(c, cd, q, ga * cd.vis, cd.x, cy, cw, ch);
     }
     if (any) { c.globalAlpha = ga * ha; c.drawImage(halo, x - HR, y - HR, 2 * HR, 2 * HR); c.restore(); }
     c.globalAlpha = ga;
@@ -626,11 +679,12 @@ const Scene2D = (() => {
     const hx = w * (.8 + .1 * r()), hy = h * (.18 + .1 * r()), tx = w * (.04 + .06 * r()), ty = h * (.7 + .14 * r());
     const mx = hx - w * (.25 + .1 * r()), my = hy + h * (.02 + .08 * r());
     const X = u => (1 - u) * (1 - u) * hx + 2 * u * (1 - u) * mx + u * u * tx, Y = u => (1 - u) * (1 - u) * hy + 2 * u * (1 - u) * my + u * u * ty;
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);   // one, for every puff of the veil scaled from the unit circle
+    gr.addColorStop(0, rgba(col, .26)); gr.addColorStop(.6, rgba(col, .12)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr;
     for (let i = 0; i < 6; i++) {
       const u = (i + .5) / 6, x = X(u), y = Y(u) + h * .12 * u, rx = w * (.13 + .04 * Math.sin(Math.PI * u)), ry = h * (.2 + .14 * u);
-      g.save(); g.translate(x, y); g.scale(rx, ry);
-      const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1); gr.addColorStop(0, rgba(col, .26)); gr.addColorStop(.6, rgba(col, .12)); gr.addColorStop(1, rgba(col, 0));
-      g.fillStyle = gr; g.fillRect(-1, -1, 2, 2); g.restore();
+      g.save(); g.translate(x, y); g.scale(rx, ry); g.fillRect(-1, -1, 2, 2); g.restore();
     }
     g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = col;
     const n = 14 + Math.floor(r() * 6);
@@ -697,7 +751,11 @@ const Scene2D = (() => {
     if (band > 0) horizonBand(c, P, band);
     const o = skyParams(P, SKYO), q = cloudQ(mixQ()), tm = mclock(t), z = VR.k / Math.max(.01, deviceScale()), ds = deviceScale();
     zoomOn = zoomOn ? z > 1.6 : z >= 1.8;
-    CO.res = Math.min(2, Math.max(.25, Math.ceil(ds * 4) / 4)); CZ.res = Math.min(4, Math.ceil(ds * 2.6 * 4) / 4);
+    // the sprites' resolution follows the device scale up at once, and down only past 30% (the governor's x.72 steps
+    // keep the sprites they have, drawn a little downscaled, instead of rebuilding every cloud)
+    const cr = Math.min(2, Math.max(.25, Math.ceil(ds * 4) / 4)), zr = Math.min(4, Math.ceil(ds * 2.6 * 4) / 4);
+    if (cr > CO.res || cr < CO.res * .7) CO.res = cr;
+    if (zr > CZ.res || zr < CZ.res * .7) CZ.res = zr;
     drawStars(c, o.stars, tm);
     drawCirrus(c, o, q, tm);
     drawClouds(c, q, tm);
@@ -718,6 +776,7 @@ const Scene2D = (() => {
   })();
   function drawWaves(c, P, t) {
     const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1), n = WAVES.length / 10;
+    c.save(); c.scale(1 / CHQ, 1 / CHQ);   // paths as integers on the 1/CHQ px grid (as the chop's): no boxed doubles
     for (let layer = 0; layer < 2; layer++) {
       c.fillStyle = layer ? pc.waveDark : pc.waveLight;
       for (let g = 0; g < 3; g++) {
@@ -731,12 +790,13 @@ const Scene2D = (() => {
           const ph = WAVES[i * 5 + 3], y = y0 + Math.sin(t * (.7 + u * .6) + ph) * (.15 + d * .008);
           const l = (1.6 + d * .17) * WAVES[i * 5 + 2] * (.75 + .25 * Math.sin(t * .5 + ph * 2)), th = .22 + d * .0105;
           if (x + l < VR.x0 || x - l > VR.x1) continue;
-          c.moveTo(x - l, y); c.quadraticCurveTo(x, y - th * 2, x + l, y); c.quadraticCurveTo(x, y + th * .6, x - l, y);
+          const ix = x * CHQ | 0, iy = y * CHQ | 0, il = l * CHQ | 0;
+          c.moveTo(ix - il, iy); c.quadraticCurveTo(ix, (y - th * 2) * CHQ | 0, ix + il, iy); c.quadraticCurveTo(ix, (y + th * .6) * CHQ | 0, ix - il, iy);
         }
         c.fill();
       }
     }
-    c.globalAlpha = ga;
+    c.restore();
   }
   // Zoomed views (cutscenes, z > 1.3): fine ripples on a hashed grid over the visible sea, so close-ups keep a
   // wave texture (art-spec Q3). Rows get taller and cells wider toward the viewer; the grid drifts right.
@@ -747,6 +807,7 @@ const Scene2D = (() => {
     const vx0 = Math.max(0, VR.x0), vx1 = Math.min(W, VR.x1), vy0 = Math.max(HZ + 1, VR.y0), vy1 = Math.min(BEACH - 10, VR.y1);
     if (vx1 <= vx0 || vy1 <= vy0) return;
     const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1);
+    c.save(); c.scale(1 / CHQ, 1 / CHQ);   // integers on the 1/CHQ px grid, as drawWaves
     for (let layer = 0; layer < 2; layer++) {
       c.fillStyle = layer ? pc.waveDark : pc.waveLight;
       c.globalAlpha = ga * k * (layer ? .24 : .25) * (.7 + .3 * Math.sin(t * .9 + layer * 2.3));
@@ -761,13 +822,112 @@ const Scene2D = (() => {
             const h2 = ih(ci + 7919, row); if (h2 > .8) continue;
             const x = ci * cw + sh + ((h1 * 2) % 1) * cw * .7, yy = y + (h2 - .5) * step * .5 + Math.sin(t * 1.1 + h2 * 9) * (.1 + dd * .005);
             const l = (1 + dd * .075) * (.6 + .9 * h2), th = .14 + dd * .006;
-            c.moveTo(x - l, yy); c.quadraticCurveTo(x, yy - th * 2, x + l, yy); c.quadraticCurveTo(x, yy + th * .6, x - l, yy);
+            const ix = x * CHQ | 0, iy = yy * CHQ | 0, il = l * CHQ | 0;
+            c.moveTo(ix - il, iy); c.quadraticCurveTo(ix, (yy - th * 2) * CHQ | 0, ix + il, iy); c.quadraticCurveTo(ix, (yy + th * .6) * CHQ | 0, ix - il, iy);
           }
         }
         y += step; row++;
       }
       c.fill();
     }
+    c.restore();
+  }
+  // Chop (play zoom, fading out as the ripples come in): short wave strokes over y 280-460, lighter ones from sea252
+  // and darker ones from sea400, longer, taller and denser toward the beach, in three bands drifting right at their
+  // depths' speeds. Drawn live, as paths on a 1/CHQ px grid (integers: no boxed doubles, as the surf's): cached tiles
+  // of them held 1-4 MB per light state at DPR 2, in a cache already at its limit. Six fills, one per tone and
+  // strength. With the night (P.night) they fade, and the light ones come back only under the moon's path (S.moon),
+  // as moonlit chop toward the path's colour, strongest at its middle (three fills): the open night sea stays smooth.
+  const CHOP_Y = [280, 340, 400, 460], CHOP_N = [150, 130, 110], CHQ = 64;
+  const CHOP = (() => {
+    // nearer the beach some come in short broken runs along a crest (up to three strokes of one tone, end to end with
+    // uneven gaps); each stroke has one of three strengths, the dark ones stronger toward the beach. Per stroke: x
+    // (centre, before the drift), y and half length in world px; y, half length and the two control heights in grid
+    // units; its band. Sorted by pass (tone * 3 + strength): pass p holds o[p] .. o[p + 1] - 1.
+    const n = CHOP_N[0] + CHOP_N[1] + CHOP_N[2], tmp = [];
+    const DK = [[0, 0, 1], [0, 1, 2], [1, 1, 2]];    // a dark stroke's pass strength by band and drawn strength
+    for (let b = 0; b < 3; b++) {
+      const r = Art.rng(4211 + b), y0 = CHOP_Y[b], bh = CHOP_Y[b + 1] - y0;
+      for (let i = 0; i < CHOP_N[b];) {
+        const v = Math.pow(r(), .8), y = y0 + 2 + v * (bh - 4), u = (y - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]), dark = r() < .5 ? 0 : 3;
+        let x = r() * W;
+        for (let m = 1 + Math.floor(r() * (1 + 2 * u)); m > 0 && i < CHOP_N[b]; m--, i++) {
+          const l = (4 + 11 * u) * (.45 + .8 * r()), yy = y + (r() - .5) * .8, st = Math.floor(r() * 3);
+          const th = 1.2 + .7 * (yy - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]);
+          tmp.push({x: x + l, y: yy, l, th, b, p: dark ? 3 + DK[b][st] : st});
+          x += 2 * l + (1 + 8 * u) * (.3 + 1.4 * r());
+        }
+      }
+    }
+    tmp.sort((p, q) => p.p - q.p || p.b - q.b || p.x - q.x);
+    const o = {x: new Float32Array(n), y: new Float32Array(n), l: new Float32Array(n), iy: new Int32Array(n), il: new Int32Array(n),
+      iu: new Int32Array(n), id: new Int32Array(n), b: new Uint8Array(n), o: new Int32Array(7)};
+    for (let i = 0; i < n; i++) {
+      const e = tmp[i];
+      o.x[i] = e.x; o.y[i] = e.y; o.l[i] = e.l; o.b[i] = e.b;
+      o.iy[i] = Math.round(e.y * CHQ); o.il[i] = Math.round(e.l * CHQ); o.iu[i] = Math.round((e.y - e.th * 2) * CHQ); o.id[i] = Math.round((e.y + e.th * .6) * CHQ);
+      o.o[e.p + 1] = i + 1;
+    }
+    for (let p = 1; p < 7; p++) if (o.o[p] < o.o[p - 1]) o.o[p] = o.o[p - 1];
+    return o;
+  })();
+  const CHOP_A = [.21, .315, .42, .2, .33, .46];       // each pass's alpha: light, then dark, by strength
+  const CHOP_OFF = new Float64Array(3);                 // each band's drift this frame (world px)
+  let chopMx = 680, chopMw = 0;                         // the moon's path this frame: x, and its strength
+  // one pass's strokes into the current path: every copy in view (lv < 0), or the light strokes under the moon's path
+  // (the copy nearest it) whose strength there, their own less one beyond .55 and two beyond .85 of the path's half
+  // width, is lv
+  function chopPath(c, p, lv) {
+    const C = CHOP, X = C.x, vx0 = VR.x0, vx1 = VR.x1, vy0 = VR.y0 - 3, vy1 = VR.y1 + 3, mx = chopMx;
+    for (let i = C.o[p], e = C.o[p + 1]; i < e; i++) {
+      const y = C.y[i]; if (y < vy0 || y > vy1) continue;
+      const l = C.l[i], base = X[i] + CHOP_OFF[C.b[i]];
+      let xc, xe;
+      if (lv < 0) { xc = base - W * Math.floor((base + l - vx0) / W); xe = vx1 + l; }
+      else {
+        const hw = 4 + .3 * (y - HZ);
+        let dx = base - mx; dx -= W * Math.round(dx / W);
+        const ad = dx < 0 ? -dx : dx;
+        if (ad > hw || p - (ad > .85 * hw ? 2 : ad > .55 * hw ? 1 : 0) !== lv) continue;
+        xc = mx + dx; if (xc + l < vx0 || xc - l > vx1) continue;
+        xe = xc;
+      }
+      const iy = C.iy[i], il = C.il[i], iu = C.iu[i], id = C.id[i];
+      for (; xc <= xe; xc += W) {
+        const ix = xc * CHQ | 0;
+        c.moveTo(ix - il, iy); c.quadraticCurveTo(ix, iu, ix + il, iy); c.quadraticCurveTo(ix, id, ix - il, iy);
+      }
+    }
+  }
+  function drawChop(c, P, tm) {
+    const z = VR.k / Math.max(.01, deviceScale()), k = 1 - sst(1.3, 2.2, z);
+    if (k <= .01 || VR.y1 < CHOP_Y[0] - 3 || VR.y0 > CHOP_Y[3] + 3 || VR.x1 < 0 || VR.x0 > W) return;
+    const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1), nt = clamp(num(P.night, 0), 0, 1);
+    for (let b = 0; b < 3; b++) CHOP_OFF[b] = fr(tm * (1.2 + (CHOP_Y[b] + 30 - HZ) * .045) * (.5 + wind) / W) * W;
+    // the moon's path (as moon() places it): its x, and how much of it shows (the disc's alpha and how far it is up)
+    const m = S.moon;
+    chopMw = 0;
+    if (nt > 0 && m && m.a > 0) {
+      if (!moonQ) moonGeo();
+      chopMx = num(m.x, mX); chopMw = clamp(m.a, 0, 1) * clamp((HZ + mR - num(m.y, mY0)) / (2 * mR), 0, 1);
+    }
+    c.save(); c.scale(1 / CHQ, 1 / CHQ);
+    const kd = ga * k * (1 - nt);
+    if (kd > .004) for (let p = 0; p < 6; p++) {
+      const a = kd * CHOP_A[p] * (.8 + .2 * Math.sin(tm * .6 + p * 2.1));
+      if (a > .004) { c.globalAlpha = a; c.fillStyle = p < 3 ? pc.chopL : pc.chopD; c.beginPath(); chopPath(c, p, -1); c.fill(); }
+    }
+    // moonlit chop: the light strokes under the path, each at its strength there (three fills)
+    const am = ga * k * nt * chopMw;
+    if (am > .004) {
+      c.fillStyle = pc.chopM;
+      for (let lv = 0; lv < 3; lv++) {
+        c.globalAlpha = am * CHOP_A[lv] * 1.15 * (.85 + .15 * Math.sin(tm * .9 + lv * 1.9)); c.beginPath();
+        for (let p = lv; p < 3; p++) chopPath(c, p, lv);
+        c.fill();
+      }
+    }
+    c.restore();
     c.globalAlpha = ga;
   }
   // the 2D sea without its surf (gl-sky-sea.js paints it under its fades), and with it
@@ -776,6 +936,7 @@ const Scene2D = (() => {
     visRect(c);
     if (VR.y1 < HZ || VR.y0 > SEA_Y1) return;
     const tm = mclock(t);
+    drawChop(c, P, tm);
     drawWaves(c, P, tm);
     drawRipples(c, P, tm);
   }
@@ -793,60 +954,107 @@ const Scene2D = (() => {
     if (SURF.q === L.mix && SURF.P === P) return SURF;
     SURF.q = L.mix; SURF.P = P; SURF.foam = L.whitecap; SURF.bar = mixHex(L.whitecap, '#f4f2ea', .5);
     SURF.face = toneOf('#6fa3a0', .7); SURF.faceBar = toneOf('#6fa3a0', .8); SURF.wet = toneOf('wetSand', .85);
+    // at night the toned wet sand would take the warm key's amber; there it is the state's own sand with N12's blue
+    // cast (halfway to the night tint), 15% darker than dry sand (no change before the night blend starts)
+    const nt = clamp(num(P.night, 0), 0, 1);
+    if (nt > 0) SURF.wet = mixHex(SURF.wet, mixHex(mixHex(P.sand, P.tint, .5), '#000000', .15), nt);
     SURF.sheen = hexOr(P.horizon, P.skyLow);
     return SURF;
   }
-  // A broken row of foam along a centre line (rowY): tapered dashes lo..hi long in cells of cw, each grown or shrunk by
-  // its hash against the set's strength there (so none pops), w at most wide; one path, filled by the caller.
-  const RY = {yb: 0, amp: 0, sd: 0, tm: 0, ph: 0, sw: false};
-  const YS = new Float32Array(200), HS = new Float32Array(200);
-  function rowY(x) {
-    if (RY.sw) return swashY(x, RY.ph) + RY.yb;
-    const sd = RY.sd, tm = RY.tm;
-    return RY.yb + RY.amp * (1.4 * Math.sin(x * .011 + sd * 2.1 + tm * .21) + .9 * Math.sin(x * .031 + sd * 1.3 - tm * .33)) + .4 * Math.sin(x * .21 + sd + tm * .9) + .22 * Math.sin(x * .53 + sd * 3 - tm * 1.3);
+  // Allocation (perf PF11): V8 boxes a double each time one crosses a call it has not inlined, a canvas call included.
+  // So the surf hands its paths to the canvas as integers on a grid of 1/SQ world px (the context is scaled by 1/SQ
+  // for it: `v * SQ | 0`), samples the swash once per world px per frame into SWY (read, interpolated, by every loop
+  // that follows the swash), hashes with ihi (an integer; times IH it is ih's value to within 1e-9) and keeps its
+  // inner-loop math inline.
+  const SQ = 64, IH = 1 / 1073741824;
+  function ihi(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 2; }
+  const SWY = new Float64Array(1600), SWX = {i0: 0, n1: 0};
+  // GEO's numbers for the surf, read on first use (nobody changes GEO at run time, contracts A.3). Read from GEO every
+  // frame they cost a deopt loop: GEO.POINT's map gets deprecated by field generalizations in objects elsewhere that
+  // share its map tree, is never migrated, and each optimized surf deopted at its first GEO.POINT read.
+  let geoQ = false, gY0 = 471, gY1 = 484, gSw0 = 480, gSw1 = 490, gWet = 497, gPer = 10.5;
+  let gBx0 = 0, gBx1 = 0, gBy0 = 0, gBy1 = 0, gPx0 = 0, gPx1 = 0, gPw = 0;
+  function surfGeo() {
+    const G = GEO.SURF, B = GEO.BAR, P = GEO.POINT;
+    gY0 = G.y0; gY1 = G.y1; gSw0 = G.swash0; gSw1 = G.swash1; gWet = G.wet; gPer = num(G.period, 10.5);
+    gBx0 = B.x0; gBx1 = B.x1; gBy0 = B.y0; gBy1 = B.y1; gPx0 = P.x0; gPx1 = P.x1; gPw = P.water; geoQ = true;
   }
+  function swashFill(x0, x1, ph) {      // swashY(x, ph) at the integers x0 - 48 .. x1 + 48
+    const m = (gSw0 + gSw1) / 2, a = (gSw1 - gSw0) * .46, i0 = Math.floor(x0) - 48;
+    const n = Math.min(SWY.length, Math.ceil(x1) + 49 - i0);
+    SWX.i0 = i0; SWX.n1 = n - 1;
+    for (let i = 0; i < n; i++) { const x = i0 + i; SWY[i] = m + a * Math.sin(ph - x * .0042) + .8 * Math.sin(x * .021 + 1.3) + .45 * Math.sin(x * .057 + ph * .3); }
+  }
+  // A broken row of foam along a centre line (RY: the swash plus yb when sw, else a wobbling line at yb): tapered
+  // dashes lo..hi long in cells of cw, each grown or shrunk by its hash against the set's strength there (so none
+  // pops), w at most wide; one path (on the 1/SQ grid), filled by the caller.
+  const RY = {yb: 0, amp: 0, sd: 0, tm: 0, sw: false};
+  const YS = new Float32Array(200), HS = new Float32Array(200);
   function foamRow(c, x0, x1, cw, lo, hi, w, on, seed, setPh, step, xcut) {
     const c0 = Math.floor(x0 / cw) - Math.ceil(hi / cw) - 1, c1 = Math.ceil(x1 / cw);
+    const sw = RY.sw, yb = RY.yb, amp = RY.amp, sd = RY.sd, tm = RY.tm, i0 = SWX.i0, u1 = SWX.n1 - 1;
     for (let ci = c0; ci <= c1; ci++) {
-      const h1 = ih(ci, seed), h2 = ih(ci, seed + 1), xs = (ci + ih(ci, seed + 2) * .7) * cw, len = lo + (hi - lo) * h1 * h1, xe = xs + len;
+      const h1 = ihi(ci, seed) * IH, h2 = ihi(ci, seed + 1) * IH, xs = (ci + ihi(ci, seed + 2) * IH * .7) * cw, len = lo + (hi - lo) * h1 * h1, xe = xs + len;
       if (xe < x0 || xs > x1 || xe > xcut) continue;
-      const e = .5 + .5 * Math.sin(TAU * (setPh + xs * .002)), g = clamp((on * (.3 + .7 * e) - h2) * 5, 0, 1);
+      const e = .5 + .5 * Math.sin(TAU * (setPh + xs * .002)), gs = (on * (.3 + .7 * e) - h2) * 5, g = gs < 0 ? 0 : gs > 1 ? 1 : gs;
       if (g <= .05) continue;
       const ww = .5 * w * (.6 + .8 * e) * g, n = Math.min(199, Math.max(2, Math.ceil(len / step)));
       for (let j = 0; j <= n; j++) {
         const s = j / n, x = xs + len * s;
-        YS[j] = rowY(x); HS[j] = ww * Math.pow(Math.sin(Math.PI * s), .55) * (1 + .4 * Math.sin(x * .37 + seed) * Math.sin(x * .13 + ci));
-        j ? c.lineTo(x, YS[j] - HS[j]) : c.moveTo(x, YS[j] - HS[j]);
+        let y;
+        if (sw) { let u = x - i0; u = u < 0 ? 0 : u > u1 ? u1 : u; const k = u | 0; y = SWY[k] + (SWY[k + 1] - SWY[k]) * (u - k) + yb; }
+        else y = yb + amp * (1.4 * Math.sin(x * .011 + sd * 2.1 + tm * .21) + .9 * Math.sin(x * .031 + sd * 1.3 - tm * .33)) + .4 * Math.sin(x * .21 + sd + tm * .9) + .22 * Math.sin(x * .53 + sd * 3 - tm * 1.3);
+        const hh = ww * Math.pow(Math.sin(Math.PI * s), .55) * (1 + .4 * Math.sin(x * .37 + seed) * Math.sin(x * .13 + ci));
+        YS[j] = y; HS[j] = hh;
+        if (j) c.lineTo(x * SQ | 0, (y - hh) * SQ | 0); else c.moveTo(x * SQ | 0, (y - hh) * SQ | 0);
       }
-      for (let j = n; j >= 0; j--) c.lineTo(xs + len * j / n, YS[j] + HS[j] * .8);
+      for (let j = n; j >= 0; j--) c.lineTo((xs + len * j / n) * SQ | 0, (YS[j] + HS[j] * .8) * SQ | 0);
       c.closePath();
     }
   }
-  // dots on a hashed grid: cells of cw x rh between rows y0 and y1, each on with probability p, radius r0..r1
-  function dots(c, x0, x1, y0, y1, cw, rh, p, r0, r1, seed, drift) {
-    const c0 = Math.floor((x0 - drift) / cw) - 1, c1 = Math.ceil((x1 - drift) / cw);
-    for (let row = 0, y = y0; y <= y1; row++, y += rh) {
+  // The foam the breakers leave behind: dots on a hashed grid (cells 7 x 2.2 from y 476 to 484, on with p .3, radius
+  // .35-.8) for each of the 8 seeds the sets cycle through. DOTS[k]: x, y, r per dot, built once per seed, and drawn
+  // live on the grid (dotsLive, about 230 a frame, one fill): cached strips of them held up to 5 MB at DPR 2, and their
+  // rebuilds at every seed and light change took the cache's build budget and evicted other art.
+  const DOTS = [], DOT_X0 = -16, DOT_W = W + 32;
+  function dotList(k) {
+    if (DOTS[k]) return DOTS[k];
+    const seed = 9 + k * 11, cw = 7, rh = 2.2, p = .3, r0 = .35, r1 = .8, out = [];
+    const c0 = Math.floor(DOT_X0 / cw) - 1, c1 = Math.ceil((DOT_X0 + DOT_W) / cw);
+    for (let row = 0, y = 476; y <= 484; row++, y += rh) {
       for (let ci = c0; ci <= c1; ci++) {
         const h = ih(ci, seed + row); if (h > p) continue;
-        const h2 = ih(ci + 31, seed + row), x = (ci + h2) * cw + drift, r = r0 + (r1 - r0) * (h / p), yy = y + (ih(ci, seed + row + 77) - .5) * rh;
-        c.moveTo(x + r * 1.6, yy); c.ellipse(x, yy, r * 1.6, r, 0, 0, TAU);
+        out.push((ci + ih(ci + 31, seed + row)) * cw, y + (ih(ci, seed + row + 77) - .5) * rh, r0 + (r1 - r0) * (h / p));
       }
+    }
+    return (DOTS[k] = new Float32Array(out));
+  }
+  function dotsLive(c, k, x0, x1) {
+    const D = dotList(k);
+    for (let i = 0; i < D.length; i += 3) {
+      const x = D[i]; if (x < x0 - 2 || x > x1 + 2) continue;
+      const y = D[i + 1] * SQ | 0, r = D[i + 2];
+      c.moveTo((x + r * 1.6) * SQ | 0, y); c.ellipse(x * SQ | 0, y, r * 1.6 * SQ | 0, r * SQ | 0, 0, 0, TAU);
     }
   }
   function surf(c, P, t) {
-    const G = GEO.SURF, B = GEO.BAR, PT_ = GEO.POINT, SETP = num(G.period, 10.5);
+    if (!geoQ) surfGeo();
+    const SETP = gPer;
     visRect(c);
-    if (VR.y1 < B.y0 - 4 || VR.y0 > G.wet + 2 || VR.x1 < -16 || VR.x0 > W + 16) return;
+    if (VR.y1 < gBy0 - 4 || VR.y0 > gWet + 2 || VR.x1 < -16 || VR.x0 > W + 16) return;
     const L = light(), sc = surfColours(L, P), tm = mclock(t), ph = TAU * tm / SETP, ga = c.globalAlpha, foam = sc.foam;
     const z = VR.k / Math.max(.01, deviceScale()), step = clamp(6 / z, 1.5, 8), x0 = Math.max(-16, VR.x0 - 4), x1 = Math.min(W + 16, VR.x1 + 4);
-    const beach = VR.y1 >= G.y0 - 4 && VR.y0 <= G.wet + 2;
+    const beach = VR.y1 >= gY0 - 4 && VR.y0 <= gWet + 2;
+    swashFill(x0, x1, ph);
+    const i0 = SWX.i0;
+    c.save(); c.scale(1 / SQ, 1 / SQ);
     if (beach) {
       // the beach break: three lines, the wave face first, then its broken foam
       RY.sw = false; RY.tm = tm;
       for (let i = 0; i < 3; i++) {
-        const v = tm / SETP + i / 3, u = fr(v), cyc = Math.floor(v), a = Math.pow(Math.sin(Math.PI * u), .8), yb = G.y0 + u * (G.y1 - G.y0);
+        const v = tm / SETP + i / 3, u = fr(v), cyc = Math.floor(v), a = Math.pow(Math.sin(Math.PI * u), .8), yb = gY0 + u * (gY1 - gY0);
         if (a < .04) continue;
-        const seed = 101 + i * 37 + cyc * 13, xcut = yb < 476 ? PT_.x0 - 10 : 1e9, setPh = tm / SETP + i * .29;
+        const seed = 101 + i * 37 + cyc * 13, xcut = yb < 476 ? gPx0 - 10 : 1e9, setPh = tm / SETP + i * .29;
         RY.yb = yb + 1.6; RY.amp = .55 + .25 * u; RY.sd = i * 2.1 + cyc * .7;
         c.globalAlpha = ga * a * .4; c.fillStyle = sc.face; c.beginPath();
         foamRow(c, x0, x1, 30, 14, 48, 2.8, .95, seed, setPh, step, xcut); c.fill();
@@ -855,61 +1063,65 @@ const Scene2D = (() => {
         foamRow(c, x0, x1, 22, 6, 40, 1.3 + 1.3 * u, .9, seed, setPh, step, xcut); c.fill();
       }
       // the foam left behind the breakers, drifting in
-      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath();
-      dots(c, x0, x1, 476, 484, 7, 2.2, .3, .35, .8, 9 + (Math.floor(tm / SETP) & 7) * 11, 0); c.fill();
-      // wet sand behind the retreating swash, with a sky sheen just below its edge
-      c.globalAlpha = ga; c.fillStyle = sc.wet; c.beginPath(); c.moveTo(x0, G.wet);
-      for (let x = x0; x <= x1 + step; x += step * 1.5) c.lineTo(x, swashY(x, ph) + 1);
-      c.lineTo(x1 + step * 1.5, G.wet); c.closePath(); c.fill();
-      RY.sw = true; RY.ph = ph; RY.yb = 2.2;
+      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); dotsLive(c, Math.floor(tm / SETP) & 7, x0, x1); c.fill();
+      // wet sand behind the retreating swash, with a sky sheen just below its edge (outlines every s15 px)
+      const s15 = Math.max(1, Math.round(step * 1.5)) | 0, xa = Math.floor(x0) | 0;
+      let xb = xa;
+      c.globalAlpha = ga; c.fillStyle = sc.wet; c.beginPath(); c.moveTo(xa * SQ, gWet * SQ | 0);
+      for (let x = xa; x <= x1 + s15; x += s15) { c.lineTo(x * SQ, (SWY[x - i0] + 1) * SQ | 0); xb = x; }
+      c.lineTo(xb * SQ, gWet * SQ | 0); c.closePath(); c.fill();
+      RY.sw = true; RY.yb = 2.2;
       c.globalAlpha = ga * .38; c.fillStyle = sc.sheen; c.beginPath();
       foamRow(c, x0, x1, 26, 10, 44, 1.5, .8, 401, tm / SETP, step, 1e9); c.fill();
       // the thin sheet of the swash, and its lace of foam on the leading edge (brightest as it runs up)
       const run = Math.cos(ph);
-      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath();
-      for (let x = x0; x <= x1 + step; x += step * 1.5) { const y = swashY(x, ph) - 2.9; x > x0 ? c.lineTo(x, y) : c.moveTo(x, y); }
-      for (let x = x1 + step * 1.5; x >= x0 - step; x -= step * 1.5) c.lineTo(x, swashY(x, ph) + .2);
+      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); c.moveTo(xa * SQ, (SWY[xa - i0] - 2.9) * SQ | 0);
+      for (let x = xa + s15; x <= xb; x += s15) c.lineTo(x * SQ, (SWY[x - i0] - 2.9) * SQ | 0);
+      for (let x = xb; x >= xa; x -= s15) c.lineTo(x * SQ, (SWY[x - i0] + .2) * SQ | 0);
       c.closePath(); c.fill();
       c.globalAlpha = ga * (.5 + .35 * Math.max(0, run)); c.beginPath();
       RY.yb = 0;
       foamRow(c, x0, x1, 9, 3, 11, 1, .85, 433, tm / SETP, step, 1e9);
-      for (let x = Math.floor(x0 / 3.5) * 3.5; x <= x1; x += 3.5) {
-        const h = ih(Math.round(x / 3.5), 811); if (h > .6) continue;
-        const y = swashY(x, ph) - .6 - 1.8 * ih(Math.round(x / 3.5), 812), r = .35 + .35 * h;
-        c.moveTo(x + r * 1.5, y); c.ellipse(x, y, r * 1.5, r, 0, 0, TAU);
+      for (let k = Math.floor(x0 / 3.5); k * 3.5 <= x1; k++) {
+        const h = ihi(k, 811) * IH; if (h > .6) continue;
+        const u = k * 3.5 - i0, ku = u | 0, r = .35 + .35 * h;
+        const y = (SWY[ku] + (SWY[ku + 1] - SWY[ku]) * (u - ku) - .6 - 1.8 * ihi(k, 812) * IH) * SQ | 0;
+        c.moveTo((k * 3.5 + r * 1.5) * SQ | 0, y); c.ellipse(k * 224, y, r * 1.5 * SQ | 0, r * SQ | 0, 0, 0, TAU);
       }
       c.fill();
     }
     // the bar at the harbor mouth: short broken crests over blue-green faces, arriving with the sets
-    if (VR.x1 >= B.x0 && VR.y1 >= B.y0 - 2 && VR.y0 <= B.y1 + 4) {
+    if (VR.x1 >= gBx0 && VR.y1 >= gBy0 - 2 && VR.y0 <= gBy1 + 4) {
       RY.sw = false; RY.amp = .25; RY.tm = tm;
       for (let pass = 0; pass < 2; pass++) {
         c.fillStyle = pass ? sc.bar : sc.faceBar; c.globalAlpha = ga * (pass ? .85 : .45); c.beginPath();
         for (let i = 0; i < 3; i++) {
           const v = tm / SETP + .45 + i / 3, u = fr(v), cyc = Math.floor(v), a = Math.sin(Math.PI * u);
           if (a < .08) continue;
-          RY.yb = B.y0 + 2 + u * (B.y1 - B.y0 - 2) + (pass ? 0 : 1.1); RY.sd = i * 1.7 + cyc;
-          foamRow(c, Math.max(B.x0, x0), Math.min(B.x1 + 4, x1), 9, 3, 14, (pass ? .9 : 1.9) * (.5 + .5 * a), .9, 601 + i * 19 + cyc * 7, v + .2, step, B.x1 + 6);
+          RY.yb = gBy0 + 2 + u * (gBy1 - gBy0 - 2) + (pass ? 0 : 1.1); RY.sd = i * 1.7 + cyc;
+          foamRow(c, Math.max(gBx0, x0), Math.min(gBx1 + 4, x1), 9, 3, 14, (pass ? .9 : 1.9) * (.5 + .5 * a), .9, 601 + i * 19 + cyc * 7, v + .2, step, gBx1 + 6);
         }
         c.fill();
       }
     }
     // the point's waterline, and spray where the sets break on its boulders
-    if (VR.x1 >= PT_.x0 && VR.y1 >= PT_.water - 4 && VR.y0 <= PT_.water + 3) {
-      RY.sw = false; RY.yb = PT_.water + .6; RY.amp = .3; RY.sd = 5.3; RY.tm = tm;
+    if (VR.x1 >= gPx0 && VR.y1 >= gPw - 4 && VR.y0 <= gPw + 3) {
+      RY.sw = false; RY.yb = gPw + .6; RY.amp = .3; RY.sd = 5.3; RY.tm = tm;
       c.globalAlpha = ga * .5; c.fillStyle = foam; c.beginPath();
-      foamRow(c, Math.max(PT_.x0, x0), Math.min(PT_.x1 + 4, x1), 14, 5, 22, 1, .9, 701, tm / SETP + .2, step, PT_.x1 + 6);
+      foamRow(c, Math.max(gPx0, x0), Math.min(gPx1 + 4, x1), 14, 5, 22, 1, .9, 701, tm / SETP + .2, step, gPx1 + 6);
       for (let k = 0; k < 7; k++) {
-        const bx = PT_.x0 + 22 + k * 37 + 11 * ih(k, 709), e = Math.sin(TAU * (tm / SETP + bx * .002 + .2));
+        const bx = gPx0 + 22 + k * 37 + 11 * ihi(k, 709) * IH, e = Math.sin(TAU * (tm / SETP + bx * .002 + .2));
         if (e < .35 || bx < x0 - 6 || bx > x1 + 6) continue;
-        const s = (e - .35) / .65;
-        for (let j = 0; j < 4; j++) { const dx = (ih(k, 710 + j) - .5) * 7, dy = -s * (1 + 2.6 * ih(k, 720 + j)), r = .45 + .4 * s; c.moveTo(bx + dx + r, PT_.water + dy); c.arc(bx + dx, PT_.water + dy, r, 0, TAU); }
+        const s = (e - .35) / .65, r = .45 + .4 * s;
+        for (let j = 0; j < 4; j++) {
+          const x = bx + (ihi(k, 710 + j) * IH - .5) * 7, y = (gPw - s * (1 + 2.6 * ihi(k, 720 + j) * IH)) * SQ | 0;
+          c.moveTo((x + r) * SQ | 0, y); c.arc(x * SQ | 0, y, r * SQ | 0, 0, TAU);
+        }
       }
       c.fill();
     }
-    c.globalAlpha = ga;
+    c.restore(); c.globalAlpha = ga;
   }
-
   /* ---------------- the moon (N12) ---------------- */
   // GEO.MOON: it rises from the sea at x 680 (centre y0 262, clipped at the horizon), amber at first and pale gold by
   // y1 224, with its halo, a glow low in the east and its broken path on the sea. A cloud passing it hides the disc.
@@ -934,6 +1146,28 @@ const Scene2D = (() => {
     for (let i = 0; i < MPN; i++) { a[i * 4] = (i + .3 + .4 * r()) / MPN; a[i * 4 + 1] = r() * 2 - 1; a[i * 4 + 2] = .7 + .6 * r(); a[i * 4 + 3] = r() * TAU; }
     return a;
   })();
+  // Each stroke of the path is broken into 1-3 dashes (at least 2 below y 300) whose lengths and gaps are hashed and
+  // scaled to the stroke's extent: MDASH[i * 12] the count, [+1] the brightness level, [+2..+7] start and end of each
+  // dash as fractions of the stroke, [+8..+10] each dash's rise or fall in units of the stroke's thickness (a fleck on
+  // its own wave). Levels: 0 in the dim pass (alpha .5), 1 in the bright one (.67), 2 in both (.83, still two fills);
+  // neighbouring strokes never share a level.
+  const MDASH = (() => {
+    const a = new Float32Array(MPN * 12), y1 = BEACH - 40, q = [0, 0, 0, 0, 0];
+    for (let i = 0, prev = -1; i < MPN; i++) {
+      const o = i * 12, py = HZ + 2.5 + Math.pow(MPATH[i * 4], 1.5) * (y1 - 6 - HZ);
+      let n = 1 + Math.floor(ih(i, 951) * 3), lv = Math.floor(ih(i, 952) * 3), tot = 0;
+      if (py > 300 && n < 2) n = 2;
+      if (lv === prev) lv = (lv + 1) % 3;
+      prev = lv; a[o] = n; a[o + 1] = lv;
+      for (let j = 0; j < 2 * n - 1; j++) { q[j] = j & 1 ? .15 + .15 * ih(i * 8 + j, 953) : .3 + .25 * ih(i * 8 + j, 954); tot += q[j]; }
+      for (let j = 0, f = 0; j < 2 * n - 1; j++) { if (!(j & 1)) a[o + 2 + j] = f; f += q[j] / tot; if (!(j & 1)) a[o + 3 + j] = f; }
+      for (let j = 0; j < n; j++) a[o + 8 + j] = (ih(i * 8 + j, 955) - .5) * 1.6;
+    }
+    return a;
+  })();
+  // GEO.MOON's numbers for the chop's moonlit path (drawChop), read on first use (as surfGeo)
+  let moonQ = false, mX = 680, mY0 = 262, mR = 26;
+  function moonGeo() { const G = GEO.MOON; mX = num(G.x, 680); mY0 = num(G.y0, 262); mR = num(G.r, 26); moonQ = true; }
   function moon(c, P, t, m) {
     if (!m || !(m.a > 0)) return;
     moonSprites();
@@ -944,9 +1178,9 @@ const Scene2D = (() => {
     c.globalAlpha = ga * a * (.4 + .6 * up); c.drawImage(MOON.glow, x - GR, HZ - 10 - GR, 2 * GR, 2 * GR);
     c.save(); c.beginPath(); c.rect(x - hc, y - hc, 2 * hc, HZ - (y - hc)); c.clip();
     c.globalAlpha = ga * a * up; c.drawImage(MOON.halo, x - HR, y - HR, 2 * HR, 2 * HR);
-    // the disc, clipped at the horizon: amber when it rises, pale gold by y1; the 5% dark limb upper left
+    // the disc, clipped at the horizon: amber when it rises, pale gold by y1; the 5% dark limb upper right
     c.globalAlpha = ga * a; c.fillStyle = col; c.beginPath(); c.arc(x, y, R, 0, TAU); c.fill(); c.clip();
-    c.globalAlpha = ga * a * .26; c.fillStyle = '#9a7464'; c.beginPath(); c.arc(x, y, R + s, 0, TAU); c.arc(x + 1.5 * s, y + 1.5 * s, R + .4 * s, 0, TAU); c.fill('evenodd');
+    c.globalAlpha = ga * a * .26; c.fillStyle = '#9a7464'; c.beginPath(); c.arc(x, y, R + s, 0, TAU); c.arc(x - 1.5 * s, y + 1.5 * s, R + .4 * s, 0, TAU); c.fill('evenodd');
     c.globalAlpha = ga * a * .13; c.fillStyle = '#7a5a48'; c.beginPath();
     c.moveTo(x + 11 * s, y - 6 * s); c.ellipse(x + 4 * s, y - 6 * s, 7 * s, 5 * s, .5, 0, TAU); c.moveTo(x + s, y + 6 * s); c.ellipse(x - 5 * s, y + 6 * s, 6 * s, 4.5 * s, -.3, 0, TAU);
     c.moveTo(x + 12 * s, y + 8 * s); c.ellipse(x + 8 * s, y + 8 * s, 4 * s, 3.4 * s, 0, 0, TAU); c.moveTo(x - 5.5 * s, y - 4 * s); c.ellipse(x - 9 * s, y - 4 * s, 3.5 * s, 3 * s, .2, 0, TAU);
@@ -958,17 +1192,27 @@ const Scene2D = (() => {
     const tt = mclock(t), y1 = BEACH - 40;
     c.globalAlpha = ga * a * up * .2; c.drawImage(MOON.column, x - 20, HZ + 1, 40, y1 - HZ);
     c.fillStyle = MOON.cols[Math.round((.5 + .5 * k) * 32)];
+    const sh = a * up * (1 + .06 * Math.sin(tt * 1.3));   // the whole path breathes; its levels keep apart
+    c.save(); c.scale(1 / SQ, 1 / SQ);                        // integer path coordinates, as the surf's (PF11)
     for (let g = 0; g < 2; g++) {
-      c.globalAlpha = ga * a * up * (.5 + .2 * Math.sin(tt * 1.3 + g * Math.PI));
+      c.globalAlpha = ga * sh * (g ? .67 : .5);
       c.beginPath();
-      for (let i = g; i < MPN; i += 2) {
+      for (let i = 0; i < MPN; i++) {
+        const o = i * 12, lv = MDASH[o + 1];
+        if (lv !== 2 && lv !== g) continue;
         const u = MPATH[i * 4], py = HZ + 2.5 + Math.pow(u, 1.5) * (y1 - 6 - HZ), d = py - HZ;
         const px = x + MPATH[i * 4 + 1] * (1.5 + d * .06) + Math.sin(tt * .9 + MPATH[i * 4 + 3]) * (.6 + d * .012);
-        const l = (3.5 + d * .17) * MPATH[i * 4 + 2], th = .55 + d * .011;
-        c.moveTo(px - l, py); c.quadraticCurveTo(px, py - th * 2, px + l, py); c.quadraticCurveTo(px, py + th, px - l, py);
+        const l = (3.5 + d * .17) * MPATH[i * 4 + 2], th = .55 + d * .011, x0 = px - l;
+        for (let j = 0, n = MDASH[o]; j < n; j++) {     // a short fleck is thinner than a long one
+          const fa = MDASH[o + 2 + 2 * j], fb = MDASH[o + 3 + 2 * j], xa = x0 + 2 * l * fa, xb = x0 + 2 * l * fb, xm = (xa + xb) / 2;
+          const tj = th * (.6 + .4 * Math.min(1, (fb - fa) * 2.5)), yj = py + MDASH[o + 8 + j] * th;
+          const ia = xa * SQ | 0, ib = xb * SQ | 0, im = xm * SQ | 0, iy = yj * SQ | 0;
+          c.moveTo(ia, iy); c.quadraticCurveTo(im, (yj - tj * 2) * SQ | 0, ib, iy); c.quadraticCurveTo(im, (yj + tj) * SQ | 0, ia, iy);
+        }
       }
       c.fill();
     }
+    c.restore();
     c.globalAlpha = ga;
   }
 
@@ -1205,7 +1449,9 @@ const Scene2D = (() => {
   // Batched: every particle of a layer gets a key (type, colour, age, alpha step); one sort, then one path and one
   // fill per key (smoke two: a soft fringe, then the body). Smoke puffs are lumpy, lighten with age and take the
   // light; flames are tongues; fire and embers add light. Hats, the gun flash and notes are drawn one by one after the
-  // batches. At most 8192 entries of S.parts are read (game.js keeps far fewer).
+  // batches. At most 8192 entries of S.parts are read (game.js keeps far fewer). With a band [y0, y1) (drawn space, world
+  // units; contract note 14) a particle wholly outside it is skipped: p.y + r < y0 or p.y - r >= y1, r its drawn
+  // radius with any glow (a smoke puff's lobes, a flame's tip, the flash's glow, a note's glyph).
   const PT = {smoke: 1, fire: 2, ember: 3, mist: 4, hat: 5, dust: 6, foam: 7, splash: 8, spark: 9, flash: 10, note: 11};
   const PL = ['', 'back', 'back', 'mid', 'mid', 'mid', 'mid', 'back', 'back', 'front', 'back', 'mid'];
   const NA = 8, FIRE_IN = 12;
@@ -1248,9 +1494,9 @@ const Scene2D = (() => {
     const r3 = r * (.45 + .15 * (1 - h)), a3 = -.6 - h;
     c.moveTo(x + Math.cos(a3) * r * .75 + r3, y + Math.sin(a3) * r * .75); c.arc(x + Math.cos(a3) * r * .75, y + Math.sin(a3) * r * .75, r3, 0, TAU);
   }
-  function particles(c, layer) {
+  function particles(c, layer, y0 = -Infinity, y1 = Infinity) {
     const ps = S.parts; if (!ps || !ps.length) return;
-    const ga = c.globalAlpha, gco = c.globalCompositeOperation, N = Math.min(ps.length, 8192);
+    const ga = c.globalAlpha, gco = c.globalCompositeOperation, N = Math.min(ps.length, 8192), band = y0 > -Infinity || y1 < Infinity;
     let n = 0, ns = 0;
     for (let i = 0; i < N && n < 8190; i++) {
       const p = ps[i]; if (!p) continue;
@@ -1258,6 +1504,11 @@ const Scene2D = (() => {
       if (!ty || (p.layer || PL[ty]) !== layer) continue;
       const a = clamp(p.life / p.max, 0, 1);
       if (!(a > 0) || !isFinite(p.x) || !isFinite(p.y)) continue;
+      if (band) {
+        const sz = +p.size > 0 ? +p.size : 0;
+        const r = ty === 1 || ty === 2 ? sz * 1.9 : ty === 10 ? 1.6 * Math.max(2, sz || 6) : ty === 11 ? (sz || 20) : ty === 7 ? Math.max(1, sz) : ty === 5 ? sz + 2 : sz;
+        if (p.y + r < y0 || p.y - r >= y1) continue;
+      }
       if (ty === 5 || ty === 10 || ty === 11) { if (ns < SOLO.length) SOLO[ns++] = i; continue; }
       const ci = ty === 4 || ty === 7 ? 0 : ty === 8 ? pci('#f7f5ec') : pci(p.c), ab = Math.min(NA - 1, Math.floor(a * NA));
       const age = ty === 1 ? Math.min(3, Math.floor((1 - a) * 4)) : 0;
@@ -1343,7 +1594,7 @@ const Scene2D = (() => {
 
   return {palette, light, tone: toneOf, contactShadow, skyParams, skyAt, starAmount, sky: sky2D, sea: sea2D, surf, moon,
     extras, fog, fireGlow, rings, particles, motion, mclock, mixQ, cloudQ, CLOUDS, CIRRUS, skyStrip, seaStrip, seaBody,
-    skyOverlay, seaGrade, GRADE_Y, cloudEnv, cloudGen: () => cloudGen, beginFrame, visRect};
+    skyOverlay, seaGrade, seaCalm, CALM, GRADE_Y, cloudEnv, cloudGen: () => cloudGen, beginFrame, visRect};
 })();
 
 function palette() { return Scene2D.palette(); }
@@ -1396,4 +1647,4 @@ function drawFireflies(c, P, t) {}
 function drawRings(c) { Scene2D.rings(c); }
 // Particles (B.3). Layer by type unless p.layer says otherwise: front = spark (screen space, the hit line), mid = note,
 // ember, mist, hat, dust; back = the rest. Notes draw p.glyph (the old field name g is still read as a glyph).
-function drawParticles(c, layer) { Scene2D.particles(c, layer); }
+function drawParticles(c, layer, y0 = -Infinity, y1 = Infinity) { Scene2D.particles(c, layer, y0, y1); }

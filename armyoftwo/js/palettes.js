@@ -10,7 +10,8 @@
      skyTop, skyMid, skyLow, horizon   sky at y 0, ~170, ~235 and the horizon (art-spec 2.3); glSky* are the same
                                        colours for the WebGL painter (kept separate for old callers); skyMidH is the
                                        height (0 horizon .. 1 top of the frame) where skyMid is reached: .32 (y 170),
-                                       .72 at dusk (lavender above y 70, the Belt of Venus below it)
+                                       .62 at dusk (lavender from y 95 up, the Belt of Venus below it: the bible's
+                                       three dusk bands)
      belt, shadowBand                  Belt of Venus and Earth's shadow colours (their strength follows sunEl)
      sunAz, sunEl                      where the sun is: degrees clockwise from the view direction (180 = straight
                                        behind) and its elevation; drives the twilight bands and the cloud lighting
@@ -59,7 +60,7 @@ const PALETTES = [
    tint: '#ffc98a', sunY: 192, dusk: .45, night: 0},
   // 2 dusk, about 6:50 pm: sun 3 degrees below; the Earth's shadow rises in the east, the Belt of Venus above it
   {skyTop: '#2c3a6a', skyMid: '#a99bc0', skyLow: '#b59cb4', horizon: '#46506e',
-   glSkyTop: '#2c3a6a', glSkyMid: '#a99bc0', glSkyLow: '#b59cb4', skyMidH: .72,
+   glSkyTop: '#2c3a6a', glSkyMid: '#a99bc0', glSkyLow: '#b59cb4', skyMidH: .62,
    belt: '#d9a2a6', shadowBand: '#5a6182', sunAz: 182, sunEl: -3, haze: '#323f5a',
    cloud: '#f4a8a0', cloudBase: '#d99a9c', cloudShade: '#5e5a7e', cover: .4, cirrus: .55, wind: .35,
    seaFar: '#7a5e7a', seaNear: '#1c2440', sea252: '#9a8caa', sea300: '#6a6a92', sea400: '#33395e', shallow: '#3d4a62',

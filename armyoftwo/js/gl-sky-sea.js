@@ -18,7 +18,12 @@
    paths, after the WebGL image: the stars, cirrus, cumulus and streaks and the 1 px horizon seam (skyOverlay, which
    also redraws the horizon rows crisp from the 2D strip, since this image is upscaled), and the surf, swash and wet
    sand (surf). The sea's reflection map gets the same clouds (cloudEnv). So the two paths show one sky; this one adds
-   the sky's brushwork and the sea's waves, reflections and whitecaps.
+   the sky's brushwork and the sea's waves, reflections and whitecaps. In close-ups (camera zoom from COVER_Z0 1.68)
+   the 2D sea body (strip, wave strokes and ripples: Scene2D.seaBody) is drawn over this sea, fading in up to COVER_Z1
+   1.78, from where it is opaque and the reflection map and the sea pass are skipped: magnified, this sea's soft
+   reflections read as blurred bands, where the 2D strokes read as chop. The band is short and lies between the
+   story's held zooms (1.6-1.65 below it; 1.8, 2.0 and 2.2 above), so a held shot never pays for both seas: they
+   cross only while the camera moves (in .1-.4 s).
    Test switches: ?gl=0 never creates a WebGL context. ?gl=1 keeps WebGL even with a software renderer and disables
    the 2D comparison. ?glq=0.6 fixes the resolution scale (and disables the tuner). ?glmp=1 rounds the shaders'
    coordinates to half floats, to preview GPUs without highp fragment shaders.
@@ -49,8 +54,10 @@
    every resolution scale: a swell fades out before it could alias and its slope variance becomes roughness, which
    blurs the reflection (an explicit blend of the four reflection maps, chosen per pixel, never by mipmap
    derivatives) and tilts the mean surface toward the viewer (so the far sea darkens smoothly where waves vanish).
-   The reflected ray samples the reflection maps; Schlick fresnel mixes them over a water colour that runs from
-   seaBodyFar to seaBodyNear, lit by the low sun behind the viewer; a few whitecaps on steep crests; a green shallow
+   The reflected ray samples the reflection maps, a little off where the wind patches and ripples tilt the mean surface
+   (BREAK: a cloud's long reflection breaks into pieces); Schlick fresnel mixes them over a water colour that runs from
+   seaBodyFar to seaBodyNear, lit by the low sun behind the viewer, mirroring less from y 330 down (Scene2D.CALM: a
+   calmer play sea, its mean given back through the grade); a few whitecaps on steep crests; a green shallow
    tint before the beach; a crisp horizon haze. Last, each row is moved toward art-spec 2.3's sea colours by the same
    offset the 2D strip gets (Scene2D.seaGrade, uGrade), so both paths average to the same rows.
    The canvas covers only the visible world rect (canvas, frame and the part above the opaque music strip) plus a
@@ -106,6 +113,8 @@ const SkySea = (() => {
   const REF_CSS = 1;                   // waves are band-limited as if drawn no finer than this (CSS px)
   const FADE_MS = 450, PROBE_FADE_MS = 2000;
   const RIP_BIAS = .5;                 // ripple maps are sampled this many mip levels blurrier than the footprint
+  const BREAK = .25;                   // how far the wind patches and ripples move the reflection (reflection-map heights)
+  const COVER_Z0 = 1.68, COVER_Z1 = 1.78; // close-ups: the 2D sea over this one, fading in over this zoom range
   const TAU = Math.PI * 2;
   const search = typeof location !== 'undefined' ? location.search : '';
   const OFF = /[?&]gl=0(?:&|$)/.test(search);
@@ -139,6 +148,8 @@ void main() {
 #define FOC ${f1(FOC)}
 #define MIDX ${f1(MIDX)}
 #define BEACHY ${f1(BEACH)}
+#define CALM_Y ${f1(Scene2D.CALM.y)}
+#define CALM_H ${f1(Scene2D.CALM.h)}
 ${MP_TEST ? `float q16(float x) { float e = exp2(floor(log2(max(abs(x), 6.1e-5)))); return floor(x / e * 1024.0 + 0.5) / 1024.0 * e; }
 vec2 q16(vec2 v) { return vec2(q16(v.x), q16(v.y)); }
 #define Q(x) q16(x)` : '#define Q(x) (x)'}
@@ -222,6 +233,8 @@ uniform HP vec4 uNOff;           // xy whitecap life, zw wind patches (wrapped)
 uniform vec4 uSea;               // x ripple strength, y swell scale (wind), z roughness tilt, w 1/(crest rms)
 uniform vec4 uSun;               // xyz sun direction (x right, y up, z out to sea)
 uniform vec4 uGrade[${GY.length}];         // rgb: the offset that moves row y = GRADE_Y[i] toward art-spec 2.3 (Scene2D.seaGrade)
+uniform vec4 uCalm;              // x reflectivity from y CALM_Y down (Scene2D.CALM); y the reflection's tilt by the wind
+                                 // patches; z the reflection's detail kept (close-ups)
 
 // the grade offset for row y, interpolated between the GRADE_Y rows
 vec3 grade(float y) {
@@ -279,20 +292,27 @@ ${SWELL.map((s, i) => `  swell(Ps, vec2(${f1(s.kx)}, ${f1(s.ky)}), vec2(${f1(s.d
   vec3 v = normalize(vec3(float((w.x - MIDX) / FOC), float(-d / FOC), 1.0));
   vec3 r = reflect(v, n);
   float rz = max(r.z, 0.05);
-  HP vec2 ev = vec2((MIDX - ENV_X0 + FOC * r.x / rz) * ENV_IW, clamp(FOC * max(r.y, 0.0) / rz * ENV_IH, 0.002, 0.998));
+  // the wind patches and the ripples tilt the mean surface a little, each its own way: a cloud's long reflection
+  // breaks into pieces
+  float life = texture2D(uNoise, P * vec2(0.09, 0.15) + uNOff.xy).a;
+  float tilt = uCalm.y * (mix(gust, life, 0.6) - 0.5 + 0.8 * (r1.b - 0.5));
+  HP vec2 ev = vec2((MIDX - ENV_X0 + FOC * r.x / rz) * ENV_IW, clamp(FOC * max(r.y, 0.0) / rz * ENV_IH + tilt, 0.002, 0.998));
   float b = 389.0 * sig;                                         // blur wanted, in uEnv0 texels (vertical)
   vec3 refl = mix(texture2D(uEnv0, ev).rgb, texture2D(uEnv1, ev).rgb, clamp(b / 2.3, 0.0, 1.0));
   refl = mix(refl, texture2D(uEnv2, ev).rgb, clamp((b - 2.3) / 2.7, 0.0, 1.0));
   refl = mix(refl, texture2D(uEnv3, ev).rgb, clamp((b - 5.0) / 5.0, 0.0, 1.0));
+  // close-ups: less of the reflection's detail (magnified, the soft cloud streaks read as blurred bands)
+  refl = mix(texture2D(uEnv3, ev).rgb, refl, uCalm.z);
   float cosT = clamp(-dot(v, n), 0.0, 1.0);
   float fres = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
   float k = float(clamp((w.y - HZ) / (BEACHY - HZ), 0.0, 1.0));
   vec3 body = mix(uSeaFar.rgb, uSeaNear.rgb, k);
   body *= 0.93 + 0.14 * gust;
   body *= 1.0 + uShallow.w * (dot(n, uSun.xyz) - uSun.y);       // faces turned to the low sun behind us
-  vec3 col = mix(body, refl, clamp(fres * uSeaHaze.w, 0.0, 1.0));
+  // the nearer sea mirrors less: a calmer play sea (the grade gives the rows their mean back)
+  float calm = mix(1.0, uCalm.x, smoothstep(CALM_Y - CALM_H, CALM_Y + CALM_H, float(w.y)));
+  vec3 col = mix(body, refl, clamp(fres * uSeaHaze.w * calm, 0.0, 1.0));
   // a few whitecaps on the steepest crests, where the wind patches are strong; never smaller than a few pixels
-  float life = texture2D(uNoise, P * vec2(0.09, 0.15) + uNOff.xy).a;
   float capPx = float(d * d * (0.3 / FOC) / uPix.z);
   float cap = smoothstep(1.15, 1.9, hgt * uSea.w) * smoothstep(0.56, 0.7, life) * smoothstep(0.38, 0.62, r1.a);
   cap *= uFoam.w * smoothstep(1.5, 4.0, capPx) * smoothstep(0.35, 0.6, gust);
@@ -450,7 +470,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
   const SKY_U = ['uRect', 'uPix', 'uNoise', 'uCloud', 'uSkyTop', 'uSkyMid', 'uSkyLow', 'uHaze', 'uBelt', 'uShadow', 'uTwi', 'uBr'];
-  const SEA_U = ['uRect', 'uPix', 'uNoise', 'uWave', 'uEnv0', 'uEnv1', 'uEnv2', 'uEnv3', 'uSeaFar', 'uSeaNear', 'uShallow', 'uFoam', 'uSeaHaze', 'uPh', 'uROff', 'uNOff', 'uSea', 'uSun', 'uGrade'];
+  const SEA_U = ['uRect', 'uPix', 'uNoise', 'uWave', 'uEnv0', 'uEnv1', 'uEnv2', 'uEnv3', 'uSeaFar', 'uSeaNear', 'uShallow', 'uFoam', 'uSeaHaze', 'uPh', 'uROff', 'uNOff', 'uSea', 'uSun', 'uGrade', 'uCalm'];
   const BLUR_U = ['uRect', 'uSrc', 'uStep'];
   let waitCompile = false;
   function glFinish() {           // stage 2: check the programs (once compiled), find the uniforms
@@ -533,19 +553,20 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   const phU = new Float32Array(Math.ceil(NSW / 4) * 4);
   // The 2D painter's mean sea rows less this painter's, at Scene2D.GRADE_Y (rgb, 1/255), per palette state: measured
   // at quality .6 over six moments of drifting clouds, with the clouds' reflection (ENV) and without it (BARE, quality
-  // 'low'). Added to the grade, so both painters' rows average the same (art-spec 2.3; within ~5/255 at .35-1).
-  const ROWS_ENV = [[0, 0, 0, -1, -1, -1, -2, -1, -1, -4, -4, -3, -8, -6, -4, -12, -9, -7, -15, -12, -9, -13, -10, -9, -11, -9, -8, -11, -10, -7], [0, 0, 0, -4, -4, -5, -3, -3, -5, -5, -4, -4, -9, -6, -4, -11, -9, -7, -14, -11, -9, -12, -10, -7, -11, -8, -6, -11, -8, -6], [0, 0, 0, 20, 9, 4, 15, 6, 3, 6, 1, -1, 0, -1, -2, 5, 2, 1, -3, -2, -2, -11, -8, -6, -10, -6, -5, -9, -6, -5], [0, 0, 0, -4, -4, -5, -4, -3, -5, -3, -3, -4, -3, -2, -3, -4, -3, -5, -4, -3, -5, -2, -3, -5, -2, -2, -3, -2, -2, -3]];
-  const ROWS_BARE = [[0, 0, 0, 10, 5, 2, 12, 7, 3, 13, 7, 2, 10, 6, 2, -2, -2, -3, -9, -8, -7, -9, -8, -8, -8, -7, -7, -9, -8, -7], [0, 0, 0, 6, 0, -8, 8, 2, -8, 9, 3, -7, 8, 3, -6, -1, -4, -8, -7, -7, -10, -8, -8, -8, -8, -7, -7, -8, -7, -7], [0, 0, 0, 20, 8, 2, 15, 5, 0, 7, 0, -3, 3, -2, -5, 8, 3, 0, -1, -2, -3, -9, -7, -7, -9, -6, -6, -8, -6, -5], [0, 0, 0, -4, -4, -5, -4, -3, -5, -3, -2, -4, -1, -1, -3, -3, -2, -4, -3, -3, -5, -2, -2, -4, -2, -2, -3, -2, -2, -2]];
+  // 'low'), with the calm and the tilt (and Scene2D.seaCalm in the grade). Added to the grade, so both painters' rows
+  // average the same (art-spec 2.3; within ~5/255 at .35-1).
+  const ROWS_ENV = [[0, 0, 0, -1, -1, -1, -2, -1, -1, -4, -4, -3, -7, -6, -4, -7, -5, -5, -4, -4, -3, -4, -3, -4, -4, -4, -4, -8, -8, -5], [0, 0, 0, -3, -4, -5, -3, -3, -4, -5, -4, -4, -9, -5, -4, -8, -7, -5, -5, -4, -2, -5, -4, -2, -5, -3, -3, -8, -6, -5], [0, 0, 0, 19, 8, 4, 15, 5, 2, 6, 2, -1, 1, 0, -1, 0, 0, 0, 0, 2, 1, -5, -3, -1, -5, -2, -2, -6, -4, -3], [0, 0, 0, -4, -4, -5, -3, -3, -5, -3, -2, -4, -2, -1, -2, -2, -2, -3, -1, 0, 0, 2, 1, 0, -1, -1, -1, -1, -2, -2]];
+  const ROWS_BARE = [[0, 0, 0, 11, 5, 2, 12, 7, 3, 13, 7, 2, 10, 6, 2, -2, -1, -2, -1, -2, -1, -2, -3, -3, -3, -3, -4, -7, -6, -5], [0, 0, 0, 6, 0, -7, 9, 2, -8, 9, 3, -7, 8, 3, -5, 0, -3, -5, 0, 0, -4, -2, -3, -3, -3, -3, -4, -6, -6, -5], [0, 0, 0, 19, 8, 2, 14, 5, 0, 7, 0, -2, 4, -2, -4, 2, 0, -1, 2, 1, 0, -4, -3, -3, -5, -2, -3, -6, -4, -3], [0, 0, 0, -4, -4, -5, -3, -3, -5, -3, -2, -4, -1, -1, -3, -2, -1, -2, -1, -1, -1, 0, 0, -1, -1, -1, -1, -1, -2, -1]];
   const GRADE_GL = {P: null, low: false, v: null};
   // the grade for palette P: Scene2D.seaGrade plus the table, blended between the states like the palette
   function seaGradeGL(P, low) {
     const g = Scene2D.seaGrade(P);
     if (GRADE_GL.P === P && GRADE_GL.low === low && GRADE_GL.v) return GRADE_GL.v;
-    const v = GRADE_GL.v || (GRADE_GL.v = new Float32Array(g.length)), T = low ? ROWS_BARE : ROWS_ENV;
+    const v = GRADE_GL.v || (GRADE_GL.v = new Float32Array(g.length)), T = low ? ROWS_BARE : ROWS_ENV, cm = Scene2D.seaCalm(P);
     const q = Scene2D.mixQ(), s0 = Math.min(T.length - 2, Math.floor(q)), f = Math.min(1, q - s0), A = T[s0], B = T[s0 + 1];
     for (let i = 0; i < g.length; i += 4) {
       const j = (i >> 2) * 3;
-      for (let ch = 0; ch < 3; ch++) v[i + ch] = g[i + ch] + (A[j + ch] + (B[j + ch] - A[j + ch]) * f) / 255;
+      for (let ch = 0; ch < 3; ch++) v[i + ch] = g[i + ch] + cm[i + ch] + (A[j + ch] + (B[j + ch] - A[j + ch]) * f) / 255;
       v[i + 3] = g[i + 3];
     }
     GRADE_GL.P = P; GRADE_GL.low = low;
@@ -654,7 +675,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     gl.uniform4f(u.uRect, x0, y0, x1, y1);
     gl.uniform4f(u.uPix, pxw, pxh, full ? 1 : 0, clouds);
   }
-  function setSea(u, x0, y0, x1, y1, pxw, pxh, eff) {
+  function setSea(u, x0, y0, x1, y1, pxw, pxh, eff, zc) {
     gl.uniform4f(u.uRect, x0, y0, x1, y1);
     gl.uniform4f(u.uPix, pxw, pxh, eff, Math.log2(eff / pxh) + RIP_BIAS);
     gl.uniform4f(u.uSeaFar, L.far[0], L.far[1], L.far[2], .3);
@@ -668,6 +689,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     gl.uniform4f(u.uSea, .1 + .15 * L.wind, L.swell, .3, 1 / (SWELL_RMS * L.swell));
     gl.uniform4f(u.uSun, L.sx, L.sy, L.sz, 0);
     gl.uniform4fv(u.uGrade, L.grade);
+    gl.uniform4f(u.uCalm, Scene2D.CALM.k, BREAK, zc > 2 ? Math.max(.3, 2 / zc) : 1, 0);
   }
   // Under WebGL while it fades in or out: the 2D sky and sea strips and the 2D waves (scene.js); the overlay and the
   // surf are drawn once, over both.
@@ -726,24 +748,31 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
         if (qi > 0) qi--; qLo = Math.min(qLo, qi); api.quality = FIXQ || QL[qi]; capW = capH = 0; api.ok = false; return false;
       }
       lighting(P, t);
+      // close-ups: the 2D sea body (strip, strokes, ripples) goes over this one (step 3); once it is opaque there, the
+      // reflection map and the sea pass are skipped (the sea rows of the GL image are then covered)
+      const zc = cam && cam.z > 0 ? cam.z : 1, cu = (zc - COVER_Z0) / (COVER_Z1 - COVER_Z0);
+      const cover = cu <= 0 ? 0 : cu >= .995 ? 1 : cu * cu * (3 - 2 * cu);
+      const seaHid = cover >= 1 && alpha >= 1 && c.globalAlpha >= 1;
       const X0 = x0 - MARGIN * pxw, Y0 = y0 - MARGIN * pxh, X1 = x1 + MARGIN * pxw, Y1 = y1 + MARGIN * pxh;
       const {sky, sea, blur} = progs, envK = qMode === 'low' ? 0 : 1;
       gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
       // 1. the whole sky with its clouds (from the sprites the screen has built: a new one shows from the next frame),
       // small, as a reflection map for the sea, and its blurred copies
-      if (envK > 0) envClouds(P, t);
+      if (envK > 0 && !seaHid) envClouds(P, t);
       gl.useProgram(sky.p); setSkyFrame(sky);
-      const epw = (ENV_X1 - ENV_X0) / ENV_W, eph = (HZ - ENV_Y0) / ENV_H;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbs[0]); gl.viewport(0, 0, ENV_W, ENV_H);
-      setSkyPass(sky, ENV_X0, ENV_Y0, ENV_X1, HZ, epw, eph, false, envK);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.useProgram(blur.p);
-      for (let i = 1; i < 4; i++) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbs[i]); gl.viewport(0, 0, ENV_W >> i, ENV_H >> i);
-        gl.uniform1i(blur.uSrc, ENV_UNIT[i - 1]); gl.uniform4f(blur.uStep, 0, 1 / (ENV_H >> (i - 1)), 0, 0);
+      if (!seaHid) {
+        const epw = (ENV_X1 - ENV_X0) / ENV_W, eph = (HZ - ENV_Y0) / ENV_H;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbs[0]); gl.viewport(0, 0, ENV_W, ENV_H);
+        setSkyPass(sky, ENV_X0, ENV_Y0, ENV_X1, HZ, epw, eph, false, envK);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.useProgram(blur.p);
+        for (let i = 1; i < 4; i++) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fbs[i]); gl.viewport(0, 0, ENV_W >> i, ENV_H >> i);
+          gl.uniform1i(blur.uSrc, ENV_UNIT[i - 1]); gl.uniform4f(blur.uStep, 0, 1 / (ENV_H >> (i - 1)), 0, 0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       // 2. the visible sky and sea; the horizon row is shared (the sea blends over it by coverage)
       const vy = capH - gh2; gl.viewport(0, vy, gw2, gh2);
       gl.enable(gl.SCISSOR_TEST);
@@ -754,9 +783,9 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
         setSkyPass(sky, X0, Y0, X1, Y1, pxw, pxh, true, 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
-      if (nSea > 0) {
+      if (nSea > 0 && !seaHid) {
         gl.useProgram(sea.p); gl.scissor(0, vy, gw2, nSea); gl.enable(gl.BLEND);
-        setSea(sea, X0, Y0, X1, Y1, pxw, pxh, eff);
+        setSea(sea, X0, Y0, X1, Y1, pxw, pxh, eff, zc);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.disable(gl.BLEND);
       }
@@ -768,6 +797,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
       c.drawImage(glc, MARGIN, MARGIN, gw, gh, x0, y0, x1 - x0, y1 - y0);
       c.imageSmoothingEnabled = sm;
       if (alpha < 1) c.restore();
+      if (cover > 0) { const ga = c.globalAlpha; c.globalAlpha = ga * cover; Scene2D.seaBody(c, P, t); c.globalAlpha = ga; }
       Scene2D.skyOverlay(c, P, t, 1.5 * pxh);
       Scene2D.surf(c, P, t);
       stats.gw = gw; stats.gh = gh; stats.capW = capW; stats.capH = capH; stats.eff = eff; stats.pix = pxh;
