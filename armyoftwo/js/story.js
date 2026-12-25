@@ -70,10 +70,10 @@ const STORY_STAGE = {
     'E3 warship.standOut': {toScale: .3, toAlpha: .45},         // "and is gone": she fades into the haze offshore
     // ST4 (w6a-8): from the hiding spot behind the cedar's solid foliage (N5) the sisters rise and walk out by dx -48
     // to (1092, 455) and (1108, 456): a brisk walk while the cedar hides them, then slowing to a stop by the house over
-    // the last 1.2 s, so each is seen walking in the open (left of x 1125) for 1.3 s or more (0.35-3.1 s); AU11: the fife
-    // comes down at 3.3 s, as her phrase ends
+    // the last 1.3 s, so each is seen walking in the open (left of x 1125) for 1.3 s or more (0.35-2.8 s); Rebecca lifts
+    // her fife as they stop and holds it half a second; AU11: it comes down at 3.3 s, as her phrase ends
     'E4 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}},
-    'E4 sisters.stand': {at: .1, dur: 3.0, rise: .25, stop: 1.2, dx: -48},
+    'E4 sisters.stand': {at: .1, dur: 2.7, rise: .25, stop: 1.3, dx: -48},
     'E4 rebecca.lowerFife': {at: 3.3}
   }
 };
