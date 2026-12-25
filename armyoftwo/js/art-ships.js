@@ -804,13 +804,13 @@ const WS_SMK_K = [.7, .8, 1, .84, .72], WS_SMK_OX = [-.62, -.26, 0, .32, .66], W
 const WS_SMK_VY = [.8, 1.25, 1, 1.2, .9], WS_SMK_ORD = [1, 3, 2, 0, 4], WS_SMK_PX = 128, WS_FX_OPT = {soft: true};
 function wsGunSmoke(c, w, g, x0, y0) {
   const sc = w.scale || .62, dir = S.wind && S.wind.x < 0 ? -1 : 1, f = g / 8, ga = c.globalAlpha;
-  const cv = Art.cache.get('ws:gunsmoke', Math.round(clamp(S.mix, 0, 3)) || 0, WS_SMK_PX, WS_SMK_PX, wsSmokeDraw, WS_FX_OPT);
+  const spr = Art.cache.get('ws:gunsmoke', Math.round(clamp(S.mix, 0, 3)) || 0, WS_SMK_PX, WS_SMK_PX, wsSmokeDraw, WS_FX_OPT);
   const r = (3 + 17 * Math.sqrt(f)) / sc, rd = r * 1.24;   // 1.24: the sprite's half-alpha contour is at .81 of its radius
   c.globalAlpha = ga * .9 * (1 - f);
   for (let j = 0; j < 5; j++) {
     const i = WS_SMK_ORD[j], R = rd * WS_SMK_K[i];
     const x = x0 + (i - 2) * 1.6 + WS_SMK_OX[i] * dir * r + dir * 6 * g * (.8 + .1 * i) / sc, y = y0 + WS_SMK_OY[i] * r - 2 * g * WS_SMK_VY[i] / sc;
-    c.drawImage(cv, x - R, y - R, 2 * R, 2 * R);
+    c.drawImage(spr, x - R, y - R, 2 * R, 2 * R);
   }
   c.globalAlpha = ga;
 }
@@ -1367,7 +1367,7 @@ function boatMiniCrew(c, t, K, V, L, near) {
       if (pass < 2) { const hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - top) * L); c.moveTo(sx - hw, sy); c.lineTo(hx - hw * .8, hy + hw * .4); c.quadraticCurveTo(hx, hy - hw * .3, hx + hw * .8, hy + hw * .4); c.lineTo(sx + hw, sy); c.closePath(); }
       else {
         const r = (pass === 2 ? .0125 : .014) * L, hy0 = Math.fround(y0 + ((ua * bc + v * bs) * kd - (top + .017)) * L), hy = hy0 - (pass === 3 ? .009 * L : 0);
-        if (pass === 3 && back) { const rr = .0125 * L; c.moveTo(hx + rr, hy0); c.arc(hx, hy0, rr, 0, Math.PI * 2); if ((V.hats >> k) & 1) continue; }
+        if (pass === 3 && back) { const rb = .0125 * L; c.moveTo(hx + rb, hy0); c.arc(hx, hy0, rb, 0, Math.PI * 2); if ((V.hats >> k) & 1) continue; }
         c.moveTo(hx + r, hy); if (pass === 2) c.arc(hx, hy, r, 0, Math.PI * 2); else c.ellipse(hx, hy, r, r * .5, 0, Math.PI, Math.PI * 2);
       }
     }
