@@ -72,7 +72,7 @@ function grandHuzzah() {
   if (A) { gridFanfare([67, 71, 74, 79, 83, 86], .16, true); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
   for (const b of S.boats) if (b.st === 'row' && !b.story) { b.fear += .34 / b.tough; b.shiver = .8; if (b.fear >= 1) flee(b); }
   for (let i = 0; i < 4; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 60, life: 1.3, lane: 2, big: true});
-  pop('Grand Huzzah!', W / 2, 200, '#ffe08a', 60);
+  pop('Grand Huzzah!', W / 2, 280, '#ffe08a', 60);           // under the barks' line (BARK_Y), clear of the HUD
 }
 // A boat's waterline center in world units: on its path from the warship to its lane, or (wx, wy) for a posed story boat.
 function boatXY(b) {
@@ -378,17 +378,20 @@ function update(dt) {
 // A text pop in world space (drawn by W5), rising 34 px/s. judge: a timing word, which replaces the previous one and
 // lasts .7 s; any other stays long enough to read (about 14 characters a second, 1.4 to 3.2 s). Long words are kept
 // inside the screen, and a word that would land on another one still showing (two barges turning back at once) moves
-// a line away: up, or down for a bark. bark (optional): a story line (bark()), which rises only 8 px/s.
+// a line away: up, or down for a bark. It never moves up past y 110 + size (under the HUD panels): it goes down
+// instead. bark (optional): a story line (bark()), which rises only 8 px/s.
 function pop(text, x, y, c, size, judge, bark) {
   if (judge) { let n = 0; for (const p of S.pops) if (!p.judge) S.pops[n++] = p; S.pops.length = n; }
   const half = text.length * size * .28;
   if (bark) x = half * 2 < BARK_X1 - BARK_X0 ? clamp(x, BARK_X0 + half, BARK_X1 - half) : W / 2;
   else if (half * 2 < W - 20) x = clamp(x, half + 10, W - half - 10);
+  let dir = bark ? 1.1 : -1.05;
   if (!judge) for (let k = 0; k < 3; k++) {
     let hit = false;
     for (const p of S.pops) if (!p.judge && Math.abs(p.y - y) < (p.size + size) * .45 && Math.abs(p.x - x) < half + p.text.length * p.size * .28) { hit = true; break; }
     if (!hit) break;
-    y += (bark ? 1.1 : -1.05) * size;
+    if (dir < 0 && y + dir * size < 110 + size) dir = 1.05;
+    y += dir * size;
   }
   S.pops.push({text, x, y, c, size, life: judge ? .7 : clamp(.8 + .07 * text.length, 1.4, 3.2), judge, rise: bark ? 8 : 34});
 }
