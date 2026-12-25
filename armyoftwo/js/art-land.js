@@ -10,8 +10,9 @@
      (the point with First Cliff, its boulders and the cast shadows of the tower and house; the tower; the house; the
      yard; each tree; the back dune's shrubs, in groups) use the two zoom buckets of B.7, 1x for z <= 1.15 and 2.6x
      above, built only when in view. The long strips (the beach and both dunes) are one 1x sprite each up to z 1.15;
-     above it only their soft sand and dune shading stay a 1x sprite, and the small sharp things on them (wrack,
-     shells, tufts, goldenrod, the log, the posts, the beach's tree shadows) are painted live, culled to the view.
+     above it only their soft sand, dune shading and tree shadows stay a 1x sprite, and the small sharp things on
+     them (wrack, shells, tufts, the posts) are painted live, culled to the view, the shrubs, goldenrod and log of
+     the back dune from 2.6x sprites of their own.
    - The handover (xf): from z 2.45 to 2.75 (XF0, XF1) the sprites fade out over the same painters run live, culled
      to the view, from the two neighbouring states' palettes blended in sRGB at S.mix (memoized at 1/64 of mix),
      which is how the crossfade blends the sprites; from z 2.75 (the cutscenes' close shots) the land is all live
@@ -288,7 +289,6 @@ const LandArt = {
     for (let i = 0; i < E.length; i++) {
       const e = E[i], k = e.soft ? 0 : b ? 1 : 0;
       if (e.x > r.x1 || e.x + e.w < r.x0 || e.y > r.y1 || e.y + e.h < r.y0) continue;
-      if (e === this.EBh && !(this.pal(s).cast > .02)) continue;        // no tree shadows to keep in this light
       const res = ds * (k ? 2.6 : 1), w = e.w * res, h = e.h * res;
       if (Art.cache.has(e.n[k], s, w, h)) continue;
       const o = k ? this.O2 : e.soft ? this.OS : this.O1;
@@ -365,20 +365,17 @@ const LandArt = {
   // the whole strip's 1x sprite (play). Above that only the soft sand and dune shading come from a 1x sprite, where
   // upscaling does not show; the small sharp things on them (wrack, shells, tufts, shrubs, goldenrod, the log, the
   // posts) are painted live over it, culled to the view, so they stay crisp at every zoom; and over the handover the
-  // soft sprite fades into the soft part painted live. The beach's tree shadows fall over its shells and wrack, so
-  // they come last, as a sprite of their own and live paint, each at its share of the handover.
-  strip(c, e, es, eh, z) {
+  // soft sprite fades into the soft part painted live. The beach's tree shadows are in its soft sprite (under the
+  // shells and wrack, paintBeach); painted live they fall over them, so they come last, at the handover's share.
+  strip(c, e, es, beach, z) {
     if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) return false;
     if (z <= 1.15) { this.sprite(c, e, z); return true; }
     const u = this.xf(z), p = this.fp(), ga = c.globalAlpha;
     try {
       if (u > 0) { this.live = true; this[e.paint](c, p, 1); this.live = false; }
       if (u < 1) { c.globalAlpha = ga * (1 - u); this.sprite(c, es, z); c.globalAlpha = ga; }
-      this.live = true; this[e.paint](c, p, 2); this.live = false;
-      if (eh && p.cast > .02) {
-        if (u < 1) { c.globalAlpha = ga * (1 - u); this.sprite(c, eh, z); c.globalAlpha = ga; }
-        if (u > 0) { this.live = true; this.ka = u; this[e.paint](c, p, 3); }
-      }
+      this.live = true; this[e.paint](c, p, 2);
+      if (beach && u > 0) { this.ka = u; this[e.paint](c, p, 3); }
     } finally { this.live = false; this.ka = 1; c.globalAlpha = ga; }
     return true;
   },
@@ -1160,14 +1157,17 @@ const LandArt = {
 
   // ---- the beach (art-spec 1.5): opaque sand from y BEACH + 4 (a 3 px feathered top) to y 545 (R6) ----
   // part (the strips' parts, see strip()): null all of it, 1 the soft sand, 2 the small sharp things on it (the wrack
-  // line, shells and pebbles), 3 the trees' shadows over them (a sliced build, prewarm: phase 0 the sand and the small
+  // line, shells and pebbles), 3 the trees' shadows over them. The soft part's sprite carries the shadows too, under
+  // the small things, so they crossfade with the sand as the back dune's do in its sprite (a transparent sprite of
+  // shadows alone would not: the cache lays a light state over the other at f, it does not fade the first); painted
+  // live they come last, over the small things, at this.ka (a sliced build, prewarm: phase 0 the sand and the small
   // things, 1 the shadows)
   paintBeach(g, p, part) {
     const x0 = this.xr0(4), x1 = this.xr1(4), ph = this.ph;
     if ((part === 1 || !part) && ph < 1) this.beachSand(g, p, x0, x1);
     if ((part === 2 || !part) && ph < 1) this.beachBits(g, p, x0, x1);
     // the long tree shadows that reach across the sand (art-spec 2.5; R1 up and left, R2 long up the beach)
-    if ((part === 3 || !part) && ph !== 0 && p.cast > .02) {
+    if ((part === 3 || !part || (part === 1 && !this.live)) && ph !== 0 && p.cast > .02) {
       g.save(); g.beginPath(); g.rect(x0, 491, x1 - x0, 54); g.clip();
       g.fillStyle = p.shCol; g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2) * .85 * this.ka;
       for (let i = 0; i < CEDARS.length; i++) this.cedarShadow(g, p, CEDARS[i]);
@@ -1251,16 +1251,24 @@ const LandArt = {
     // the sunlit crest
     g.beginPath(); for (let x = x0; x <= x1; x += 6) { const y = backDuneY(x) + (hash(Math.round(x) * .71) - .5) * 2 + .6; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
     g.strokeStyle = p.dnTop; g.lineWidth = 1.4; g.globalAlpha = .8; g.stroke(); g.globalAlpha = 1;
-    // dry beachgrass tufts on the dune face; shrubs: bayberry (grey-green, waxy grey berries) and beach plum (dusky
-    // purple fruit); goldenrod clumps
+    // dry beachgrass tufts on the dune face, then the small things standing in front of them (items)
     if (this.yin(505, 580)) {
       this.tufts(g, p, this.DTB, 1, p.gb3, p.gb5, p.seedD);
-      if (this.live && this.z < this.XF1) this.shrubSprites(g, p); else this.shrubs(g, p, this.SHB);
-      this.golds(g, p, this.GCB, 0, 0, this.live);
+      if (this.live && this.z < this.XF1) this.itemSprites(g, p); else this.items(g, p, -1);
     }
-    // a bleached driftwood log half sunk in the dune's face, between the stations and below the sisters' hands (AP10:
-    // more than 80 px from every LANES[i]): seated on a contact shadow, rounded and tapering to the left, a sawn end
-    // to the right, a broken stub, its underside and the cracks of its grain in the dark tone
+  },
+  // The back dune's shrubs, bayberry (grey-green, waxy grey berries) and beach plum (dusky purple fruit), its goldenrod
+  // clumps and its log: those of group i (EG, SHG, GCG; LGI the log's group), or all of them (i -1)
+  items(g, p, i) {
+    this.shrubs(g, p, i < 0 ? this.SHB : this.SHG[i]);
+    const GL = i < 0 ? this.GCB : this.GCG[i];
+    if (GL.length) this.golds(g, p, GL, 0, 0, this.live);
+    if (i < 0 || i === this.LGI) this.log(g, p);
+  },
+  // a bleached driftwood log half sunk in the dune's face, between the stations and below the sisters' hands (AP10:
+  // more than 80 px from every LANES[i]): seated on a contact shadow, rounded and tapering to the left, a sawn end to
+  // the right, a broken stub, its underside and the cracks of its grain in the dark tone
+  log(g, p) {
     if (!this.live || this.vis(748, 540, 800, 551)) {
       g.fillStyle = p.shCol; g.globalAlpha = Math.max(.14, p.shA * .7);
       g.beginPath(); g.ellipse(775, 548.7, 24.5, 1.4, -.02, 0, 6.283); g.fill(); g.globalAlpha = 1;
@@ -1275,27 +1283,28 @@ const LandArt = {
     }
   },
   // The shrubs painted live between z 1.15 and XF1 cost more than all the rest of the dune's small things (some 1500
-  // small lumps), so there they come from 2.6x sprites of their own, one per group of overlapping shrubs (EG, SHG);
-  // over the handover (XF0-XF1) the live shrubs go under the fading sprites, as in put(). A group whose sprite is
-  // not in the cache for this light yet is painted live, and is built (drawn at alpha 0) only in a frame that has
-  // forced no other build so far, one group a frame, so the shrubs never hold back the cedars' or the house's sprites
-  // at a cut. this.live is off while a sprite draws, so a sprite built here holds all of its group's shrubs.
-  shrubSprites(g, p) {
+  // small lumps), and the goldenrod and the log take eight draw calls, so there they all come from 2.6x sprites of
+  // their own, one per group of overlapping items (EG); over the handover (XF0-XF1) the live items go under the fading
+  // sprites, as in put(). A group whose sprite is not in the cache for this light yet is painted live, and is built
+  // (drawn at alpha 0) only in a frame that has forced no other build so far, one group a frame, so they never hold
+  // back the cedars' or the house's sprites at a cut. this.live is off while a sprite draws, so a sprite built here
+  // holds all of its group's items.
+  itemSprites(g, p) {
     const z = this.z, u = this.xf(z), E = this.EG, ga = g.globalAlpha, m = this.m, a = Math.floor(m), res = this.ds * 2.6;
-    if (u > 0) this.shrubs(g, p, this.SHB);
+    if (u > 0) this.items(g, p, -1);
     if (u >= 1) return;
     let built = false;
     for (let i = 0; i < E.length; i++) {
       const e = E[i]; if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) continue;
       const w = e.w * res, h = e.h * res, ok = Art.cache.has(e.n[1], a, w, h) && (m === a || Art.cache.has(e.n[1], a + 1, w, h));
-      if (!ok && u === 0) this.shrubs(g, p, this.SHG[i]);
+      if (!ok && u === 0) this.items(g, p, i);
       if (!ok && (built || this.fb > 0)) continue;
       this.live = false; g.globalAlpha = ok ? ga * (1 - u) : 0;
       this.sprite(g, e, z);
       g.globalAlpha = ga; this.live = true; built = built || !ok;
     }
   },
-  paintShrubs(g, p, i) { this.shrubs(g, p, this.SHG[i]); },
+  paintItems(g, p, i) { this.items(g, p, i); },
   // the shrubs, batched by layer across all of them (8 fills): SH = [x, y, w, h, kind]; kind > .62 is beach plum.
   // Each is a low rounded mound: a dome with lumps along its crown, its body turned to the light, lit lumps up top.
   shrubs(g, p, SH) {
@@ -1375,11 +1384,12 @@ const LandArt = {
   },
   frontDuneTufts(g, p) {
     this.tufts(g, p, this.DTF, 1, p.gb2, p.gb4, p.seedD);
-    // the lane posts' shadows (weathered cedar stakes)
+    // the lane posts' shadows (weathered cedar stakes), each sheared from its own foot, in one fill (they are 350 px
+    // apart and never overlap)
     if (p.cast > .02) {
-      g.fillStyle = p.shCol; g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2);
-      for (let i = 0; i < 3; i++) { const x = LANES[i] + 70, y = frontDuneY(x) + 8; g.save(); if (this.shear(g, p, y, .45)) { g.beginPath(); g.rect(x - 1.6, y - 22, 3.2, 22); g.fill(); } g.restore(); }
-      g.globalAlpha = 1;
+      g.beginPath();
+      for (let i = 0; i < 3; i++) { const x = LANES[i] + 70, y = frontDuneY(x) + 8; g.save(); this.shear(g, p, y, .45); g.rect(x - 1.6, y - 22, 3.2, 22); g.restore(); }
+      g.fillStyle = p.shCol; g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2); g.fill(); g.globalAlpha = 1;
     }
   },
   frontDuneTop(g, p, x0, x1) {
@@ -1842,36 +1852,40 @@ LandArt.EY = LandArt.el('yard', 1024, 422, 62, 34, 'paintYard');
 LandArt.EB = LandArt.el('beach', 0, 488, 1280, 57, 'paintBeach', null, true);
 LandArt.EBD = LandArt.el('backdune', 0, 496, 1280, 108, 'paintBackDune', null, true);
 LandArt.EFD = LandArt.el('frontdune', 0, 556, 1280, 54, 'paintFrontDune', null, true);
-// the strips' soft parts and the beach's tree shadows, for zooms above 1.15 (strip())
+// the strips' soft parts, for zooms above 1.15 (strip())
 LandArt.EBs = LandArt.el('beachS', 0, 488, 1280, 57, 'paintBeach', 1, true);
-LandArt.EBh = LandArt.el('beachH', 0, 488, 1280, 57, 'paintBeach', 3, true);
 LandArt.EBDs = LandArt.el('backduneS', 0, 496, 1280, 108, 'paintBackDune', 1, true);
 LandArt.EFDs = LandArt.el('frontduneS', 0, 556, 1280, 54, 'paintFrontDune', 1, true);
 LandArt.EC = CEDARS.map(cd => LandArt.el('cedar' + cd.i, cd.x - cd.cw - 5, cd.y - cd.h - 4, cd.cw * 2 + 10, cd.h + 6, 'paintCedar', cd));
 // the heaviest sprites to build (some 3-8 ms each at device scale 1-1.6): prewarm() paints them in phases
 for (const e of LandArt.EC) if (e.arg.hide) e.sl = 3;
-LandArt.EBD.sl = 4; LandArt.EBDs.sl = 3; LandArt.EB.sl = 2;
-// the back dune's shrubs in groups for their 2.6x sprites (shrubSprites): shrubs whose boxes (the reach of their domes,
-// lumps and berries, with a 2 px margin) overlap across x share a group, so their layers still interleave as shrubs()
-// paints them; SHG[i] the group's shrubs, EG[i] its element
+LandArt.EBD.sl = 4; LandArt.EBDs.sl = 3; LandArt.EB.sl = 2; LandArt.EBs.sl = 2;
+// the back dune's items in groups for their 2.6x sprites (itemSprites): shrubs, goldenrod clumps and the log whose
+// boxes (the reach of their domes, lumps, berries, stems and florets, with a 2-3 px margin) overlap across x share a
+// group, so a group's sprite paints them in the order items() does; SHG[i] the group's shrubs, GCG[i] its goldenrod,
+// LGI the log's group, EG[i] its element
 (A => {
-  const SH = A.SHB, bx = [], G = [];
+  const SH = A.SHB, GC = A.GCB, bx = [], G = [];
   for (let k = 0; k < SH.length; k += 5) {
     const x = SH[k], y = SH[k + 1], w = SH[k + 2], h = SH[k + 3];
-    bx.push([x - .5 * w - .65 * h - 2, y - 1.35 * h - 2, x + .5 * w + .65 * h + 2, y + .6 * h + 2, k]);
+    bx.push([x - .5 * w - .65 * h - 2, y - 1.35 * h - 2, x + .5 * w + .65 * h + 2, y + .6 * h + 2, 0, k]);
   }
+  for (let k = 0; k < GC.length; k += 3) { const x = GC[k], y = GC[k + 1], h = GC[k + 2]; bx.push([x - .4 * h - 3, y - 1.2 * h - 3, x + .6 * h + 5, y + 3, 1, k]); }
+  bx.push([746, 538, 802, 553, 2, 0]);
   bx.sort((a, b) => a[0] - b[0]);
   for (const q of bx) {
     const g = G[G.length - 1];
-    if (g && q[0] <= g[2]) { g[1] = Math.min(g[1], q[1]); g[2] = Math.max(g[2], q[2]); g[3] = Math.max(g[3], q[3]); g[4].push(q[4]); }
-    else G.push([q[0], q[1], q[2], q[3], [q[4]]]);
+    if (g && q[0] <= g[2]) { g[1] = Math.min(g[1], q[1]); g[2] = Math.max(g[2], q[2]); g[3] = Math.max(g[3], q[3]); g[4].push(q); }
+    else G.push([q[0], q[1], q[2], q[3], [q]]);
   }
-  A.SHG = G.map(g => { const a = []; for (const k of g[4]) for (let j = 0; j < 5; j++) a.push(SH[k + j]); return Float32Array.from(a); });
-  A.EG = G.map((g, i) => A.el('shrubs' + i, g[0], g[1], g[2] - g[0], g[3] - g[1], 'paintShrubs', i));
+  const pick = (g, kind, src, n) => { const a = []; for (const q of g[4]) if (q[4] === kind) for (let j = 0; j < n; j++) a.push(src[q[5] + j]); return Float32Array.from(a); };
+  A.SHG = G.map(g => pick(g, 0, SH, 5)); A.GCG = G.map(g => pick(g, 1, GC, 3));
+  A.LGI = G.findIndex(g => g[4].some(q => q[4] === 2));
+  A.EG = G.map((g, i) => A.el('items' + i, g[0], g[1], g[2] - g[0], g[3] - g[1], 'paintItems', i));
 })(LandArt);
 // what prewarm() builds for the 1x sprites and for the zooms above 1.15 (the soft strip parts stay 1x there)
 LandArt.PW = [[LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, LandArt.EB, LandArt.EBD, LandArt.EFD],
-  [LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, ...LandArt.EG, LandArt.EBs, LandArt.EBh, LandArt.EBDs, LandArt.EFDs]];
+  [LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, ...LandArt.EG, LandArt.EBs, LandArt.EBDs, LandArt.EFDs]];
 
 // ---- the contracted draw functions (contracts.md B.3) ----
 
@@ -1936,14 +1950,14 @@ function drawHouse(c, P, t, h = S.house) {
 // The beach sand (layer 11; R6: only to y 545). Opaque from y BEACH + 4: the swash above it is the sea's.
 function drawShore(c, P, t) {
   const L = LandArt, z = L.view();
-  L.strip(c, L.EB, L.EBs, L.EBh, z);
+  L.strip(c, L.EB, L.EBs, true, z);
 }
 
 // between(c, P, t): render's militia layer (14m). It is called between the tree rows, so the ghosts stand among the
 // cedars (art-spec 4.8), and always before the hiding cedar; this function never draws the militia itself.
 function drawBackDune(c, P, t, between = null) {
   const L = LandArt, z = L.view();
-  L.strip(c, L.EBD, L.EBDs, null, z);
+  L.strip(c, L.EBD, L.EBDs, false, z);
   // the trees hand over from their sprites to live paint over the handover (L.xf), and start to sway only after it
   const p = L.pp(), u = L.xf(z), live = u > 0, sw = live ? L.ss(clamp((z - L.XF1) / .5, 0, 1)) * L.mo : 0, TV = L.TV, TK = L.TK, TVE = L.TVE;
   for (let pass = 0; pass < 2; pass++) {
@@ -1979,7 +1993,7 @@ function drawBackDune(c, P, t, between = null) {
 // The front dune (layer 17; R6: only to HW_Y), the beachgrass in six colour buckets, goldenrod, the lane posts.
 function drawFrontDune(c, P, t) {
   const L = LandArt, z = L.view();
-  L.strip(c, L.EFD, L.EFDs, null, z);
+  L.strip(c, L.EFD, L.EFDs, false, z);
   if (!L.vis(0, 520, W, HW_Y)) return;
   const p = L.pp();
   L.golds(c, p, L.GCF, t, 1.6 * L.mo, true);
