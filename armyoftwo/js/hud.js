@@ -195,6 +195,7 @@ const HUD_C = {
   cameo: hudCache(21, 16, 58, 55),          // the sisters' portrait, repainted 12 times a second
   sig: [NaN, NaN, NaN, NaN, NaN, NaN],         // what the text layer shows: round, score, mult, left, total, burnt mask
   msig: [NaN, NaN, NaN], mstate: 0, men: 0, score: '', round: '', count: '',
+  spawnRound: -1, spawnStats: null,         // the round and the game (its S.stats object) that S.spawns was built for
   grad: null, gradReady: null, flame: [0, 0, 0], countIn: ['One…', 'Two…', 'Ready…', 'Play!'],
 };
 function paintHudFixed(g) {
@@ -235,17 +236,21 @@ function drawHUD(c, t) {
   hudBlit(c, hudReady(Q.fixed, 0, paintHudFixed), 1);
   // the cameo keeps today's animation, sampled at 12 Hz
   hudBlit(c, hudReady(Q.cameo, Math.floor(t * 12), paintHudCameo), 1);
-  // text layer: repainted only when what it shows changes
-  let left = 0, burnt = 0, rowing = false;
-  for (let i = 0; i < S.spawns.length; i++) if (!S.spawns[i].done) left++;
+  // text layer: repainted only when what it shows changes. Under a round card, once the next round is introduced
+  // (S.round has moved on, or a new game has begun, and startRound has not rebuilt S.spawns yet), the count shows
+  // that round's whole total. The card after a round ends still shows how that round went.
+  let left = 0, total = S.spawns.length, burnt = 0, rowing = false;
+  if (play) { Q.spawnRound = S.round; Q.spawnStats = S.stats; }
   for (let i = 0; i < S.boats.length; i++) if (S.boats[i].st === 'row') { left++; rowing = true; }
+  if (!play && (S.round !== Q.spawnRound || S.stats !== Q.spawnStats)) left = total = totalBoats(S.round);
+  else for (let i = 0; i < S.spawns.length; i++) if (!S.spawns[i].done) left++;
   for (let i = 0; i < 3; i++) if (S.schooners[i].burnt) burnt |= 1 << i;
   const mult = 1 + Math.min(2, Math.floor(S.combo / 10) * .5);
-  if (sg[0] !== S.round || sg[1] !== S.score || sg[2] !== mult || sg[3] !== left || sg[4] !== S.spawns.length || sg[5] !== burnt) {
+  if (sg[0] !== S.round || sg[1] !== S.score || sg[2] !== mult || sg[3] !== left || sg[4] !== total || sg[5] !== burnt) {
     if (sg[0] !== S.round) Q.round = `Round ${S.round + 1}: ${ROUNDS[S.round].name}`;
     if (sg[1] !== S.score) Q.score = S.score.toLocaleString();
-    if (sg[3] !== left || sg[4] !== S.spawns.length) Q.count = `${left} / ${S.spawns.length}`;
-    sg[0] = S.round; sg[1] = S.score; sg[2] = mult; sg[3] = left; sg[4] = S.spawns.length; sg[5] = burnt;
+    if (sg[3] !== left || sg[4] !== total) Q.count = `${left} / ${total}`;
+    sg[0] = S.round; sg[1] = S.score; sg[2] = mult; sg[3] = left; sg[4] = total; sg[5] = burnt;
     Q.text.key = NaN;
   }
   hudBlit(c, hudReady(Q.text, 0, paintHudText), 1);
