@@ -24,6 +24,7 @@ const Screens = {
   GUARD_PLAY_MS: 700,    // the round-complete card follows live play, where Space is the Grand Huzzah key
   MIN_TALL: 360,         // CSS px: a card that cannot fit between the HUD and the strip covers the strip, not the HUD,
                          // when that leaves it at least this tall
+  MIN_TITLE: 220,        // CSS px: the title keeps the strip free for the warm-up when that leaves it this tall
   LINE: 48,              // CSS px scrolled by an arrow key
   shownAt: 0, guard: 0, fitTimer: 0,
   SEEN_KEY: 'armyoftwo.seenPrologue',
@@ -45,17 +46,18 @@ const Screens = {
     const d = view.dpr || 1, s = view.s > 0 ? view.s : Math.min(innerWidth / W, innerHeight / H);
     return {x: view.ox / d, y: view.oy / d, s};
   },
-  // Places the card. Its box spans the window (less the safe areas) left to right, and the game rectangle top to bottom
-  // (an iPad's letterbox bands stay clear). It takes the first of these boxes that holds the card's natural height:
-  // between the HUD panels (drawn in play and between) and the music strip, centered; from the HUD down to the game's
-  // foot, at the top; the whole height, at the top. A card taller than all of them scrolls inside its box: the second
-  // box when that is tall enough (MIN_TALL), else the whole height (phones). The title card always keeps the strip free
-  // for the warm-up, and sits at the top of its box so the beach shows below it; where a phone's letterbox bars hold the
+  // Places the card. Its box spans the window (less the safe areas) left to right. Top to bottom it takes the first of
+  // these that holds the card's natural height: between the HUD panels (drawn in play and between) and the music strip,
+  // centered; from the HUD down to the game's foot, at the top (an iPad's letterbox bands stay clear); the whole window,
+  // centered. A card taller than all of them scrolls inside its box: the second box when that is tall enough
+  // (MIN_TALL), else the whole window (phones). The title card keeps the strip free for the warm-up when there is room
+  // (MIN_TITLE), and sits at the top of its box so the beach shows below it; where a phone's letterbox bars hold the
   // fife and drum pads (view.js, Layout.pads), it stays between them too, so the pads play the warm-up as well.
   fit() {
     if (overlay.classList.contains('hide')) return;
     const g = Screens.rect(), I = safeInsets(), vh = innerHeight, os = overlay.style;
-    const t0 = Math.max(10, I.t + 6, g.y + 6), b0 = Math.max(t0 + 1, Math.min(vh - Math.max(10, I.b + 6), g.y + H * g.s - 6));
+    const wTop = Math.max(10, I.t + 6), wFoot = Math.max(wTop + 1, vh - Math.max(10, I.b + 6));          // the window
+    const t0 = Math.max(wTop, g.y + 6), b0 = Math.max(t0 + 1, Math.min(wFoot, g.y + H * g.s - 6));       // the game
     const hud = S.mode === 'play' || S.mode === 'between';
     const hudFoot = Math.max(Layout.left.y + Layout.left.h, Layout.right.y + Layout.right.h) + 6;
     const top = Math.min(b0 - 1, Math.max(t0, g.y + (hud ? hudFoot : 10) * g.s));
@@ -64,15 +66,15 @@ const Screens = {
     os.setProperty('--ol', Math.max(12, I.l + 6, pads ? g.x : 0) + 'px');
     os.setProperty('--or', Math.max(12, I.r + 6, pads ? innerWidth - g.x - W * g.s : 0) + 'px');
     // the card's natural height: measured with no height limit, in the same width
-    os.setProperty('--ot', t0 + 'px'); os.setProperty('--ob', (vh - b0) + 'px');
+    os.setProperty('--ot', wTop + 'px'); os.setProperty('--ob', (vh - wFoot) + 'px');
     card.style.maxHeight = 'none';
     const need = card.offsetHeight;
     card.style.maxHeight = '';
-    let box;
-    if (title || need <= strip - top) box = [top, strip];
+    let box, atTop = true;
+    if (need <= strip - top || (title && strip - top >= Screens.MIN_TITLE)) { box = [top, strip]; atTop = title; }
     else if (need <= b0 - top || b0 - top >= Screens.MIN_TALL) box = [top, b0];
-    else box = [t0, b0];
-    overlay.classList.toggle('at-top', box[1] !== strip);
+    else { box = [wTop, wFoot]; atTop = false; }
+    overlay.classList.toggle('at-top', atTop);
     os.setProperty('--ot', box[0] + 'px'); os.setProperty('--ob', (vh - box[1]) + 'px');
     Screens.more();
   },

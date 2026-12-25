@@ -44,7 +44,7 @@ noscript{position:fixed;inset:0;display:flex;align-items:center;justify-content:
 #overlay.hide .card{pointer-events:none}
 /* a card that covers the strip sits at the top of its box, and so does the title, above the beach and the strip */
 #overlay.at-top{align-items:flex-start}
-#overlay.k-title{align-items:flex-start;background:radial-gradient(ellipse at 50% 30%,rgba(10,14,26,.1),rgba(10,14,26,.36))}
+#overlay.k-title{background:radial-gradient(ellipse at 50% 30%,rgba(10,14,26,.1),rgba(10,14,26,.36))}
 
 /* The card: aged parchment, a printer's double rule and corner ornaments. */
 .card{position:relative;pointer-events:auto;box-sizing:border-box;width:100%;max-width:620px;max-height:100%;overflow:auto;
@@ -162,6 +162,7 @@ kbd{display:inline-block;min-width:1.1em;text-align:center;font-family:Georgia,s
 .diff{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .diff .pill{min-width:0;min-height:52px;margin:0;border-radius:10px;padding:5px 14px 6px;font-size:19px}
 .diff .pill small{font-size:13px;margin-top:1px;line-height:1.2;white-space:nowrap}
+@media (max-width:480px){.diff .pill small{white-space:normal}}   /* a phone held upright: the blurbs wrap */
 .diff .pill.on{box-shadow:inset 0 0 0 2px rgba(205,218,240,.5)}
 .how{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;text-align:left;margin:4px 0 12px;font-size:15.5px;line-height:1.35}
 .how b{font-family:var(--sc);font-variant-caps:small-caps;font-weight:400;font-size:17px;color:var(--navy);white-space:nowrap}
