@@ -274,7 +274,7 @@ const Settings = {
   .set-i:nth-child(5)>*{order:4}.set-i:nth-child(3)>*{order:5}.set-i:nth-child(6)>*{order:6}}
 @media (pointer:coarse){.set .pill{min-height:36px;padding:6px 12px}.nudge{width:46px;height:38px}.set input[type=range]{height:34px}
   .setlink{padding:10px 8px;margin-top:2px;border-bottom:none;text-decoration:underline dotted;text-underline-offset:4px}
-  .setlink.corner{top:2px;right:4px;padding:12px}}`;
+  .setlink.corner{top:1px;right:4px;padding:13px 12px;min-width:44px;min-height:44px}}`;
     document.head.appendChild(s);
   }
 };
