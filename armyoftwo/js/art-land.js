@@ -253,11 +253,14 @@ const LandArt = {
   // draw, so its first frame builds nothing. b 0: the 1x sprites (z up to 1.15), 1: the 2.6x ones and the strips' soft
   // parts (above it); state the integer light state 0-3; rect {x0, y0, x1, y1} the shot's view in world units. Each
   // missing sprite of an element inside rect is built through Art.cache.get at the size sprite() asks for and flushed
-  // (getImageData) so its raster work is done now, not on the cut. A call stops once ms is spent, starts a further build
-  // only when its measured cost still fits in ms + 2, and stops when the cache's frame budget holds a build back (get()
-  // builds at once only a family's first entry); so call it once a frame until it returns true: nothing left to build.
+  // (getImageData) so its raster work is done now, not on the cut. A call stops once ms is spent; after a first build
+  // it starts another only when that one's measured cost (from an earlier build of the same sprite in another light)
+  // still fits in ms + 2, so a call runs past ms + 2 only when one build alone takes longer. It also stops when the
+  // cache's frame budget holds a build back (get() builds at once only a family's first entry); so call it once a frame
+  // until it returns true: nothing left to build.
   prewarm(b, state, ms = 3, rect = this.R0) {
     const t0 = performance.now(), ds = deviceScale(), E = this.PW[b ? 1 : 0], s = state > 0 ? (state < 3 ? state | 0 : 3) : 0;
+    let built = 0;
     // first the chimney smoke's puff and the lantern's halo (drawHouse, lamp): tiny, so they are tried but never hold
     // back the answer when the frame's build budget keeps them for later
     if (!(rect.x1 < 1100 || rect.x0 > 1226 || rect.y1 < 330 || rect.y0 > 420)) {
@@ -266,10 +269,9 @@ const LandArt = {
         const nm = j ? 'land:halo' : 'land:puff', key = j ? (b ? 1 : 0) : s, w = j ? n : 32;
         if (Art.cache.has(nm, key, w, w)) continue;
         const cv = Art.cache.get(nm, key, w, w, j ? this.haloSprite : this.puffSprite, this.OH);
-        if (Art.cache.has(nm, key, w, w)) cv.getContext('2d').getImageData(0, 0, 1, 1);
+        if (Art.cache.has(nm, key, w, w)) { cv.getContext('2d').getImageData(0, 0, 1, 1); built++; }
       }
     }
-    let built = 0;
     for (let i = 0; i < E.length; i++) {
       const e = E[i], k = e.soft ? 0 : b ? 1 : 0;
       if (e.x > rect.x1 || e.x + e.w < rect.x0 || e.y > rect.y1 || e.y + e.h < rect.y0) continue;
