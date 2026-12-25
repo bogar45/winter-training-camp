@@ -388,9 +388,14 @@ function worldLayer(c, P, t, i, boats) {
     case 8: if (!LAND_EARLY && !Story.hides('fog')) drawFog(c, P, t); return;            // 7 (today's place)
     case 9: drawPoint(c, P, t); return;                                                  // 7a
     case 10: if (LAND_EARLY) drawLand(c, P, t); return;                                  // 7b-7d
-    case 11: if (!Story.hides('schooners')) for (let j = 0; j < S.schooners.length; j++) drawHarborVessel(c, P, t, S.schooners[j]); return;   // 8
+    case 11: {   // 8: near boats behind the harbor vessels, then the vessels
+      const bh = nearBehind(boats);
+      for (let j = 0; j < boats.length; j++) if (bh[j] === 1) drawBoat(c, P, t, boats[j]);
+      if (!Story.hides('schooners')) for (let j = 0; j < S.schooners.length; j++) drawHarborVessel(c, P, t, S.schooners[j]);
+      return;
+    }
     case 12: Story.drawLayer(c, P, t, 'harbor'); return;                                 // 8s
-    case 13: for (let j = 0; j < boats.length; j++) if (boats[j].p >= .82) drawBoat(c, P, t, boats[j]); return;   // 9: near boats
+    case 13: { const bh = NEAR_B.behind; for (let j = 0; j < boats.length; j++) if (boats[j].p >= .82 && bh[j] !== 1) drawBoat(c, P, t, boats[j]); return; }   // 9: near boats
     case 14: drawFireGlow(c, t); return;                                                 // 10
     case 15: drawShore(c, P, t); return;                                                 // 11
     case 16: if (!LAND_EARLY) drawLand(c, P, t); return;                                 // 12 (today's place)
@@ -406,6 +411,25 @@ function worldLayer(c, P, t, i, boats) {
     case 26: Story.drawLayer(c, P, t, 'front'); return;                                  // 19s
     case 27: if (!Story.hides('pops')) drawPops(c); return;                              // 20
   }
+}
+// 8 and 9: a near boat (p >= .82) whose waterline lies above the waterline of the harbor vessel nearest it in x (its
+// y, S.schooners[i].y) is behind that vessel, so the vessel's bow and bowsprit go over it: it is drawn in layer 8
+// before the vessels, the others in layer 9 after them (a landing barge is always in front). Marks NEAR_B.behind[j] for
+// boats[j] (a reused array; boatXY is the contracted position). None while the vessels are hidden.
+const NEAR_B = {behind: new Uint8Array(32)};
+function nearBehind(boats) {
+  const B = NEAR_B, vs = S.schooners, n = boats.length;
+  if (B.behind.length < n) B.behind = new Uint8Array(n * 2);
+  const bh = B.behind; bh.fill(0, 0, n);
+  if (Story.hides('schooners') || vs.length === 0) return bh;
+  for (let j = 0; j < n; j++) {
+    const b = boats[j]; if (b.p < .82) continue;
+    const q = boatXY(b);
+    let v = vs[0], d = Math.abs(v.x - q.x);
+    for (let i = 1; i < vs.length; i++) { const e = Math.abs(vs[i].x - q.x); if (e < d) { d = e; v = vs[i]; } }
+    if (q.y < v.y) bh[j] = 1;
+  }
+  return bh;
 }
 // 14m: the gameplay ghost militia. drawBackDune calls it between its cedar rows (contracts.md B.5.1; stub: after them).
 function drawMilitiaLayer(c, P, t) { if (!Story.hides('militia')) drawMilitia(c, P, t); }
