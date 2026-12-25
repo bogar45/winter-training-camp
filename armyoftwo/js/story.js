@@ -22,6 +22,8 @@
      Story.drawOverlay(c, t)           screen space after the HUD (spyglass, labels, slate, captions, skip hint)
      Story.beat(name, data)            a story moment during play; nothing to do (the pops are W4's)
      Story.active, id, t, len, onDone, rate, scenes
+     Story.cadence                     1 or 2: main.js draws every cadence-th frame; 2 while a sepia shot plays (not
+                                       while seeking), so the June memory runs at an old-film half rate (PF13)
    Internal names start with sty or STY (one global scope). The draw functions read state and never change it; every
    act, camera move and sound is run from Story.update. */
 
@@ -179,7 +181,7 @@ function styResume() { if (STY.paused) { STY.paused = false; if (A) A.resume(); 
 // The director
 
 const Story = {
-  active: false, id: null, t: 0, len: 0, onDone: null, rate: 1,
+  active: false, id: null, t: 0, len: 0, onDone: null, rate: 1, cadence: 1,
   scenes: (() => {
     const o = {};
     for (const id in STORY.scenes) { const sc = STORY.scenes[id]; o[id] = {len: sc.length, title: sc.title, skippable: sc.skippable !== false}; }
@@ -240,6 +242,7 @@ const Story = {
     const d = dt * this.rate;
     this.t = Math.min(this.len, this.t + d);
     styRun(d, dt);
+    this.cadence = STY.shot !== null && STY.shot.grade === 'sepia' && !STY.seeking ? 2 : 1;   // PF13
     if (!STY.seeking && !STY.ff) styPrewarm();
     // N15 (ST3): the parchment plate stands only around the captions: it rises (.25 s) just before a caption group and
     // fades out (.4 s) once the group's last caption has gone, so no empty plate lingers under a card or a long pause
@@ -276,6 +279,7 @@ const Story = {
 
   stop() {
     if (this.active) styAbandon();
+    this.cadence = 1;
     if (S.mode === 'story') S.mode = 'between';
   },
 
@@ -289,7 +293,7 @@ const Story = {
     styCleanup(!!skipped);
     if (seen) store.set('armyoftwo.seenPrologue', true);
     STY.holdKey = null;
-    this.active = false; STY.shot = null;
+    this.active = false; STY.shot = null; this.cadence = 1;
     S.mode = 'between';
     const f = this.onDone; this.onDone = null;
     if (f) f();
@@ -538,7 +542,7 @@ function styAbandon() {
   styEndCam();
   styAudioEnd(true);
   styCleanup(false);
-  S0.active = false; S0.onDone = null; STY.shot = null;
+  S0.active = false; S0.onDone = null; S0.cadence = 1; STY.shot = null;
 }
 
 // Prewarm before story cuts (w6a-9; AC7, PF7): build what the next shot shows before the cut, so a cut never shows a
