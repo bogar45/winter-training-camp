@@ -53,7 +53,7 @@ function press(lane, e) {
     if (e) S.stats.errs.push(t - best.t);          // the player's own timing, for Settings.autoTune (C3)
     S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo);
     const call = S.combo === 10 ? 'Steady!' : S.combo === 25 ? 'Fearsome!' : S.combo === 50 ? 'Legendary!' : S.combo === 100 ? 'The whole county marches!' : '';
-    if (call) { pop(call, S.sisX, 418, '#ffe08a', 38); if (A) fanfare(A.currentTime + .05, [79, 83, 86]); }
+    if (call) { pop(call, S.sisX, 418, '#ffe08a', 38); if (A) gridFanfare([91, 95, 98], .12); }
     const mult = 1 + Math.min(2, Math.floor(S.combo / 10) * .5);
     S.score += Math.round((perfect ? 300 : 120) * mult);
     S.stats[perfect ? 'perfect' : 'good']++;

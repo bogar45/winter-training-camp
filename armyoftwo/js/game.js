@@ -23,6 +23,21 @@ function scare(power) {
   }
 }
 let fled = 0;                                    // barges turned back this game (resetGame clears it)
+// Fanfares on the song grid (AU3): the notes fall on 16ths of the song clock, the first on the next 16th at least 30 ms
+// ahead, so none is scheduled in the past or off the beat (without the song clock: 16ths from 50 ms ahead); the last
+// note is three 16ths long. One at a time: none starts within .6 s of the one before, nor before the last note of a
+// longer one (fanfareUntil, AudioContext time), so a rout of several barges plays one. A fanfare that would start
+// sooner is dropped, unless force (the Grand Huzzah's own): that one waits for the next 16th after fanfareUntil, and
+// then holds back the flee fanfares it sets off.
+let fanfareUntil = 0;
+function gridFanfare(notes, gain, force) {
+  const now = A.currentTime, sx = S.e8 / 2, live = songLive(), n = notes.length;
+  let from = now + (live ? .03 : .05);
+  if (from < fanfareUntil) { if (!force) return; from = fanfareUntil; }
+  const t0 = live ? S.origin + Math.ceil((from - S.songCtx0) / sx - 1e-6) * sx : 0, w0 = live ? atSong(t0) : from;
+  fanfareUntil = w0 + Math.max(.6, (n - 1) * sx);
+  for (let k = 0; k < n; k++) fifeTone(live ? atSong(t0 + k * sx) : w0 + k * sx, notes[k], k === n - 1 ? sx * 2.7 : sx * .9, gain);
+}
 // A barge turns back: st 'turn' for the .8 s flee turn (B.2; b.turnT counts from the moment she gave up), then 'flee'.
 function flee(b) {
   b.st = 'turn'; b.turnT = 0; b.fear = 1; b.hats |= 1;
@@ -38,7 +53,7 @@ function flee(b) {
   const word = b.boss ? words.bossFlee : first ? words.firstFlee : words.flee[(fled - 2) % words.flee.length];
   bark(word, q.x, word.length > 20 ? 30 : 34);
   if (b.boss) Story.beat('bossFlee', {x: q.x, y: q.y}); else if (first) Story.beat('firstFlee', {x: q.x, y: q.y});
-  if (A) fanfare(A.currentTime + .05, [74, 79, 83]);
+  if (A) gridFanfare([86, 91, 95], .1);                         // an octave above the tune, under the player's fife
   for (let i = 0; i < 3; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 30, life: 1, lane: 2, big: true});
   for (const o of S.boats) {
     if (o === b || o.st !== 'row' || o.story) continue;
@@ -53,10 +68,11 @@ function meterLoss(x) { S.meter = S.meter >= 99 ? Math.max(99, S.meter - x) : cl
 function grandHuzzah() {
   if (S.mode !== 'play' || S.paused || S.meter < 99) return;
   S.meter = 0; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
+  // its own fanfare first, so the barges it routs play none of theirs
+  if (A) { gridFanfare([67, 71, 74, 79, 83, 86], .16, true); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
   for (const b of S.boats) if (b.st === 'row' && !b.story) { b.fear += .34 / b.tough; b.shiver = .8; if (b.fear >= 1) flee(b); }
   for (let i = 0; i < 4; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 60, life: 1.3, lane: 2, big: true});
   pop('Grand Huzzah!', W / 2, 200, '#ffe08a', 60);
-  if (A) { fanfare(A.currentTime, [67, 71, 74, 79, 83, 86]); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
 }
 // A boat's waterline center in world units: on its path from the warship to its lane, or (wx, wy) for a posed story boat.
 function boatXY(b) {
