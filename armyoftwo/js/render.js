@@ -332,14 +332,15 @@ function worldRecover(c, e, cam) { renderFault(e); unwindCtx(c); worldClip(c); i
 function uiClip(c) { const H2 = HUD_RES, s = H2.s; c.save(); c.beginPath(); c.rect(H2.tx, H2.ty, Math.ceil(W * s - 1e-6), Math.ceil(H * s - 1e-6)); c.clip(); c.setTransform(s, 0, 0, s, H2.tx, H2.ty); }
 // 23: the front particles. With the stacked canvas, those over the scene go on the world canvas, so the paper (24)
 // lies over them as it does at full resolution, and those over the strip go on the stacked canvas, above the strip.
-// Without the strip the whole frame is scene, so all of them go on the world canvas. Each canvas is clipped to its
-// part, so a spark is drawn on both and clipped away on one (a y band in drawParticles, asked of W2, would make it one).
+// Without the strip the whole frame is scene, so all of them go on the world canvas. drawParticles' y band (world
+// units, contracts.md B.3) skips a particle wholly outside its canvas's part; each canvas is still clipped to its
+// part, so one that straddles HW_Y is cut there.
 function drawFront(ui, strip) {
   if (ui === cx) { drawParticles(cx, 'front'); return; }
   const F = RENDER_ST.fr;
   cx.save(); cx.setTransform(F.k, 0, 0, F.k, F.tx, F.ty); cx.beginPath(); cx.rect(0, 0, W, strip ? HW_Y : H); cx.clip();
-  drawParticles(cx, 'front'); cx.restore();
-  if (strip) { ui.save(); ui.beginPath(); ui.rect(0, HW_Y, W, H - HW_Y); ui.clip(); drawParticles(ui, 'front'); ui.restore(); }
+  drawParticles(cx, 'front', -Infinity, strip ? HW_Y : Infinity); cx.restore();
+  if (strip) { ui.save(); ui.beginPath(); ui.rect(0, HW_Y, W, H - HW_Y); ui.clip(); drawParticles(ui, 'front', HW_Y, Infinity); ui.restore(); }
 }
 // 24: paper grain and vignette in one multiply pass. With the stacked full-resolution canvas the scene's part goes on
 // the world canvas, under everything on the stacked one, and the strip's part over the strip on the stacked canvas,
