@@ -108,16 +108,25 @@ function stopBand(fade = .25) {
   old.gain.setTargetAtTime(0, A.currentTime, fade / 3); setTimeout(() => old.disconnect(), fade * 1000 + 400);
 }
 // One eighth of the band at AudioContext time at: eighth q of the song (the tune repeats every 64). The guide fife
-// plays the melody softly at the player's own octave (bible 10.3: one fife, high and bright), so a hit joins it in
-// unison; each guide note has its own gain, and a hit on the note it is sounding hands it to the player (duckGuide).
-// Under it the soft bass (a modern addition, kept quiet) and the low drum on each downbeat.
-const GUIDE = {gain: .04, ring: [], i: 0};                       // ring: the last 16 guide notes {k0, k1 eighths, g}
+// plays the melody at the player's own octave (bible 10.3: one fife, high and bright), so a hit joins it in unison:
+// softly (GUIDE.gain) under the notes the player has to play, so a hit stands out, and fuller (GUIDE.full) where the
+// chart leaves the tune to the band. Each guide note has its own gain, and a hit on the note it is sounding hands it
+// to the player (duckGuide). Under it the soft bass (a modern addition, kept quiet) and the low drum on each downbeat.
+const GUIDE = {gain: .04, full: .07, ring: [], i: 0};            // ring: the last 16 guide notes {k0, k1 eighths, g}
 for (let i = 0; i < 16; i++) GUIDE.ring.push({k0: -1, k1: -1, g: null});
+// Whether the round's chart has a fife note for the player on eighths q0..q1 (S.notes is sorted by time).
+function chartFife(q0, q1) {
+  const N = S.notes, t0 = S.origin + (q0 - .25) * S.e8, t1 = S.origin + (q1 + .25) * S.e8;
+  let lo = 0, hi = N.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (N[mid].t < t0) lo = mid + 1; else hi = mid; }
+  for (let i = lo; i < N.length && N[i].t <= t1; i++) if (N[i].lane === 0) return true;
+  return false;
+}
 function bandEighth(at, q, dest) {
   const pos = q % 64, e = q % 8, m = Math.floor(pos / 8);
   if (MEL[pos] != null) {
     const g = A.createGain(); g.connect(dest);
-    fifeTone(at, MEL[pos] + 12, MEL_LEN[pos] * S.e8 * .92, GUIDE.gain, g);
+    fifeTone(at, MEL[pos] + 12, MEL_LEN[pos] * S.e8 * .92, chartFife(q, q + MEL_LEN[pos] - 1) ? GUIDE.gain : GUIDE.full, g);
     const r = GUIDE.ring[GUIDE.i = (GUIDE.i + 1) % 16]; r.k0 = q; r.k1 = q + MEL_LEN[pos] - 1; r.g = g;
   }
   if (e === 0 || e === 4) bassNote(at, ROOTS[m][e / 4], S.e8 * 3.6, dest);
