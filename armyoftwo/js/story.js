@@ -144,7 +144,7 @@ const STY = {
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
   mc: null, geom: null, capWin: [],
-  mixT0: null, pwEnd: -1e9, pwT: -1e9, pwSi: -1, pwW: null, pwRect: {x0: 0, y0: 0, x1: 0, y1: 0}, pwCam: {x: 0, y: 0, z: 1},
+  srText: '', mixT0: null, pwEnd: -1e9, pwT: -1e9, pwSi: -1, pwW: null, pwRect: {x0: 0, y0: 0, x1: 0, y1: 0}, pwCam: {x: 0, y: 0, z: 1},
   pwSh: null, pwFk: -1, pwSlate: null, pwHarbor: false
 };
 
@@ -177,6 +177,14 @@ document.addEventListener('visibilitychange', () => {
     if (Story.active && !STY.paused) { STY.paused = true; const pr = A.suspend(); if (pr && pr.catch) pr.catch(() => {}); }
   } else styResume();
 });
+// The #sr-captions live region (w6b-7, contract note 16): the current caption and its honesty tag as text, written once
+// as each caption comes up and cleared when the scene ends or stops; nothing happens when the page has no such element.
+function stySr(text) {
+  if (text === STY.srText) return;
+  STY.srText = text;
+  const el = document.getElementById('sr-captions');
+  if (el) el.textContent = text;
+}
 function styResume() {
   if (STY.paused) { STY.paused = false; if (A) { const pr = A.resume(); if (pr && pr.catch) pr.catch(() => {}); } }
 }
@@ -252,6 +260,10 @@ const Story = {
     // fades out (.4 s) once the group's last caption has gone, so no empty plate lingers under a card or a long pause
     let want = 0;
     for (let i = 0, M = STY.capWin; i < M.length; i++) if (this.t >= M[i][0] && this.t <= M[i][1]) { want = 1; break; }
+    if (!STY.seeking && STY.shot !== null) {               // w6b-7: the caption for screen readers, once as it comes up
+      const st = this.t - STY.shot.t, C = STY.caps;
+      for (let i = 0; i < C.length; i++) if (st >= C[i].from && st <= C[i].to) { if (C[i].sr !== STY.srText) stySr(C[i].sr); break; }
+    }
     STY.plateA = want ? Math.min(1, STY.plateA + dt * (STY.rm ? 6.67 : 4)) : Math.max(0, STY.plateA - dt * (STY.rm ? 6.67 : 2.5));
     if (A && !STY.bus) styAudioStart();
     styAudio();
@@ -283,7 +295,7 @@ const Story = {
 
   stop() {
     if (this.active) styAbandon();
-    this.cadence = 1;
+    this.cadence = 1; stySr('');
     if (S.mode === 'story') S.mode = 'between';
   },
 
@@ -296,7 +308,7 @@ const Story = {
     styAudioEnd(!!skipped);
     styCleanup(!!skipped);
     if (seen) store.set('armyoftwo.seenPrologue', true);
-    STY.holdKey = null;
+    STY.holdKey = null; stySr('');
     this.active = false; STY.shot = null; this.cadence = 1;
     S.mode = 'between';
     const f = this.onDone; this.onDone = null;
@@ -546,7 +558,7 @@ function styAbandon() {
   styEndCam();
   styAudioEnd(true);
   styCleanup(false);
-  S0.active = false; S0.onDone = null; S0.cadence = 1; STY.shot = null;
+  S0.active = false; S0.onDone = null; S0.cadence = 1; STY.shot = null; stySr('');
 }
 
 // Prewarm before story cuts (w6a-9; AC7, PF7): build what the next shot shows before the cut, so a cut never shows a
@@ -1066,7 +1078,7 @@ function styCaps(s) {
     while (lines.length > 2 && px > 19) { px--; font = styFont(v.style, px, v.sc); lines = styWrap(text, font, 930); }
     const tag = cp.tag || null;
     out.push({from: cp.from, to: cp.to, lines, font, px, color: v.color, tag, tagW: tag ? styMeasure(STY.F.tag, tag) + 22 : 0,
-      fill: STY_TAGFILL[tag] || '#1d2f4f', gold: tag === STORY.TAGS.QUOTE});
+      fill: STY_TAGFILL[tag] || '#1d2f4f', gold: tag === STORY.TAGS.QUOTE, sr: (cp.text || '') + (tag ? ' (' + tag + ')' : '')});
   }
   return out;
 }
