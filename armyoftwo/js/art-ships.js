@@ -1042,6 +1042,7 @@ function boatCrewMask(V) {
 // man whose hat has blown off (bit k of V.hats) shows his hair.
 function boatMiniCrew(c, t, K, V, L, near) {
   const crew = BOAT_CREW[V.kind] || BOAT_CREW.barge, scared = V.fear > .55 && V.shiver > .15;
+  const bs = BOAT_Y.s, bc = BOAT_Y.c, kd = BOAT_Y.kd, x0 = BOAT_Y.x, y0 = BOAT_Y.y;
   for (let pass = 0; pass < 4; pass++) {
     c.fillStyle = shipTn(pass === 0 ? BTM_SLOPS : pass === 1 ? WSM_RED : pass === 2 ? BTM_SKIN : BTM_HAT); c.beginPath();
     for (let k = 0; k < crew.length; k++) {
@@ -1051,16 +1052,15 @@ function boatMiniCrew(c, t, K, V, L, near) {
       if (pass === 3 && (V.hats >> k) & 1) continue;
       if ((pass === 0 && m.role === 'mar') || (pass === 1 && m.role !== 'mar')) continue;
       const duck = scared && (m.role === 'mar' || (row && k % 3 === 0)), lean = row && V.row > 0 ? -Math.cos(V.phase * Math.PI * 2) * .014 : 0;
-      const top = stand ? .155 : duck ? .07 : .1, hw = .015 * L;
-      boatPt(0, m.u, m.v, .035); boatPt(1, m.u + lean, m.v, top);
-      if (pass < 2) { c.moveTo(BOAT_P[0] - hw, BOAT_P[1]); c.lineTo(BOAT_P[2] - hw * .8, BOAT_P[3] + hw * .4); c.quadraticCurveTo(BOAT_P[2], BOAT_P[3] - hw * .3, BOAT_P[2] + hw * .8, BOAT_P[3] + hw * .4); c.lineTo(BOAT_P[0] + hw, BOAT_P[1]); c.closePath(); }
-      else { boatPt(1, m.u + lean, m.v, top + .017); const r = (pass === 2 ? .0125 : .014) * L, hy = BOAT_P[3] - (pass === 3 ? .009 * L : 0); c.moveTo(BOAT_P[2] + r, hy); if (pass === 2) c.arc(BOAT_P[2], hy, r, 0, Math.PI * 2); else c.ellipse(BOAT_P[2], hy, r, r * .5, 0, Math.PI, Math.PI * 2); }
+      const top = stand ? .155 : duck ? .07 : .1, hw = .015 * L, u = m.u, v = m.v, ua = u + lean;
+      // boatPt written out (no numbers passed in calls): the seat (u, v, .035) and the head (u + lean, v, top)
+      const sx = Math.fround(x0 + (u * bs - v * bc) * L), sy = Math.fround(y0 + ((u * bc + v * bs) * kd - .035) * L), hx = Math.fround(x0 + (ua * bs - v * bc) * L);
+      if (pass < 2) { const hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - top) * L); c.moveTo(sx - hw, sy); c.lineTo(hx - hw * .8, hy + hw * .4); c.quadraticCurveTo(hx, hy - hw * .3, hx + hw * .8, hy + hw * .4); c.lineTo(sx + hw, sy); c.closePath(); }
+      else { const r = (pass === 2 ? .0125 : .014) * L, hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - (top + .017)) * L) - (pass === 3 ? .009 * L : 0); c.moveTo(hx + r, hy); if (pass === 2) c.arc(hx, hy, r, 0, Math.PI * 2); else c.ellipse(hx, hy, r, r * .5, 0, Math.PI, Math.PI * 2); }
     }
     c.fill();
   }
 }
-// The oars of one side (sd ±1 = starboard/port), in a real stroke: catch, drive, finish, feathered recovery, all in
-// time (b.sync spreads the phases when frightened), with splashes at the catch, swirls and drips.
 // One side's oars, once per draw, into BOAT_OP (BOAT_OPN floats per rower, projected): the handle, the end of the loom (where it
 // enters the water, or the blade root while the blade is out), the blade tip, the splash point at the catch, the drip
 // point off the feathered blade, the swirl point, the stroke phase, and 1 while the blade is out. Returns the count.
@@ -1092,6 +1092,8 @@ function boatOarPrep(K, V, sd) {
   }
   return n;
 }
+// The oars of one side (sd ±1 = starboard/port), in a real stroke: catch, drive, finish, feathered recovery, all in
+// time (b.sync spreads the phases when frightened), with splashes at the catch, swirls and drips.
 function boatOars(c, K, V, sd) {
   const n = boatOarPrep(K, V, sd), L = BOAT_Y.L, px = BOAT_PX, far = sd !== (BOAT_Y.s >= 0 ? 1 : -1), oc = far ? BTM_OAR_D : BTM_OAR;
   c.strokeStyle = shipTn(oc); c.lineWidth = Math.max(.0065 * L, (far ? .55 : .7) * px); c.lineCap = 'round'; c.beginPath();
