@@ -15,16 +15,17 @@ GEO.SHIP_PTS = {GUN: {x: -40, y: -21}, OFFICER: {x: 108, y: -42.5}, BOOMS: {x: -
   FORE_YARDARM: {x: -79, y: -110}, DAVIT: {x: 118, y: -36}, HAWSE: {x: -140, y: -14}, STERN_STAFF: {x: 142, y: -80},
   MAIN_TRUCK: {x: 8, y: -258}};
 // Ship units to world units for warship state W, written into out ({x, y}; no allocation). Returns out. The heel
-// (degrees, + = mast tops to the right) turns about the waterline amidships, as drawWarship draws it.
+// (degrees, + = mast tops to the right) leans her as a shear about the waterline, as drawWarship draws it: the
+// waterline stays on the water and everything above it moves right by tan(heel) times its height.
 function shipToWorld(W, ux, uy, out) {
-  const h = W.heel || 0;
-  if (h) { const a = h * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), x = ux * ca - uy * sa; uy = ux * sa + uy * ca; ux = x; }
-  out.x = W.x + ux * W.scale; out.y = W.y + uy * W.scale; return out;
+  const h = W.heel || 0, sc = W.scale || .62;
+  if (h) ux -= uy * Math.tan(h * Math.PI / 180);
+  out.x = W.x + ux * sc; out.y = W.y + uy * sc; return out;
 }
 
 // ------------------------------------------------------------------------------------------------- light and tones
 // out(n) = E · base ⊙ (norm(fill) · shadeK · (1 − n) + norm(key) · n), in linear light, for an integer light state
-// (art-spec 2.4); n is the lighting term (0 in shade .. 1 in full key). A material keeps a ramp of 97 colours (mix
+// (art-spec 2.4); n is the lighting term (0 in shade .. 1 in full key). A material keeps a ramp of 97 colors (mix
 // quantized to 1/32) built on first use, so nothing is computed per frame. shipQ is the ramp index in use: the integer
 // state while a sprite is built, the current mix while drawing live.
 const SHIP_LIN = new Float32Array(256);
@@ -45,8 +46,8 @@ function shipTone(hex, n, st, hz) {
 const SHIP_N_SIDE = [.63, .93, .60, .10], SHIP_N_RIGHT = [.78, .82, .45, .10], SHIP_N_LEFT = [.11, .49, .35, .10], SHIP_N_ROOF = [.85, .90, .55, .10];
 const SHIP_MATS = [];
 let shipQ = 0;
-// A material: base colour, lighting term (a number or one per state) and haze (0..1 of the state's haze). fixed: four
-// colours given per state instead (lit windows, glows).
+// A material: base color, lighting term (a number or one per state) and haze (0..1 of the state's haze). fixed: four
+// colors given per state instead (lit windows, glows).
 function shipMat(base, n, hz, fixed) { SHIP_MATS.push({base, n: typeof n === 'number' ? [n, n, n, n] : n, hz: hz || 0, fixed: fixed || null, ramp: new Array(97)}); return SHIP_MATS.length - 1; }
 function shipStateColor(m, st) { return m.fixed ? m.fixed[st] : shipTone(m.base, m.n[st], st, m.hz); }
 function shipTn(id) { const s = SHIP_MATS[id].ramp[shipQ]; return s !== undefined ? s : shipTnFill(id); }   // small, so it inlines
@@ -73,7 +74,11 @@ const WSM_HULL = shipMat('#313030', SHIP_N_SIDE, .12), WSM_HULL_D = shipMat('#2c
   WSM_RED = shipMat('#b3261e', SHIP_N_SIDE, .08), WSM_RED_D = shipMat('#b3261e', .25, .08), WSM_WHITE = shipMat('#f2eee4', SHIP_N_SIDE, .08),
   WSM_WHITE_D = shipMat('#f2eee4', .3, .08), WSM_BLUE = shipMat('#1d2a5a', SHIP_N_SIDE, .08), WSM_GEORGE = shipMat('#b8282e', SHIP_N_SIDE, .08),
   WSM_GILT = shipMat('#e0b44a', SHIP_N_RIGHT, .12), WSM_PORT_RED = shipMat('#8e2a22', SHIP_N_SIDE, .12), WSM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF, .12),
-  WSM_WOOD = shipMat('#8a6a48', SHIP_N_SIDE, .12), WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12);
+  WSM_WOOD = shipMat('#8a6a48', SHIP_N_SIDE, .12), WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12),
+  WSM_HEMP = shipMat('#cbb88e', SHIP_N_SIDE, .12), WSM_IRON = shipMat('#3c3a38', SHIP_N_RIGHT, .12), WSM_HOLE = shipMat('#0b0b0b', .2, .12),
+  WSM_PORT_IN = shipMat('#0d0d0d', .2, .12), WSM_MUZZLE = shipMat('#111111', SHIP_N_SIDE, .12), WSM_SMOKE = shipMat('#ece8de', SHIP_N_ROOF, .25),
+  WSM_FLASH = shipMat('#ffe27a', 1, 0, ['#ffe27a', '#ffe27a', '#ffe27a', '#ffe27a']), WSM_FLASH_C = shipMat('#fff8dc', 1, 0, ['#fff8dc', '#fff8dc', '#fff8dc', '#fff8dc']),
+  WSM_GLOW = shipMat('#ffc861', 1, 0, ['#ffc861', '#ffc861', '#ffc861', '#ffc861']), WSM_PINK = shipMat('#f0b0a0', 1, 0, ['#f0b0a0', '#f0b0a0', '#f0b0a0', '#f0b0a0']);
 // A tone plus k of the state's rim light (the bright sky, or the moon at night, caught on a top edge).
 function shipRim(hex, n, st, k) {
   const a = hexToRgb(shipTone(hex, n, st, 0)), r = hexToRgb(LIGHT[st].rim);
@@ -88,7 +93,7 @@ const BTM_SLOPS = shipMat('#1f2a44', SHIP_N_SIDE), BTM_TOP = shipMat('#2b2622', 
   BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE), BTM_STRAW = shipMat('#cdb574', SHIP_N_SIDE),
   BTM_GUN = shipMat('#1a1a1a', SHIP_N_SIDE), BTM_GUN_L = shipMat('#5a5a5a', SHIP_N_ROOF), BTM_SLIDE = shipMat('#6a4a2e', SHIP_N_SIDE),
   BTM_MUSK = shipMat('#5a3a24', SHIP_N_SIDE), BTM_STEEL = shipMat('#a8aeb4', SHIP_N_ROOF), BTM_SHADOW = shipMat('#0c1420', 0, 0, ['#0c1626', '#101624', '#0e1020', '#04060e']),
-  BTM_RIG = shipMat('#2a2622', SHIP_N_SIDE);
+  BTM_RIG = shipMat('#2a2622', SHIP_N_SIDE), BTM_BILGE = shipMat('#1b1816', .1);
 // Harbor vessel materials (art-spec 1.10, bible 6.2).
 const HVM_HULL = shipMat('#262626', SHIP_N_SIDE, .04), HVM_HULL_D = shipMat('#1c1c1c', .1, .04), HVM_HULL_SKY = shipMat('#4a515c', [.3, .35, .35, .15], .04),
   HVM_WHITE = shipMat('#d8d2c2', SHIP_N_SIDE, .04), HVM_OCH = shipMat('#c9a23a', SHIP_N_SIDE, .04), HVM_RAIL = shipMat('#6a5a48', SHIP_N_ROOF, .04),
@@ -96,11 +101,16 @@ const HVM_HULL = shipMat('#262626', SHIP_N_SIDE, .04), HVM_HULL_D = shipMat('#1c
   HVM_MAST = shipMat('#9a7c54', SHIP_N_RIGHT, .04), HVM_MAST_D = shipMat('#6a5238', SHIP_N_LEFT, .04), HVM_RIG = shipMat('#2a2622', SHIP_N_SIDE, .04),
   HVM_CHAR = shipMat('#171210', SHIP_N_SIDE, .04), HVM_CHAR_L = shipMat('#3a302a', SHIP_N_ROOF, .04), HVM_WOOD = shipMat('#7a6248', SHIP_N_ROOF, .04),
   HVM_USRED = shipMat('#b22234', SHIP_N_SIDE, .04), HVM_USWHITE = shipMat('#f2eee4', SHIP_N_SIDE, .04), HVM_USBLUE = shipMat('#2b3a78', SHIP_N_SIDE, .04);
+// Fire's own light, the same in every state (art-spec 1.10): glowing seams, the bed and tongues of flame, sparks, and
+// the smoke over it.
+const shipFixed = hex => shipMat(hex, 1, 0, [hex, hex, hex, hex]);
+const HVM_GLOW = shipFixed('#ff8a3a'), HVM_FIRE = shipFixed('#f0602c'), HVM_FIRE_M = shipFixed('#ffb347'), HVM_FIRE_C = shipFixed('#ffe08a'),
+  HVM_SPARK = shipFixed('#ffd27a'), HVM_SMOKE_D = shipFixed('#3a3028'), HVM_SMOKE_L = shipFixed('#6e655c');
 
 // Device pixels per world unit at zoom 1, and the zoom of the context c (the main canvas reads the frame's camera;
 // any other canvas is measured from its transform).
 function shipZoom(c) {
-  if (c === cx && S.camView) return S.camView.z;
+  if ((c === cx || (c === wsGrpCx && WS_GRP.c === cx)) && S.camView) return S.camView.z;
   const m = c.getTransform(); return Math.hypot(m.a, m.b) / deviceScale();
 }
 // The world-to-device mapping of the main canvas this frame (render.js: device = ox + ds·(CX + z·(world − fx))), used
@@ -108,7 +118,7 @@ function shipZoom(c) {
 const SHIP_SNAP = {x: 0, y: 0};
 function shipSnap(c, wx, wy) {
   SHIP_SNAP.x = 0; SHIP_SNAP.y = 0;
-  if (c !== cx || !S.camView || S.shake > 0) return false;
+  if ((c !== cx && (c !== wsGrpCx || WS_GRP.c !== cx)) || !S.camView || S.shake > 0) return false;   // the group pass sits whole pixels off
   const k = deviceScale() * S.camView.z, dx = view.ox + deviceScale() * CX + k * (wx - S.camView.fx), dy = view.oy + deviceScale() * CY + k * (wy - S.camView.fy);
   SHIP_SNAP.x = (Math.round(dx) - dx) / k; SHIP_SNAP.y = (Math.round(dy) - dy) / k; return true;
 }
@@ -129,7 +139,7 @@ const WS_MASTS = [
 // lift, number of gaskets.
 const WS_YX = [0, 1.7, 2.8], WS_YT = [2.5, 2, 1.45], WS_BT = [3, 2.5, 2], WS_BY = [1.1, .9, .7], WS_GN = [9, 7, 5];
 // Sprite boxes (ship units): the hull layer (hull, bowsprit, stern staff) and the rig layer (masts, yards, rigging).
-const WS_HBOX = {x: -268, y: -104, w: 420, h: 110}, WS_RBOX = {x: -268, y: -268, w: 420, h: 274};
+const WS_HBOX = {x: -268, y: -104, w: 420, h: 110}, WS_RBOX = {x: -268, y: -268, w: 420, h: 238};   // the rig layer ends just below its lowest line (y -30)
 function wsHullPath(g) {
   g.beginPath(); g.moveTo(-146, 0);
   g.bezierCurveTo(-148.5, -9, -151, -18, -151.6, -27); g.lineTo(-150.6, -35.5); g.lineTo(-143, -41); g.lineTo(-139, -46.2);
@@ -148,32 +158,43 @@ function wsRailBand(g, x0, x1, d0, d1) {
   g.lineTo(x1, wsRail(x1) + d1); for (let x = x1 - 8; x > x0; x -= 8) g.lineTo(x, wsRail(x) + d1); g.lineTo(x0, wsRail(x0) + d1); g.closePath();
 }
 function wsUpperPortX(k) { const x = -118 + 16 * k; return Math.abs(x - GEO.SHIP_PTS.GUN.x) < 6 ? GEO.SHIP_PTS.GUN.x : x; }
+// The quarterdeck carronade ports (x), the per-yard heights of the lifts above the yards, and other constant tables
+// (module level, so that no painter builds an array while drawing).
+const WS_QD_PORTS = [40, 63, 87, 110], WS_SEAMS_Y = [-2.6, -4.8, -17.5, -29.6, -32.4, -35];
+// Detail-2 extras (ratlines, braces, port-lid hinges, weathering) fade in over the first .5 of zoom above the live
+// threshold (art-spec 5.3), so that they do not pop in at z 2.7. drawWarship sets it before painting live.
+let WS_D2A = 1;
 // The hull layer. det 0: zoom about 1; 1: the 2.6 bucket (copper, nettings, windows, catheads, entry steps); 2: live
-// close-ups (seams, carving, port-lid hinges, weathering). res: device px per ship unit.
+// close-ups (seams, carving, port-lid hinges, weathering). res: device px per ship unit. Every alpha is relative to
+// the context's own (W.alpha's fade, when painted live into the scene).
 function wsPaintHull(g, det, res) {
-  const px = 1 / res, thin = Math.max(.45, .7 * px);
+  const px = 1 / res, thin = Math.max(.45, .7 * px), ga = g.globalAlpha, d2 = ga * WS_D2A;
   // the bowsprit and jib-boom, under the head
   wsSpar(g, -146, -40, -210, -76, 3.8, 2.7); wsSpar(g, -198, -71, -262, -98, 2.1, 1.1);
   g.fillStyle = shipTn(WSM_BLACK); g.fillRect(-211, -78.5, 4, 4.5);
   g.lineCap = 'butt'; g.strokeStyle = shipTn(WSM_BLACK); g.lineWidth = Math.max(1.1, px); g.beginPath(); g.moveTo(-200, -62.5); g.lineTo(-172, -62.5); g.stroke();
   if (det >= 1) {
-    g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = thin; g.globalAlpha = .8; g.beginPath();
+    g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = thin; g.globalAlpha = ga * .8; g.beginPath();
     g.moveTo(-205, -74); g.lineTo(-150.5, -14);                                   // bobstay
     g.moveTo(-207.5, -75); g.lineTo(-206.5, -63.5); g.lineTo(-261, -97.5);        // martingale and its stay
     g.moveTo(-206.5, -63.5); g.lineTo(-150.5, -22);
     g.moveTo(-209, -77); g.lineTo(-209, -88);                                     // bare jack staff
-    g.stroke(); g.globalAlpha = 1;
+    g.stroke(); g.globalAlpha = ga;
   }
   // the hull
   g.fillStyle = shipTn(WSM_HULL); wsHullPath(g); g.fill();
   g.save(); wsHullPath(g); g.clip();
   g.fillStyle = shipTn(WSM_HULL_D); g.beginPath(); wsBand(g, -160, 140, -7, 1); g.fill();
   g.fillStyle = shipTn(WSM_HULL_SKY); g.beginPath(); wsRailBand(g, -140, 132, 1.6, 6.5); g.fill();
-  g.globalAlpha = .55; g.beginPath(); wsRailBand(g, -140, 132, 6.5, 9); g.fill(); g.globalAlpha = 1;
+  g.globalAlpha = ga * .55; g.beginPath(); wsRailBand(g, -140, 132, 6.5, 9); g.fill(); g.globalAlpha = ga;
   // the yellow-ochre wales with their black port lids: the Nelson chequer
   g.fillStyle = shipTn(WSM_OCH); g.beginPath(); wsBand(g, -158, 128, -15, -8); wsBand(g, -158, 118, -27, -20); g.fill();
   g.fillStyle = shipTn(WSM_OCH_L); g.beginPath(); wsBand(g, -158, 128, -15, -14.2); wsBand(g, -158, 118, -27, -26.2); g.fill();
   g.fillStyle = shipTn(WSM_OCH_D); g.beginPath(); wsBand(g, -158, 128, -8.7, -8); wsBand(g, -158, 118, -20.7, -20); g.fill();
+  if (det >= 1) {   // tumblehome: the side turns under below each wale and toward the waterline, in soft shade bands
+    g.fillStyle = shipTn(WSM_HULL_D); g.globalAlpha = ga * .35; g.beginPath(); wsBand(g, -158, 128, -8, -6.6); wsBand(g, -158, 118, -20, -18.8); wsBand(g, -160, 140, -4.2, -1.8); g.fill();
+    g.globalAlpha = ga * .2; g.beginPath(); wsBand(g, -158, 128, -6.6, -5.2); wsBand(g, -158, 118, -18.8, -17.6); g.fill(); g.globalAlpha = ga;
+  }
   g.fillStyle = shipTn(WSM_HULL);
   g.beginPath();
   for (let k = 0; k < 14; k++) { const x = -112 + 16 * k; g.rect(x - 2.75, -14 + wsOff(x), 5.5, 5); }
@@ -185,54 +206,58 @@ function wsPaintHull(g, det, res) {
     for (let k = 0; k < 14; k++) { const x = wsUpperPortX(k); g.rect(x - 2.5, -25.5 + wsOff(x), 5, .45); }
     g.fill();
     if (det >= 2) {
-      g.fillStyle = shipTn(WSM_BLACK_L); g.beginPath();
+      g.fillStyle = shipTn(WSM_BLACK_L); g.globalAlpha = d2; g.beginPath();
       for (let k = 0; k < 14; k++) { const x = -112 + 16 * k, y = -12.6 + wsOff(x); g.rect(x - 2.2, y, 3.2, .35); g.rect(x - 2.2, y + 2.2, 3.2, .35); }
       for (let k = 0; k < 14; k++) { const x = wsUpperPortX(k), y = -24.3 + wsOff(x); g.rect(x - 2, y, 3, .32); g.rect(x - 2, y + 2, 3, .32); }
-      g.fill();
+      g.fill(); g.globalAlpha = ga;
     }
   }
   // quarterdeck carronade ports
-  g.fillStyle = shipTn(WSM_HULL_D); g.beginPath(); for (const x of [40, 63, 87, 110]) g.rect(x - 2, -34 + wsOff(x), 4, 3); g.fill();
-  g.strokeStyle = shipTn(WSM_HULL_SKY); g.lineWidth = thin; g.beginPath(); for (const x of [40, 63, 87, 110]) g.rect(x - 2, -34 + wsOff(x), 4, 3); g.stroke();
+  g.fillStyle = shipTn(WSM_HULL_D); g.beginPath(); for (let i = 0; i < 4; i++) { const x = WS_QD_PORTS[i]; g.rect(x - 2, -34 + wsOff(x), 4, 3); } g.fill();
+  g.strokeStyle = shipTn(WSM_HULL_SKY); g.lineWidth = thin; g.beginPath(); for (let i = 0; i < 4; i++) { const x = WS_QD_PORTS[i]; g.rect(x - 2, -34 + wsOff(x), 4, 3); } g.stroke();
   if (det >= 1) {   // planking seams, the copper at the waterline
-    g.strokeStyle = shipTn(WSM_SEAM); g.lineWidth = thin; g.globalAlpha = det >= 2 ? .5 : .35; g.beginPath();
-    for (const y of [-2.6, -4.8, -17.5, -29.6, -32.4, -35]) { g.moveTo(-156, y + wsOff(-156)); for (let x = -144; x <= 140; x += 12) g.lineTo(x, y + wsOff(x)); }
-    g.stroke(); g.globalAlpha = 1;
+    g.strokeStyle = shipTn(WSM_SEAM); g.lineWidth = thin; g.globalAlpha = ga * (det >= 2 ? .35 + .15 * WS_D2A : .35); g.beginPath();
+    for (let i = 0; i < 6; i++) { const y = WS_SEAMS_Y[i]; g.moveTo(-156, y + wsOff(-156)); for (let x = -144; x <= 140; x += 12) g.lineTo(x, y + wsOff(x)); }
+    g.stroke(); g.globalAlpha = ga;
     g.fillStyle = shipTn(WSM_COP); g.beginPath(); wsBand(g, -160, 140, -1.7, .5); g.fill();
     g.fillStyle = shipTn(WSM_VERD); g.beginPath();
     for (let i = 0; i < 26; i++) { const x = -144 + i * 10.8 + hash(i + 31) * 6; g.rect(x, -1.6 + wsOff(x), 2 + hash(i + 7) * 4, .9); }
     g.fill();
+    // the turn of the bow catches the light in a narrow band along the stem
+    g.fillStyle = shipTn(WSM_HULL_SKY); g.globalAlpha = ga * .45; g.beginPath();
+    g.moveTo(-145.2, -2); g.bezierCurveTo(-147.4, -10, -149.4, -18, -150, -27); g.lineTo(-149.2, -35); g.lineTo(-147.4, -35.6); g.lineTo(-147.8, -27); g.bezierCurveTo(-147.2, -18, -145.6, -10, -143.6, -2); g.closePath(); g.fill();
+    g.globalAlpha = ga;
   }
   if (det >= 2) {   // weathering: faint streaks below the ports, a little wear on the wales
-    g.strokeStyle = shipTn(WSM_HULL_SKY); g.lineWidth = thin; g.globalAlpha = .3; g.beginPath();
+    g.strokeStyle = shipTn(WSM_HULL_SKY); g.lineWidth = thin; g.globalAlpha = d2 * .3; g.beginPath();
     for (let k = 0; k < 14; k++) { const x = -112 + 16 * k + 1, y = -9 + wsOff(x); g.moveTo(x, y); g.lineTo(x + .4, y + 6 + hash(k) * 2); }
     for (let k = 0; k < 14; k++) { const x = wsUpperPortX(k) - 1, y = -21 + wsOff(x); g.moveTo(x, y); g.lineTo(x + .3, y + 4.5 + hash(k + 40) * 1.5); }
-    g.stroke(); g.globalAlpha = 1;
+    g.stroke(); g.globalAlpha = ga;
   }
   g.restore();
   // hammock nettings along the rail
   g.fillStyle = shipTn(WSM_NET_D); g.beginPath(); wsRailBand(g, -132, 117, 0, 2.2); g.fill();
   g.fillStyle = shipTn(WSM_NET); g.beginPath(); wsRailBand(g, -132, 117, -.2, .9); g.fill();
   if (det >= 1) {
-    g.strokeStyle = shipTn(WSM_HULL_D); g.lineWidth = thin; g.globalAlpha = .7; g.beginPath();
+    g.strokeStyle = shipTn(WSM_HULL_D); g.lineWidth = thin; g.globalAlpha = ga * .7; g.beginPath();
     for (let x = -128; x <= 114; x += 4.6) { g.moveTo(x, wsRail(x) - .2); g.lineTo(x, wsRail(x) + 2.2); }
-    g.stroke(); g.globalAlpha = 1;
+    g.stroke(); g.globalAlpha = ga;
   }
   // channels with their deadeyes and chainplates, and the shrouds' lower ends
-  for (const m of WS_MASTS) {
-    const y = m.ch + wsOff(m.x), x0 = m.x + m.sx[0] - 3, x1 = m.x + m.sx[3] + 3;
+  for (let j = 0; j < 3; j++) {
+    const m = WS_MASTS[j], y = m.ch + wsOff(m.x), x0 = m.x + m.sx[0] - 3, x1 = m.x + m.sx[3] + 3;
     g.fillStyle = shipTn(WSM_HULL_D); g.fillRect(x0, y, x1 - x0, 1.5);
     g.fillStyle = shipTn(WSM_HULL_SKY); g.fillRect(x0, y, x1 - x0, .5);
     g.strokeStyle = shipTn(WSM_HULL_D); g.lineWidth = Math.max(.55, .7 * px); g.beginPath();
-    for (const s of m.sx) { g.moveTo(m.x + s, y + 1.2); g.lineTo(m.x + s + 1.2, -15.5 + wsOff(m.x + s)); }
+    for (let i = 0; i < 4; i++) { const s = m.sx[i]; g.moveTo(m.x + s, y + 1.2); g.lineTo(m.x + s + 1.2, -15.5 + wsOff(m.x + s)); }
     g.stroke();
-    g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = thin; g.globalAlpha = det ? .8 : .6; g.beginPath();
+    g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = thin; g.globalAlpha = ga * (det ? .8 : .6); g.beginPath();
     for (let i = 0; i < 4; i++) { if (!det && (i === 1 || i === 2)) continue; const s = m.sx[i], tx = m.x + (i - 1.5) * 1.4, ty = m.top + 1.5, x = m.x + s, k = (wsRail(x) - y) / (ty - y); g.moveTo(x, y - .6); g.lineTo(x + (tx - x) * k, wsRail(x)); }
-    g.stroke(); g.globalAlpha = 1;
-    if (det >= 1) { g.fillStyle = shipTn(WSM_BLACK); g.beginPath(); for (const s of m.sx) { g.moveTo(m.x + s + .9, y - .5); g.arc(m.x + s, y - .5, .9, 0, Math.PI * 2); } g.fill(); }
+    g.stroke(); g.globalAlpha = ga;
+    if (det >= 1) { g.fillStyle = shipTn(WSM_BLACK); g.beginPath(); for (let i = 0; i < 4; i++) { const s = m.sx[i]; g.moveTo(m.x + s + .9, y - .5); g.arc(m.x + s, y - .5, .9, 0, Math.PI * 2); } g.fill(); }
   }
-  // the head: the knee of the head (cutwater) with its carved trailboard, the gilt figurehead, the head rails and
-  // timbers up to the cathead, which projects forward with its carved end
+  // the head: the knee of the head (cutwater) with its carved trailboard, the gilt figurehead, the head rails sweeping
+  // up from the figurehead to the cathead, and the head timbers between them
   g.fillStyle = shipTn(WSM_HULL); g.beginPath();
   g.moveTo(-146.4, -2); g.quadraticCurveTo(-149.5, -13, -156.5, -24.5); g.lineTo(-158.6, -29.2); g.lineTo(-155.6, -30.6);
   g.lineTo(-151.4, -28); g.quadraticCurveTo(-149.6, -18, -146, -8); g.closePath(); g.fill();
@@ -240,9 +265,9 @@ function wsPaintHull(g, det, res) {
   g.moveTo(-148.6, -11.5); g.quadraticCurveTo(-151.4, -18.5, -156.2, -25.6); g.lineTo(-155.2, -27); g.quadraticCurveTo(-150.6, -20, -147.6, -13.4); g.closePath(); g.fill();
   if (det >= 1) { g.fillStyle = shipTn(WSM_OCH_D); g.beginPath(); for (let i = 0; i < 4; i++) { const f = .15 + i * .22, x = lerp(-148.8, -155.4, f), y = lerp(-12.5, -26, f); g.moveTo(x + .5, y); g.arc(x, y, .5, 0, Math.PI * 2); } g.fill(); }
   g.strokeStyle = shipTn(WSM_OCH); g.lineWidth = Math.max(.75, .8 * px); g.lineCap = 'round'; g.beginPath();
-  g.moveTo(-155, -34.6); g.quadraticCurveTo(-147, -38.4, -138.6, -43.4);
-  g.moveTo(-154.6, -30.6); g.quadraticCurveTo(-146.5, -33.6, -139.4, -37.6);
-  if (det >= 1) for (let i = 0; i < 4; i++) { const f = .2 + i * .2, x = lerp(-153.8, -140.4, f); g.moveTo(x, lerp(-31, -37.2, f) - f * f * .6); g.lineTo(x + .3, lerp(-35, -42.6, f) - f * .3); }
+  g.moveTo(-155.4, -34.4); g.bezierCurveTo(-151.5, -34.6, -145.5, -37.8, -138.6, -43.4);
+  g.moveTo(-154.8, -30.4); g.bezierCurveTo(-150.5, -30.8, -144.6, -33.6, -139.4, -37.6);
+  if (det >= 1) for (let i = 0; i < 4; i++) { const f = .18 + i * .2, x = lerp(-153.8, -140.6, f), y0 = lerp(-30.6, -37.4, f * f), y1 = lerp(-34.5, -42.8, f * f); g.moveTo(x, y0); g.lineTo(x + .5, y1); }
   g.stroke();
   // the figurehead: a crowned bust leaning out from the head, gilt
   g.fillStyle = shipTn(WSM_GILT); g.beginPath();
@@ -252,35 +277,40 @@ function wsPaintHull(g, det, res) {
   if (det >= 1) { g.fillStyle = shipTn(WSM_OCH_D); g.beginPath(); g.ellipse(-155.4, -32.2, .85, 2.6, -.42, 0, Math.PI * 2); g.moveTo(-156.4, -37.6); g.arc(-156.9, -37.4, .7, 0, Math.PI * 2); g.fill(); }
   g.fillStyle = shipTn(WSM_BLACK); g.beginPath(); g.moveTo(-137.6, -43.4); g.lineTo(-146.8, -45.4); g.lineTo(-146.8, -47.8); g.lineTo(-137.6, -46.6); g.closePath(); g.fill();
   g.fillStyle = shipTn(WSM_OCH); g.beginPath(); g.moveTo(-147.6, -45.2); g.lineTo(-145.9, -45.4); g.lineTo(-145.9, -47.9); g.lineTo(-147.6, -48); g.closePath(); g.fill();
-  g.fillStyle = '#0b0b0b'; g.beginPath(); g.ellipse(GEO.SHIP_PTS.HAWSE.x, GEO.SHIP_PTS.HAWSE.y, 1.6, 1.25, 0, 0, Math.PI * 2); g.fill();
-  if (det >= 1) {   // the spare bower stowed at the bow, the entry port and its side steps amidships
+  g.fillStyle = shipTn(WSM_HOLE); g.beginPath(); g.ellipse(GEO.SHIP_PTS.HAWSE.x, GEO.SHIP_PTS.HAWSE.y, 1.6, 1.25, 0, 0, Math.PI * 2); g.fill();
+  if (det >= 1) {   // the spare bower stowed at the bow; the entry port and its side steps amidships, between two upper ports
     g.strokeStyle = shipTn(WSM_BLACK); g.lineWidth = Math.max(.9, px); g.beginPath();
     g.moveTo(-127, -37); g.lineTo(-118.5, -19.5); g.moveTo(-122.5, -18.2); g.quadraticCurveTo(-118.5, -15.5, -115, -19.8);
     g.moveTo(-129.5, -35.6); g.lineTo(-124.4, -38.4); g.stroke();
-    g.fillStyle = shipTn(WSM_OCH); g.fillRect(-8.6, -36 + wsOff(-6), 5.4, 6.4); g.fillStyle = shipTn(WSM_HULL_D); g.fillRect(-7.6, -35 + wsOff(-6), 3.4, 5.4);
-    g.fillStyle = shipTn(WSM_WOOD_L); g.beginPath(); for (let y = -28.5; y < -2; y += 2.5) g.rect(-7.8, y, 3.8, .6); g.fill();
+    const ex = -11.4, eo = wsOff(ex);   // clear of the upper ports at x -22 and -6 and the lower port at -16
+    g.fillStyle = shipTn(WSM_OCH); g.fillRect(ex - 2.7, -36 + eo, 5.4, 6.4); g.fillStyle = shipTn(WSM_HULL_D); g.fillRect(ex - 1.7, -35 + eo, 3.4, 5.4);
+    g.fillStyle = shipTn(WSM_WOOD_L); g.beginPath(); for (let y = -28.5; y < -2; y += 2.5) g.rect(ex - 1.9, y + eo, 3.8, .6); g.fill();
   }
-  // the stern: quarter piece with two tiers of three windows, the sliver of the square stern, the carved taffrail
+  // the stern: the quarter piece with two tiers of three windows and its rounded drop, the sliver of the square stern,
+  // the carved taffrail across the top
   g.fillStyle = shipTn(WSM_HULL); g.beginPath();
   g.moveTo(116.5, -24); g.lineTo(116.5, -48.5); g.quadraticCurveTo(127.5, -52.5, 138.8, -50); g.lineTo(138.8, -24);
   g.quadraticCurveTo(133.5, -19.5, 128.5, -16); g.quadraticCurveTo(122.5, -19.5, 116.5, -24); g.fill();
   g.fillStyle = shipTn(WSM_OCH); g.beginPath(); g.rect(117.8, -47, 20, 21.5); g.moveTo(128.5, -16.5); g.lineTo(130, -18.5); g.lineTo(127, -18.5); g.fill();
+  g.strokeStyle = shipTn(WSM_OCH_D); g.lineWidth = thin; g.beginPath(); g.moveTo(117.2, -24.6); g.quadraticCurveTo(122.6, -20.4, 128.5, -17); g.quadraticCurveTo(133.4, -20.4, 138.2, -24.6); g.stroke();
   g.fillStyle = shipTn(WSM_HULL_D); g.fillRect(117.8, -37.6, 20, 2);
   g.fillStyle = shipTn(WSM_GLASS); g.beginPath();
-  for (const x of [119.4, 125.6, 131.8]) { g.rect(x, -45.6, 4.6, 6.8); g.rect(x, -34.2, 4.6, 6.8); }
+  for (let i = 0; i < 3; i++) { const x = 119.4 + i * 6.2; g.rect(x, -45.6, 4.6, 6.8); g.rect(x, -34.2, 4.6, 6.8); }
   g.rect(139.4, -45.6, 2.2, 6.8); g.rect(139.4, -34.2, 2.2, 6.8);
   g.fill();
   g.fillStyle = shipTn(WSM_GLASS_HI); g.beginPath();
-  for (const x of [119.4, 125.6, 131.8]) { g.rect(x, -45.6, 2, 2.4); g.rect(x, -34.2, 2, 2.4); }
+  for (let i = 0; i < 3; i++) { const x = 119.4 + i * 6.2; g.rect(x, -45.6, 2, 2.4); g.rect(x, -34.2, 2, 2.4); }
   g.fill();
-  if (det >= 1) { g.strokeStyle = shipTn(WSM_OCH_D); g.lineWidth = thin; g.beginPath(); for (const x of [121.7, 127.9, 134.1]) { g.moveTo(x, -45.6); g.lineTo(x, -38.8); g.moveTo(x, -34.2); g.lineTo(x, -27.4); } for (const y of [-42.2, -30.8]) { g.moveTo(119.4, y); g.lineTo(136.4, y); } g.stroke(); }
+  if (det >= 1) { g.strokeStyle = shipTn(WSM_OCH_D); g.lineWidth = thin; g.beginPath(); for (let i = 0; i < 3; i++) { const x = 121.7 + i * 6.2; g.moveTo(x, -45.6); g.lineTo(x, -38.8); g.moveTo(x, -34.2); g.lineTo(x, -27.4); } g.moveTo(119.4, -42.2); g.lineTo(136.4, -42.2); g.moveTo(119.4, -30.8); g.lineTo(136.4, -30.8); g.stroke(); }
   g.fillStyle = shipTn(WSM_HULL_R); g.beginPath(); g.rect(138.8, -48, 3.8, 1.6); g.rect(138.8, -37.6, 3.8, 2); g.rect(138.8, -26, 3.5, 2); g.fill();
-  g.fillStyle = shipTn(WSM_OCH); g.beginPath(); g.moveTo(131.5, -49.5); g.quadraticCurveTo(136.5, -56, 139.5, -61.2); g.lineTo(143, -61); g.lineTo(142.7, -49); g.closePath(); g.fill();
-  if (det >= 1) { g.fillStyle = shipTn(WSM_OCH_D); g.beginPath(); for (let i = 0; i < 4; i++) { g.moveTo(134 + i * 2.2, -51.5 - i * 2); g.arc(134 + i * 2.2, -51.5 - i * 2.2, .6, 0, Math.PI * 2); } g.fill(); }
+  // the taffrail: a low carved band along the top of the stern, rising to the crown of the stern
+  g.fillStyle = shipTn(WSM_OCH); g.beginPath();
+  g.moveTo(130.6, -50.6); g.quadraticCurveTo(136.2, -55.2, 139.3, -61.1); g.lineTo(143.1, -60.9); g.lineTo(143, -57.8); g.lineTo(140.4, -57.8); g.quadraticCurveTo(136.8, -52.6, 131.6, -49.2); g.closePath(); g.fill();
+  if (det >= 1) { g.fillStyle = shipTn(WSM_OCH_D); g.beginPath(); for (let i = 0; i < 4; i++) { const x = 133.2 + i * 2.3, y = -52.3 - i * 2.05 - i * i * .12; g.moveTo(x + .55, y); g.arc(x, y, .55, 0, Math.PI * 2); } g.fill(); }
   // the ensign staff
   g.strokeStyle = shipTn(WSM_BLACK); g.lineWidth = Math.max(.9, .8 * px); g.beginPath(); g.moveTo(142, -60); g.lineTo(142, -81); g.stroke();
   // lit windows at dusk and night: a faint warm glow around the stern (built only for those states)
-  if (shipQ >= 64) { g.globalAlpha = shipQ >= 96 ? .28 : .2; g.fillStyle = '#ffc861'; g.beginPath(); g.ellipse(129, -37, 13, 10, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
+  if (shipQ >= 64) { g.globalAlpha = ga * (shipQ >= 96 ? .28 : .2); g.fillStyle = shipTn(WSM_GLOW); g.beginPath(); g.ellipse(129, -37, 13, 10, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = ga; }
 }
 // A tapered spar from (x0, y0) to (x1, y1), widths w0 and w1, lit along its upper edge.
 function wsSpar(g, x0, y0, x1, y1, w0, w1) {
@@ -295,39 +325,40 @@ function wsMastSeg(gD, gL, x, y0, y1, h0, h1) {
   gD.moveTo(x - h0, y0); gD.lineTo(x - h1, y1); gD.lineTo(x + h1, y1); gD.lineTo(x + h0, y0); gD.closePath();
   gL.moveTo(x - h0 * .1, y0); gL.lineTo(x - h1 * .1, y1); gL.lineTo(x + h1, y1); gL.lineTo(x + h0, y0); gL.closePath();
 }
-// The rig layer: masts, tops, yards, standing rigging; the furled sails when furled (sail 0).
+// The rig layer: masts, tops, standing rigging; the yards and the furled sails when furled (sail 0). With sail set the
+// yards are drawn live by wsSails (braced round as she gets under way), so this layer leaves them out.
+const WS_FUT4 = [-6, -1.5, 3, 7], WS_FUT2 = [-5, 6];
 function wsPaintRig(g, det, res, furled) {
-  const px = 1 / res, rl = Math.max(.5, .62 * px), ra = det === 0 ? .55 : .78;
+  const px = 1 / res, rl = Math.max(.5, .62 * px), ra = det === 0 ? .55 : .78, ga = g.globalAlpha, d2 = ga * WS_D2A;
   g.lineCap = 'round'; g.lineJoin = 'round';
   // stays and spring stays (behind the masts)
-  g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = rl; g.globalAlpha = ra; g.beginPath();
+  g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = rl; g.globalAlpha = ga * ra; g.beginPath();
   g.moveTo(-111, -123); g.lineTo(-158, -46.8);  g.moveTo(-112.5, -187); g.lineTo(-200, -70.5);
   g.moveTo(-113.5, -206); g.lineTo(-240, -88.7); g.moveTo(-114.6, -229); g.lineTo(-261, -97.6);
   g.moveTo(8, -134); g.lineTo(-107, -39);       g.moveTo(6.4, -210); g.lineTo(-110, -124);
   g.moveTo(5.4, -250); g.lineTo(-112, -188);    g.moveTo(73, -99); g.lineTo(10, -46);
   g.moveTo(71.4, -158); g.lineTo(9, -135);      g.moveTo(70.6, -184); g.lineTo(6.6, -208);
-  g.stroke(); g.globalAlpha = 1;
+  g.stroke(); g.globalAlpha = ga;
   // masts: lower masts, topmasts and topgallant masts; black mastheads and doublings, tops and crosstrees
   g.fillStyle = shipTn(WSM_MAST_D); g.beginPath();
-  const gl = WS_PATH; gl.length = 0;
-  for (const m of WS_MASTS) {
-    const h = m.w / 2;
+  for (let j = 0; j < 3; j++) {
+    const m = WS_MASTS[j], h = m.w / 2;
     wsMastSeg(g, WS_NULL, m.x, -36, m.top - 9, h, h * .86);
     wsMastSeg(g, WS_NULL, m.x - 1.7, m.top + 2, m.ct - 7, h * .62, h * .5);
     wsMastSeg(g, WS_NULL, m.x - 2.8, m.ct + 1, m.tr, h * .38, h * .26);
   }
   g.fill();
   g.fillStyle = shipTn(WSM_MAST); g.beginPath();
-  for (const m of WS_MASTS) {
-    const h = m.w / 2;
+  for (let j = 0; j < 3; j++) {
+    const m = WS_MASTS[j], h = m.w / 2;
     wsMastSeg(WS_NULL, g, m.x, -36, m.top - 9, h, h * .86);
     wsMastSeg(WS_NULL, g, m.x - 1.7, m.top + 2, m.ct - 7, h * .62, h * .5);
     wsMastSeg(WS_NULL, g, m.x - 2.8, m.ct + 1, m.tr, h * .38, h * .26);
   }
   g.fill();
   g.fillStyle = shipTn(WSM_BLACK); g.beginPath();
-  for (const m of WS_MASTS) {
-    const h = m.w / 2;
+  for (let j = 0; j < 3; j++) {
+    const m = WS_MASTS[j], h = m.w / 2;
     g.rect(m.x - h * .86, m.top - 9.5, h * 1.72, 9.5);                  // lower masthead
     g.rect(m.x - 1.7 - h * .5, m.ct - 7.5, h, 7.5);                      // topmast head
     g.rect(m.x - h * .9 - 1, m.top - 11, h * 1.8 + 1.6, 1.8);            // caps
@@ -340,54 +371,39 @@ function wsPaintRig(g, det, res, furled) {
   // spanker gaff and boom on the mizzen
   wsSpar(g, 74.5, -98, 120, -112, 1.5, .9); wsSpar(g, 74.5, -42, 150, -44, 1.9, 1.2);
   // standing rigging in front of the masts: lower shrouds, futtock and topmast shrouds, backstays
-  g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = rl; g.globalAlpha = ra; g.beginPath();
-  for (const m of WS_MASTS) {
-    const y = m.ch + wsOff(m.x);
+  g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = rl; g.globalAlpha = ga * ra; g.beginPath();
+  const fk = det ? WS_FUT4 : WS_FUT2;
+  for (let j = 0; j < 3; j++) {
+    const m = WS_MASTS[j];
     for (let i = 0; i < 4; i++) { if (!det && (i === 1 || i === 2)) continue; const tx = m.x + (i - 1.5) * 1.4; g.moveTo(m.x + m.sx[i], wsRail(m.x + m.sx[i]) + .4); g.lineTo(tx, m.top + 1.5); }
-    for (const k of det ? [-6, -1.5, 3, 7] : [-5, 6]) { g.moveTo(m.x + k, m.top); g.lineTo(m.x - 1.7 + k * .12, m.ct + 1); }
-    if (det) { for (const k of [-4.6, 3]) { g.moveTo(m.x - 1.7 + k, m.ct + .6); g.lineTo(m.x - 2.8, m.tr + 9); } g.moveTo(m.x - 6, m.top + .5); g.lineTo(m.x - 2, m.top + 9); g.moveTo(m.x + 7, m.top + .5); g.lineTo(m.x + 2.4, m.top + 9); }
-    for (const b of det ? m.bs : [m.bs[1]]) { g.moveTo(m.x - 1.7, m.ct - 3); g.lineTo(m.x + b, wsRail(m.x + b) + .4); }
+    for (let i = 0; i < fk.length; i++) { const k = fk[i]; g.moveTo(m.x + k, m.top); g.lineTo(m.x - 1.7 + k * .12, m.ct + 1); }
+    if (det) {
+      g.moveTo(m.x - 6.3, m.ct + .6); g.lineTo(m.x - 2.8, m.tr + 9); g.moveTo(m.x + 1.3, m.ct + .6); g.lineTo(m.x - 2.8, m.tr + 9);
+      g.moveTo(m.x - 6, m.top + .5); g.lineTo(m.x - 2, m.top + 9); g.moveTo(m.x + 7, m.top + .5); g.lineTo(m.x + 2.4, m.top + 9);
+    }
+    for (let i = det ? 0 : 1; i < 2; i++) { const b = m.bs[i]; g.moveTo(m.x - 1.7, m.ct - 3); g.lineTo(m.x + b, wsRail(m.x + b) + .4); }
     if (det) { g.moveTo(m.x - 2.8, m.tr + 8); g.lineTo(m.x + m.bs[1] + 4, wsRail(m.x + m.bs[1] + 4) + .4); }
   }
   g.stroke();
   if (det >= 2) {   // ratlines across the lower and topmast shrouds
-    g.globalAlpha = .5; g.beginPath();
-    for (const m of WS_MASTS) {
-      const xa = m.x + m.sx[0], xb = m.x + m.sx[3], tA = m.x - 2.1, tB = m.x + 2.1, y0 = wsRail(m.x) - 1, y1 = m.top + 4;
+    g.globalAlpha = d2 * .5; g.beginPath();
+    for (let j = 0; j < 3; j++) {
+      const m = WS_MASTS[j], xa = m.x + m.sx[0], xb = m.x + m.sx[3], tA = m.x - 2.1, tB = m.x + 2.1, y0 = wsRail(m.x) - 1, y1 = m.top + 4;
       for (let y = y0 - 2; y > y1; y -= 2.4) { const k = (y - y0) / (m.top + 1.5 - y0); g.moveTo(xa + (tA - xa) * k, y); g.lineTo(xb + (tB - xb) * k, y); }
       for (let y = m.top - 3; y > m.ct + 4; y -= 2.2) { const k = (y - m.top) / (m.ct + 1 - m.top); g.moveTo(m.x - 6 + 4.6 * k, y); g.lineTo(m.x + 7 - 8.5 * k, y); }
     }
     g.stroke();
   }
-  g.globalAlpha = 1;
-  // yards (black, squared), with footropes, lifts and braces nearer
-  g.fillStyle = shipTn(WSM_BLACK); g.beginPath();
-  for (const m of WS_MASTS) for (let i = 0; i < 3; i++) { const y = m.yd[i * 2], hl = m.yd[i * 2 + 1], t = WS_YT[i]; wsYardPath(g, m.x - WS_YX[i], y, hl, t); }
-  g.fill();
-  g.fillStyle = shipTn(WSM_BLACK_L); g.beginPath();
-  for (const m of WS_MASTS) for (let i = 0; i < 3; i++) { const y = m.yd[i * 2], hl = m.yd[i * 2 + 1], t = WS_YT[i], x = m.x - WS_YX[i]; g.rect(x - hl * .96, y - t / 2, hl * 1.92, Math.max(.35, t * .22)); }
-  g.fill();
-  if (det >= 1) {
-    g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = rl; g.globalAlpha = .65; g.beginPath();
-    for (const m of WS_MASTS) for (let i = 0; i < 3; i++) {
-      const x = m.x - WS_YX[i], y = m.yd[i * 2], hl = m.yd[i * 2 + 1], hy = [m.top - 6, m.ct - 4, m.tr + 3][i];
-      g.moveTo(x - hl, y + .5); g.quadraticCurveTo(x - hl / 2, y + 3.4, x, y + 1.6); g.quadraticCurveTo(x + hl / 2, y + 3.4, x + hl, y + .5);   // footropes
-      g.moveTo(x, hy); g.lineTo(x - hl + .5, y - .6); g.moveTo(x, hy); g.lineTo(x + hl - .5, y - .6);                                            // lifts
-    }
-    if (det >= 2) for (const m of WS_MASTS) for (let i = 0; i < 3; i++) {                                                                       // braces, leading aft
-      const x = m.x - WS_YX[i], y = m.yd[i * 2], hl = m.yd[i * 2 + 1], tx = m === WS_MASTS[2] ? 134 : m === WS_MASTS[1] ? 70 + i * 2 : 6 + i * 3;
-      g.moveTo(x + hl, y); g.lineTo(tx, m === WS_MASTS[2] ? -52 : y + 18 + i * 6);
-    }
-    g.stroke(); g.globalAlpha = 1;
-  }
+  g.globalAlpha = ga;
   if (!furled) return;
+  wsYards(g, det, px, 1, ga, d2);
   // the furled sails: a tight bundle on every yard but the crossjack, the jibs along the jib-boom, the spanker brailed in
   g.fillStyle = shipTn(WSM_CAN_D); g.beginPath(); wsBundles(g, 0); g.fill();
   g.fillStyle = shipTn(WSM_CAN_M); g.beginPath(); wsBundles(g, 1); g.fill();
   g.fillStyle = shipTn(WSM_CAN); g.beginPath(); wsBundles(g, 2); g.fill();
   g.strokeStyle = shipTn(WSM_GASK); g.lineWidth = Math.max(.45, .6 * px); g.lineCap = 'butt'; g.beginPath();
-  for (const m of WS_MASTS) for (let i = 0; i < 3; i++) {
-    if (m === WS_MASTS[2] && i === 0) continue;
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const m = WS_MASTS[j]; if (j === 2 && i === 0) continue;
     const x = m.x - WS_YX[i], y = m.yd[i * 2], hl = m.yd[i * 2 + 1] - 2, th = WS_BT[i], n = WS_GN[i];
     for (let k = 0; k < n; k++) { const gx = x - hl + (k + .5) * (2 * hl / n); g.moveTo(gx - .5, y - th * .95 - .2); g.lineTo(gx + .6, y + .3); }
   }
@@ -395,37 +411,67 @@ function wsPaintRig(g, det, res, furled) {
   for (let k = 0; k < 7; k++) { const y = -94 + k * 7.6; g.moveTo(74.5, y); g.lineTo(78, y + .8); }
   g.stroke();
 }
-const WS_PATH = [], WS_NULL = {moveTo() {}, lineTo() {}, closePath() {}};
+// The yards (black, squared; braced round when kb < 1, so they show shorter), with their footropes and lifts, and at
+// close range the braces leading aft. Alphas relative to ga; the braces (detail 2) to d2.
+function wsYards(g, det, px, kb, ga, d2) {
+  g.fillStyle = shipTn(WSM_BLACK); g.beginPath();
+  for (let j = 0; j < 3; j++) { const m = WS_MASTS[j]; for (let i = 0; i < 3; i++) wsYardPath(g, m.x - WS_YX[i], m.yd[i * 2], m.yd[i * 2 + 1] * kb, WS_YT[i]); }
+  g.fill();
+  g.fillStyle = shipTn(WSM_BLACK_L); g.beginPath();
+  for (let j = 0; j < 3; j++) { const m = WS_MASTS[j]; for (let i = 0; i < 3; i++) { const y = m.yd[i * 2], hl = m.yd[i * 2 + 1] * kb, t = WS_YT[i], x = m.x - WS_YX[i]; g.rect(x - hl * .96, y - t / 2, hl * 1.92, Math.max(.35, t * .22)); } }
+  g.fill();
+  if (det < 1) return;
+  g.strokeStyle = shipTn(WSM_RIG); g.lineWidth = Math.max(.5, .62 * px); g.lineCap = 'round'; g.lineJoin = 'round'; g.globalAlpha = ga * .65; g.beginPath();
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const m = WS_MASTS[j], x = m.x - WS_YX[i], y = m.yd[i * 2], hl = m.yd[i * 2 + 1] * kb, hy = i === 0 ? m.top - 6 : i === 1 ? m.ct - 4 : m.tr + 3;
+    g.moveTo(x - hl, y + .5); g.quadraticCurveTo(x - hl / 2, y + 3.4, x, y + 1.6); g.quadraticCurveTo(x + hl / 2, y + 3.4, x + hl, y + .5);   // footropes
+    g.moveTo(x, hy); g.lineTo(x - hl + .5, y - .6); g.moveTo(x, hy); g.lineTo(x + hl - .5, y - .6);                                            // lifts
+  }
+  g.stroke();
+  if (det >= 2) {   // braces, leading aft
+    g.globalAlpha = d2 * .65; g.beginPath();
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const m = WS_MASTS[j], x = m.x - WS_YX[i], y = m.yd[i * 2], hl = m.yd[i * 2 + 1] * kb, tx = j === 2 ? 134 : j === 1 ? 70 + i * 2 : 6 + i * 3;
+      g.moveTo(x + hl, y); g.lineTo(tx, j === 2 ? -52 : y + 18 + i * 6);
+    }
+    g.stroke();
+  }
+  g.globalAlpha = ga;
+}
+const WS_NULL = {moveTo() {}, lineTo() {}, closePath() {}};
 function wsYardPath(g, x, y, hl, t) {
   g.moveTo(x - hl, y - t * .3); g.lineTo(x - hl * .3, y - t / 2); g.lineTo(x + hl * .3, y - t / 2); g.lineTo(x + hl, y - t * .3);
   g.lineTo(x + hl, y + t * .3); g.lineTo(x + hl * .3, y + t / 2); g.lineTo(x - hl * .3, y + t / 2); g.lineTo(x - hl, y + t * .3); g.closePath();
 }
 // The furled bundles: part 0 the whole shape (shade), 1 the upper two thirds, 2 the lit top.
 function wsBundles(g, part) {
-  const f0 = [0, .3, .62][part];
-  for (const m of WS_MASTS) for (let i = 0; i < 3; i++) {
-    if (m === WS_MASTS[2] && i === 0) continue;
+  const f0 = part === 0 ? 0 : part === 1 ? .3 : .62;
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const m = WS_MASTS[j]; if (j === 2 && i === 0) continue;
     const x = m.x - WS_YX[i], y = m.yd[i * 2] - WS_BY[i], hl = m.yd[i * 2 + 1] - 2, th = WS_BT[i], bunt = i < 2 ? .9 : .4;
     const top = y - th, bot = y + th * .25 - (y + th * .25 - top) * f0;
     g.moveTo(x - hl, bot); g.quadraticCurveTo(x - hl - .8, (top + bot) / 2, x - hl + 1, top + .3);
     g.quadraticCurveTo(x - hl * .3, top, x, top - bunt); g.quadraticCurveTo(x + hl * .3, top, x + hl - 1, top + .3);
     g.quadraticCurveTo(x + hl + .8, (top + bot) / 2, x + hl, bot); g.closePath();
   }
-  const dy = [0, -.4, -.8][part];
+  const dy = -.4 * part;
   g.moveTo(-214, -79.2); g.lineTo(-252, -94.8 + dy); g.lineTo(-252.5, -93); g.lineTo(-214, -77.6 + dy * .5); g.closePath();
   g.moveTo(74.2, -97); g.lineTo(77.6 + dy * .4, -96); g.lineTo(78.2 + dy * .4, -47); g.lineTo(74.2, -45); g.closePath();
 }
 // Sprites. Art.cache builds at most perFrame canvases a frame and otherwise hands back the newest canvas of the same
-// name, which after a change of light can be another state. So each painter notes what it has built (SHIP_SPR: name|state
-// -> size), and a layer whose state is neither built nor buildable this frame is drawn live for that frame instead.
-const SHIP_SPR = new Map(), SHIP_CF_OPT = {res: 1};   // CF_OPT: the crossfade options, one object reused (no allocation a frame)
-function shipSprNote(name, st, w, h) { SHIP_SPR.set(name + '|' + st, w * 65536 + h); }
-function shipSprHave(name, st, w, h) { return SHIP_SPR.get(name + '|' + st) === Math.max(1, Math.ceil(w)) * 65536 + Math.max(1, Math.ceil(h)); }
-// Make sure (name, state) exists at w x h device px: true if it is built (now or before), false if it must wait.
-function shipSprEnsure(name, st, w, h, draw) {
-  if (shipSprHave(name, st, w, h)) return true;
+// name, which after a change of light can be another state, and its LRU may free any entry. So before drawing, a layer
+// asks the cache itself whether (name, state) exists at the size it needs (ids made once: no strings built per frame);
+// a layer whose state is neither built nor buildable this frame is drawn live for that frame instead. A sprite is
+// painted at exactly res device px per unit on a canvas rounded up to whole pixels, and drawn at its own pixel size, so
+// at its bucket's zoom it lands 1:1 on the device pixels (art-spec 5.3 rule 5).
+const SHIP_CF_OPT = {res: 1};   // the crossfade options, one object reused (no allocation a frame)
+function shipIds(name) { return [name + '|0', name + '|1', name + '|2', name + '|3']; }
+function shipSprHave(ids, st, W, H) { const e = Art.cache.map.get(ids[st]); return e !== undefined && e.w === W && e.h === H; }
+// Make sure (name, state) exists at W x H device px: true if it is built (now or before), false if it must wait.
+function shipSprEnsure(name, ids, st, W, H, draw) {
+  if (shipSprHave(ids, st, W, H)) return true;
   if (Art.cache.stats().rebuildsThisFrame >= Art.cache.perFrame) return false;
-  Art.cache.get(name, st, w, h, draw); return shipSprHave(name, st, w, h);
+  Art.cache.get(name, st, W, H, draw); return shipSprHave(ids, st, W, H);
 }
 // The states that mix mx draws with: SPR_ST[0..n-1]. Between golden hour and dusk both 1 and 2 (the climbing line).
 const SHIP_SPR_ST = [0, 0];
@@ -435,58 +481,64 @@ function shipSprStates(mx) {
 }
 // The cached layers: name per (layer, detail), key = light state. Draw functions are made once, never per frame.
 const WS_NAMES = {hull: ['ws:hull:1', 'ws:hull:2.6'], rigF: ['ws:rigF:1', 'ws:rigF:2.6'], rigB: ['ws:rigB:1', 'ws:rigB:2.6']};
-const WS_DRAW = {};
+const WS_IDS = {hull: WS_NAMES.hull.map(shipIds), rigF: WS_NAMES.rigF.map(shipIds), rigB: WS_NAMES.rigB.map(shipIds)};
+const WS_DRAW = {}, WS_ZB = [1, 2.6];
 function wsDrawFn(layer, det) {
-  const k = layer + det, name = WS_NAMES[layer][det];
+  const k = layer + det;
   return WS_DRAW[k] || (WS_DRAW[k] = (g, w, h, st) => {
-    const box = layer === 'hull' ? WS_HBOX : WS_RBOX, res = w / box.w, q = shipQ;
+    const box = layer === 'hull' ? WS_HBOX : WS_RBOX, res = deviceScale() * WS_ZB[det] * .62, q = shipQ;
     g.setTransform(res, 0, 0, res, -box.x * res, -box.y * res); shipQ = st * 32;
     if (layer === 'hull') wsPaintHull(g, det, res); else wsPaintRig(g, det, res, layer === 'rigF');
-    shipQ = q; shipSprNote(name, st, w, h);
+    shipQ = q;
   });
 }
 // Draw a cached layer at mix mx; false if a state it needs is not built yet (the caller draws it live). Between
 // golden hour and dusk the light climbs instead of fading (art-spec 2.6): the golden state until mix 1.3, then the
 // dusk state from the waterline up to a line that reaches the trucks at 1.6.
 function wsLayer(c, layer, det, mx, res) {
-  const box = layer === 'hull' ? WS_HBOX : WS_RBOX, name = WS_NAMES[layer][det], draw = wsDrawFn(layer, det), W = box.w * res, H = box.h * res;
+  const box = layer === 'hull' ? WS_HBOX : WS_RBOX, name = WS_NAMES[layer][det], ids = WS_IDS[layer][det], draw = wsDrawFn(layer, det);
+  const W = Math.max(1, Math.ceil(box.w * res - 1e-6)), H = Math.max(1, Math.ceil(box.h * res - 1e-6)), bw = (W - .001) / res, bh = (H - .001) / res;
   const n = shipSprStates(mx);
-  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, SHIP_SPR_ST[i], W, H, draw)) return false;
+  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, ids, SHIP_SPR_ST[i], W, H, draw)) return false;
+  SHIP_CF_OPT.res = res;
   if (mx >= 1 && mx < 2) {
-    if (mx < 1.6) c.drawImage(Art.cache.get(name, 1, W, H, draw), box.x, box.y, box.w, box.h);
-    if (mx > 1.3) {
-      const B = Art.cache.get(name, 2, W, H, draw), k = B.height / box.h;
-      const yl = mx >= 1.6 ? box.y : lerp(6, -262, (mx - 1.3) / .3), sy = Math.max(0, Math.min(B.height - 1, Math.floor((yl - box.y) * k)));
-      c.drawImage(B, 0, sy, B.width, B.height - sy, box.x, box.y + sy / k, box.w, box.h - sy / k);
+    if (mx < 1.6) Art.cache.crossfade(c, name, 1, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
+    if (mx >= 1.6) Art.cache.crossfade(c, name, 2, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
+    else if (mx > 1.3) {
+      const B = Art.cache.get(name, 2, W, H, draw);
+      const yl = lerp(6, -262, (mx - 1.3) / .3), sy = Math.max(0, Math.min(H - 1, Math.floor((yl - box.y) * res)));
+      c.drawImage(B, 0, sy, W, H - sy, box.x, box.y + sy / res, bw, bh - sy / res);
     }
     return true;
   }
-  SHIP_CF_OPT.res = res; Art.cache.crossfade(c, name, mx, box.x, box.y, box.w, box.h, draw, SHIP_CF_OPT);
+  Art.cache.crossfade(c, name, mx, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
   return true;
 }
 // Live square sails (0 < sail <= 1): loosed, they hang in folds below the yards, deeper as sail grows; sheeted home
-// (.6, 1], topsails first, then courses and topgallants, they drop to their feet and fill with a belly toward the bow.
+// (.6, 1], topsails first, then courses and topgallants, they drop to their feet. Under way she stands out to the left
+// and away, close-hauled into the north wind that streams her flags to the right (art-spec 1.6, the master wind rule):
+// the yards are braced sharp up, so they show shorter, and the canvas fills with a belly aft (to screen right).
 const WS_SAILS = [];   // [mast, yard index, foot y, foot half-length, order (0 topsail, 1 course/topgallant)]
 for (const [mi, yi, fy, fh, o] of [[0, 0, -50, 35, 1], [0, 1, -112, 32, 0], [0, 2, -167, 23, 1], [1, 0, -54, 39, 1], [1, 1, -122, 36, 0], [1, 2, -184, 26.5, 1], [2, 1, -92, 24.5, 0], [2, 2, -142, 19, 1]]) WS_SAILS.push({m: WS_MASTS[mi], yi, fy, fh, o});
 // One square sail's shape for the current sail state into WS_SG: head x, head y, head half-length, foot y, foot
-// half-length, belly (toward the bow), f (0 hanging in folds .. 1 sheeted home).
+// half-length, belly (aft), f (0 hanging in folds .. 1 sheeted home). kb: the yards' brace factor (1 square).
 const WS_SG = new Float32Array(7);
-function wsSailGeom(q, set, hang) {
-  const m = q.m, x = m.x - WS_YX[q.yi], y = m.yd[q.yi * 2] + .8, hl = m.yd[q.yi * 2 + 1] - .6;
+function wsSailGeom(q, set, hang, kb) {
+  const m = q.m, x = m.x - WS_YX[q.yi], y = m.yd[q.yi * 2] + .8, hl = (m.yd[q.yi * 2 + 1] - .6) * kb;
   const f = q.o === 0 ? shipSmooth01(set / .55) : shipSmooth01((set - .35) / .65), full = q.fy - y;
-  WS_SG[0] = x; WS_SG[1] = y; WS_SG[2] = hl; WS_SG[3] = y + lerp(full * .42 * hang, full, f); WS_SG[4] = lerp(hl * .82, q.fh, f); WS_SG[5] = f * (4 + q.yi * .6); WS_SG[6] = f;
+  WS_SG[0] = x; WS_SG[1] = y; WS_SG[2] = hl; WS_SG[3] = y + lerp(full * .42 * hang, full, f); WS_SG[4] = lerp(hl * .82, q.fh * kb, f); WS_SG[5] = f * (2.4 + q.yi * .4); WS_SG[6] = f;
 }
 // A point on the sail's column u (0 = the forward edge .. 1 = the after edge) at tt (0 head .. 1 foot), into WS_SP.
 const WS_SP = {x: 0, y: 0};
 function wsSailPt(u, tt) {
   const x = WS_SG[0], y = WS_SG[1], hl = WS_SG[2], yb = WS_SG[3], fh = WS_SG[4], b = WS_SG[5];
-  const xt = x - hl + 2 * hl * u, xb = x - b * .2 - fh + 2 * fh * u, xc = (xt + xb) / 2 - b * (1.05 - .75 * u) - (1 - WS_SG[6]) * (u - .5) * 1.5;
+  const xt = x - hl + 2 * hl * u, xb = x + b * .25 - fh + 2 * fh * u, xc = (xt + xb) / 2 + b * (.3 + .8 * u) - (1 - WS_SG[6]) * (u - .5) * 1.5;
   const a = (1 - tt) * (1 - tt), m = 2 * (1 - tt) * tt, e = tt * tt;
   WS_SP.x = a * xt + m * xc + e * xb; WS_SP.y = a * y + m * (y + yb) / 2 + e * yb; return WS_SP;
 }
 // The region of the sail between columns u0 and u1 (the foot scalloped while it hangs in folds).
 function wsSailBand(c, u0, u1, d) {
-  const yb = WS_SG[3], f = WS_SG[6];
+  const f = WS_SG[6];
   wsSailPt(u0, 0); c.moveTo(WS_SP.x, WS_SP.y + d * .3); wsSailPt(u1, 0); c.lineTo(WS_SP.x, WS_SP.y + d * .3);
   for (let i = 1; i <= 4; i++) { wsSailPt(u1, i / 4); c.lineTo(WS_SP.x, WS_SP.y - (i === 4 ? d : 0)); }
   const nf = 4;
@@ -494,36 +546,37 @@ function wsSailBand(c, u0, u1, d) {
   for (let i = 3; i >= 1; i--) { wsSailPt(u0, i / 4); c.lineTo(WS_SP.x, WS_SP.y); }
   c.closePath();
 }
-// Live sails (0 < sail <= 1, N11): loosed, the square sails hang in folds below the yards, deeper as sail grows;
-// sheeted home (.6, 1], topsails first, then courses and topgallants, they drop to their feet and fill with a belly
-// toward the bow. The jib, fore topmast staysail and spanker set with the topsails, behind the square sails. Each
-// square sail in three tones (the forward side turning away from the light in shade, the body, the lit after side),
-// with the shadow under its yard, the seams of its cloths, reef bands and the bolt rope along the foot.
+// The yards' brace factor for a sheeted-home fraction set: square at anchor, braced sharp up under way.
+function wsBrace(set) { return 1 - .14 * shipSmooth01(set); }
+// Live sails (0 < sail <= 1, N11). The jib, fore topmast staysail and spanker set with the topsails, behind the square
+// sails. Each square sail in three tones (the forward side turning away from the light in shade, the body, the lit
+// after side), with the shadow under its yard, the seams of its cloths, reef bands and the bolt rope along the foot;
+// then the yards themselves (live while sail is set, braced as she gets under way) and the lower shrouds outboard.
 function wsSails(c, w, t, det, px) {
-  const s = clamp(w.sail, 0, 1); if (s <= 0) return;
-  const set = s > .6 ? (s - .6) / .4 : 0, hang = Math.min(1, s / .6);
+  const s = clamp(w.sail, 0, 1); if (!(s > 0)) return;
+  const set = s > .6 ? (s - .6) / .4 : 0, hang = Math.min(1, s / .6), kb = wsBrace(set), ga = c.globalAlpha;
   if (set > 0) wsForeAft(c, shipSmooth01(set), det, px);
   for (let pass = 0; pass < 3; pass++) {
     c.fillStyle = shipTn(pass === 0 ? WSM_CAN_F : pass === 1 ? WSM_CAN_M : WSM_CAN); c.beginPath();
     for (let i = 0; i < WS_SAILS.length; i++) {
-      wsSailGeom(WS_SAILS[i], set, hang); if (WS_SG[3] - WS_SG[1] < .8) continue;
+      wsSailGeom(WS_SAILS[i], set, hang, kb); if (WS_SG[3] - WS_SG[1] < .8) continue;
       if (pass === 0) wsSailBand(c, 0, 1, 0); else if (pass === 1) wsSailBand(c, .26, 1, .5); else wsSailBand(c, .56, .95, .9);
     }
     c.fill();
   }
   c.lineWidth = Math.max(.4, .55 * px); c.lineCap = 'butt';
   // the shadow under each yard, the bolt rope along the foot
-  c.strokeStyle = shipTn(WSM_CAN_F); c.globalAlpha = .9; c.beginPath();
+  c.strokeStyle = shipTn(WSM_CAN_F); c.globalAlpha = ga * .9; c.beginPath();
   for (let i = 0; i < WS_SAILS.length; i++) {
-    wsSailGeom(WS_SAILS[i], set, hang); if (WS_SG[3] - WS_SG[1] < .8) continue;
+    wsSailGeom(WS_SAILS[i], set, hang, kb); if (WS_SG[3] - WS_SG[1] < .8) continue;
     c.moveTo(WS_SG[0] - WS_SG[2] + .4, WS_SG[1] + .5); c.lineTo(WS_SG[0] + WS_SG[2] - .4, WS_SG[1] + .5);
     if (WS_SG[6] > .5) for (let k = 0; k <= 6; k++) { wsSailPt(k / 6, 1); k ? c.lineTo(WS_SP.x, WS_SP.y - .35) : c.moveTo(WS_SP.x, WS_SP.y - .35); }
   }
   c.stroke();
   if (det >= 1) {   // the cloths' seams, and the folds while they hang; reef bands on the topsails and courses
-    c.strokeStyle = shipTn(WSM_CAN_D); c.globalAlpha = .32; c.beginPath();
+    c.strokeStyle = shipTn(WSM_CAN_D); c.globalAlpha = ga * .32; c.beginPath();
     for (let i = 0; i < WS_SAILS.length; i++) {
-      const q = WS_SAILS[i]; wsSailGeom(q, set, hang); if (WS_SG[3] - WS_SG[1] < 2) continue;
+      const q = WS_SAILS[i]; wsSailGeom(q, set, hang, kb); if (WS_SG[3] - WS_SG[1] < 2) continue;
       const n = Math.max(5, Math.round(WS_SG[2] / 2.2));
       for (let k = 1; k < n; k++) { const u = k / n; wsSailPt(u, 0); c.moveTo(WS_SP.x, WS_SP.y + .6); for (let j = 1; j <= 4; j++) { wsSailPt(u, j / 4); c.lineTo(WS_SP.x + (1 - WS_SG[6]) * Math.sin(k * 2.3 + j + t * .7) * .35, WS_SP.y - (j === 4 ? .5 : 0)); } }
       if (WS_SG[6] > .5 && q.yi < 2) for (let r = 1, nr = q.yi === 1 ? 3 : 1; r <= nr; r++) {
@@ -532,14 +585,16 @@ function wsSails(c, w, t, det, px) {
     }
     c.stroke();
   }
+  c.globalAlpha = ga;
+  wsYards(c, det, px, kb, ga, ga * WS_D2A);
   // the lower shrouds pass outboard of the courses: drawn again over the canvas
-  c.strokeStyle = shipTn(WSM_RIG); c.lineWidth = Math.max(.5, .62 * px); c.globalAlpha = det ? .78 : .55; c.lineCap = 'round'; c.beginPath();
+  c.strokeStyle = shipTn(WSM_RIG); c.lineWidth = Math.max(.5, .62 * px); c.globalAlpha = ga * (det ? .78 : .55); c.lineCap = 'round'; c.beginPath();
   for (let j = 0; j < 3; j++) {
     const m = WS_MASTS[j];
     for (let i = 0; i < 4; i++) { if (!det && (i === 1 || i === 2)) continue; const sx = m.x + m.sx[i]; c.moveTo(sx, wsRail(sx) + .4); c.lineTo(m.x + (i - 1.5) * 1.4, m.top + 1.5); }
   }
   c.stroke();
-  c.globalAlpha = 1;
+  c.globalAlpha = ga;
 }
 // The jib and fore topmast staysail on their stays, and the spanker abaft the mizzen, set (f 0..1).
 function wsForeAft(c, f, det, px) {
@@ -554,46 +609,64 @@ function wsForeAft(c, f, det, px) {
   c.moveTo(-236, -88); c.lineTo(lerp(-224, -118, f), lerp(-82, -196, f)); c.quadraticCurveTo(lerp(-212, -162, f), lerp(-78, -110, f), lerp(-222, -176, f), lerp(-78, -76, f)); c.closePath();
   c.moveTo(lerp(78, 96, f), lerp(-97, -104, f)); c.lineTo(lerp(80, 117, f), lerp(-99, -110, f)); c.quadraticCurveTo(lerp(83, 135, f), lerp(-72, -76, f), lerp(80, 144, f), -46.5); c.lineTo(lerp(78, 104, f), -46); c.closePath();
   c.fill();
-  if (det >= 1 && f > .3) {   // seams: the head sails' cloths run square to their leeches, the spanker's up and down
-    c.strokeStyle = shipTn(WSM_CAN_D); c.lineWidth = Math.max(.4, .55 * px); c.globalAlpha = .3 * f; c.beginPath();
+  if (det >= 1 && f > .3) {   // seams: the head sails' cloths run square to their leeches; the spanker's from the gaff to the boom
+    const ga = c.globalAlpha, px2 = lerp(80, 119, f), py2 = lerp(-99, -111, f), bx2 = lerp(80, 149, f);
+    c.strokeStyle = shipTn(WSM_CAN_D); c.lineWidth = Math.max(.4, .55 * px); c.globalAlpha = ga * .3 * f; c.beginPath();
     for (let k = 1; k < 9; k++) { const g = k / 9; c.moveTo(lerp(-240, -113.5, g), lerp(-88.7, -206, g)); c.lineTo(lerp(-240, -148, g) + 6 * g, lerp(-88.7, -63, g) - 2 * g); }
-    for (let k = 1; k < 8; k++) { const g = k / 8, xx = lerp(76, 147, g); c.moveTo(xx, lerp(-97.5, -111, g) + 1); c.lineTo(xx + 1.5 * g, -46); }
-    c.stroke(); c.globalAlpha = 1;
+    for (let k = 1; k < 8; k++) { const g = k / 8; c.moveTo(lerp(75.5, px2, g), lerp(-97, py2, g) + 1); c.lineTo(lerp(75.5, bx2, g), -46); }
+    c.stroke(); c.globalAlpha = ga;
   }
 }
-// The Red Ensign at the stern staff and the commission pennant at the main truck, both streaming to screen right
-// (art-spec 1.11; H16). cpx: device px per ship unit, for the canton's detail.
-function wsFlags(c, w, t, cpx) {
-  const dir = S.wind && S.wind.x < 0 ? -1 : 1;
+// The 1801 Union (art-spec 1.11; bible 8.4) in canton space (0, 0)-(A, 1), A = width / height, so that every width is
+// a share of the canton's height. cw: the canton's width in device px, for the detail tiers: from 10 px the full Union,
+// St Patrick's saltire counterchanged (the broad white above the red in the upper hoist quarter); 6-10 px a thin red
+// saltire; 3-6 px blue, a white X, a white + and a red +; under 3 px a blue block. Three fills, clipped to the canton.
+function shipQuad(c, ax, ay, bx, by, ox, oy) {   // the quad a, b, b + o, a + o, always wound the same way (nonzero fill)
+  if ((bx - ax) * oy - (by - ay) * ox > 0) { c.moveTo(ax, ay); c.lineTo(bx, by); c.lineTo(bx + ox, by + oy); c.lineTo(ax + ox, ay + oy); }
+  else { c.moveTo(ax, ay); c.lineTo(ax + ox, ay + oy); c.lineTo(bx + ox, by + oy); c.lineTo(bx, by); }
+  c.closePath();
+}
+function shipUnion(c, A, cw) {
+  c.fillStyle = shipTn(WSM_BLUE); c.fillRect(0, 0, A, 1);
+  if (cw < 3) return;
+  // n: the normal of the diagonal (0, 0)-(A, 1), pointing down and to the hoist; m: of (0, 1)-(A, 0), down and to the fly
+  const l = Math.hypot(A, 1), nx = -1 / l, ny = A / l, mx = 1 / l, my = A / l, h = A / 2;
+  c.save(); c.beginPath(); c.rect(0, 0, A, 1); c.clip();
+  c.fillStyle = shipTn(WSM_WHITE); c.beginPath();
+  shipQuad(c, -.1 * nx, -.1 * ny, A - .1 * nx, 1 - .1 * ny, .2 * nx, .2 * ny);          // St Andrew's white saltire, .2 wide
+  shipQuad(c, -.1 * mx, 1 - .1 * my, A - .1 * mx, -.1 * my, .2 * mx, .2 * my);
+  c.rect(0, .5 - 1 / 6, A, 1 / 3); c.rect(h - 1 / 6, 0, 1 / 3, 1);                       // St George's white border
+  c.fill();
+  c.fillStyle = shipTn(WSM_GEORGE); c.beginPath();
+  if (cw >= 10) {   // St Patrick's red saltire, .067 wide, on one side of each half-diagonal: 180-degree symmetric
+    shipQuad(c, 0, 0, h, .5, .067 * nx, .067 * ny);       // upper hoist: below its diagonal
+    shipQuad(c, h, .5, A, 1, -.067 * nx, -.067 * ny);     // lower fly: above
+    shipQuad(c, h, .5, A, 0, -.067 * mx, -.067 * my);     // upper fly: above
+    shipQuad(c, 0, 1, h, .5, .067 * mx, .067 * my);       // lower hoist: below
+  } else if (cw >= 6) {   // small: a thin red saltire on the white one
+    shipQuad(c, -.034 * nx, -.034 * ny, A - .034 * nx, 1 - .034 * ny, .067 * nx, .067 * ny);
+    shipQuad(c, -.034 * mx, 1 - .034 * my, A - .034 * mx, -.034 * my, .067 * mx, .067 * my);
+  }
+  c.rect(0, .4, A, .2); c.rect(h - .1, 0, .2, 1);                                         // St George's red cross, .2 wide
+  c.fill();
+  c.restore();
+}
+// The Red Ensign and the commission pennant, both streaming to screen right (art-spec 1.11; H16). At anchor the ensign
+// flies from the stern staff (GEO.SHIP_PTS.STERN_STAFF); as she sheets her sails home it is hauled down there and
+// hoisted to the spanker gaff's peak, where a ship under way wore it. cpx: device px per ship unit; set: the sheeted-home
+// fraction (0 at anchor). Alphas relative to the context's own.
+const WS_PEAK = {x: 120.6, y: -111.6}, WS_FLAG = new Float32Array(15), WS_PEN = new Float32Array(22);
+function wsFlags(c, w, t, cpx, set) {
+  const dir = S.wind && S.wind.x < 0 ? -1 : 1, ga = c.globalAlpha;
   if (w.ensign !== false) {
-    const hx = 142.6, hy = -80.5, fw = 26 * dir, fh = 13, ph = t * Math.PI * 2 * .7;
-    const E = WS_FLAG;
-    for (let i = 0; i <= 4; i++) { const f = i / 4, wv = Math.sin(ph - i * 1.25) * 1.8 * f, droop = 2.6 * f * f; E[i * 3] = hx + fw * f * (1 - .04 * Math.abs(Math.sin(ph - i))); E[i * 3 + 1] = hy + wv + droop; E[i * 3 + 2] = hy + fh + wv + droop * .7; }
-    c.fillStyle = shipTn(WSM_RED); c.beginPath(); c.moveTo(E[0], E[1]);
-    for (let i = 1; i <= 4; i++) c.lineTo(E[i * 3], E[i * 3 + 1]);
-    for (let i = 4; i >= 0; i--) c.lineTo(E[i * 3], E[i * 3 + 2]);
-    c.fill();
-    c.fillStyle = shipTn(WSM_RED_D); c.globalAlpha = .55; c.beginPath();   // the fold in shadow
-    for (let i = 1; i < 4; i++) if (Math.cos(t * Math.PI * 2 * .7 - i * 1.25) < -.2) { c.moveTo(E[i * 3], E[i * 3 + 1]); c.lineTo(E[i * 3 + 3], E[i * 3 + 4]); c.lineTo(E[i * 3 + 3], E[i * 3 + 5]); c.lineTo(E[i * 3], E[i * 3 + 2]); c.closePath(); }
-    c.fill(); c.globalAlpha = 1;
-    // the canton: the 1801 Union in the upper hoist quarter, drawn in the quad (hoist top, half-way top, mid-height)
-    const ax = E[0], ay = E[1], bx = E[6], by = E[7], dxv = 0, dyv = fh / 2, cw = Math.abs(bx - ax) * cpx;
-    c.save(); c.transform(bx - ax, by - ay, dxv, dyv, ax, ay);
-    c.fillStyle = shipTn(WSM_BLUE); c.fillRect(0, 0, 1, 1);
-    if (cw >= 3) {
-      c.lineCap = 'butt';
-      c.strokeStyle = shipTn(WSM_WHITE); c.lineWidth = .2; c.beginPath(); c.moveTo(0, 0); c.lineTo(1, 1); c.moveTo(1, 0); c.lineTo(0, 1); c.stroke();
-      if (cw >= 10) {   // St Patrick's red saltire, counterchanged
-        c.strokeStyle = shipTn(WSM_GEORGE); c.lineWidth = .067; c.beginPath(); c.moveTo(0, .03); c.lineTo(.5, .53); c.moveTo(.5, .47); c.lineTo(1, .97); c.moveTo(1, .03); c.lineTo(.5, .53); c.moveTo(.5, .47); c.lineTo(0, .97); c.stroke();
-      }
-      c.fillStyle = shipTn(WSM_WHITE); c.fillRect(0, .333, 1, .334); c.fillRect(.4, 0, .2, 1);
-      c.fillStyle = shipTn(WSM_GEORGE); c.fillRect(0, .4, 1, .2); c.fillRect(.44, 0, .12, 1);
-    }
-    c.restore();
+    const down = shipSmooth01((set - .1) / .3), up = shipSmooth01((set - .5) / .4), St = GEO.SHIP_PTS.STERN_STAFF;
+    if (down < 1) { c.globalAlpha = ga * (1 - down); wsEnsign(c, St.x + .6, St.y - .5 + down * 12, t, cpx, dir); }
+    if (up > 0) { c.globalAlpha = ga * up; wsEnsign(c, WS_PEAK.x, WS_PEAK.y + (1 - up) * 16, t + .37, cpx, dir); }
+    c.globalAlpha = ga;
   }
   // the pennant: red, St George's cross on white at the hoist, 70 long, tapering from 3 to .5
-  const P0 = WS_PEN, n = 10, ph = t * Math.PI * 2 * 1.05;
-  for (let i = 0; i <= n; i++) { const f = i / n, wv = Math.sin(ph - i * .85) * 3.2 * f + Math.sin(ph * .43 - i * .4) * 1.2 * f, droop = 7 * f * f; P0[i * 2] = 9 + 70 * f * dir * (1 - .03 * f); P0[i * 2 + 1] = -257 + wv + droop; }
+  const T = GEO.SHIP_PTS.MAIN_TRUCK, P0 = WS_PEN, n = 10, ph = t * Math.PI * 2 * 1.05;
+  for (let i = 0; i <= n; i++) { const f = i / n, wv = Math.sin(ph - i * .85) * 3.2 * f + Math.sin(ph * .43 - i * .4) * 1.2 * f, droop = 7 * f * f; P0[i * 2] = T.x + 1 + 70 * f * dir * (1 - .03 * f); P0[i * 2 + 1] = T.y + 1 + wv + droop; }
   c.fillStyle = shipTn(WSM_RED); c.beginPath(); c.moveTo(P0[0], P0[1] - 1.5);
   for (let i = 1; i <= n; i++) c.lineTo(P0[i * 2], P0[i * 2 + 1] - lerp(1.5, .25, i / n));
   for (let i = n; i >= 0; i--) c.lineTo(P0[i * 2], P0[i * 2 + 1] + lerp(1.5, .25, i / n));
@@ -601,7 +674,49 @@ function wsFlags(c, w, t, cpx) {
   c.fillStyle = shipTn(WSM_WHITE); c.fillRect(P0[0], P0[1] - 1.55, 5 * dir, 3.1);
   if (cpx * 3 >= 3) { c.fillStyle = shipTn(WSM_GEORGE); c.fillRect(P0[0], P0[1] - .4, 5 * dir, .8); c.fillRect(P0[0] + 2.1 * dir, P0[1] - 1.55, .8 * dir, 3.1); }
 }
-const WS_FLAG = new Float32Array(15), WS_PEN = new Float32Array(22);
+// One Red Ensign, 26 x 13, its hoist's top at (hx, hy), streaming with a 3-segment wave at 0.7 Hz (art-spec 1.8).
+function wsEnsign(c, hx, hy, t, cpx, dir) {
+  const fw = 26 * dir, fh = 13, ph = t * Math.PI * 2 * .7, E = WS_FLAG;
+  for (let i = 0; i <= 4; i++) { const f = i / 4, wv = Math.sin(ph - i * 1.25) * 1.8 * f, droop = 2.6 * f * f; E[i * 3] = hx + fw * f * (1 - .04 * Math.abs(Math.sin(ph - i))); E[i * 3 + 1] = hy + wv + droop; E[i * 3 + 2] = hy + fh + wv + droop * .7; }
+  // the field (its top edge runs straight over the canton)
+  c.fillStyle = shipTn(WSM_RED); c.beginPath(); c.moveTo(E[0], E[1]); c.lineTo(E[6], E[7]); c.lineTo(E[9], E[10]); c.lineTo(E[12], E[13]);
+  for (let i = 4; i >= 0; i--) c.lineTo(E[i * 3], E[i * 3 + 2]);
+  c.fill();
+  // the canton: the 1801 Union in the upper hoist quarter, in the quad (hoist top, half-way top, mid-height)
+  const ax = E[0], ay = E[1], bx = E[6], by = E[7], A = Math.abs(bx - ax) / (fh / 2);
+  c.save(); c.transform((bx - ax) / A, (by - ay) / A, 0, fh / 2, ax, ay); shipUnion(c, A, Math.abs(bx - ax) * cpx); c.restore();
+  wsFolds(c, ph, cpx * 26 >= 40);   // over the canton too: the bunting folds as one
+}
+// The ensign's folds (WS_FLAG): soft bands that follow the wave, shadow in the troughs and a sheen on the crests,
+// over the field and the canton alike. Close up, 12 slices in five steps of tone (one fill per step); otherwise one
+// shadow per trough in 4 slices.
+const WSM_FOLD = shipMat('#1a1820', 1, 0, ['#1a1820', '#1a1820', '#1a1820', '#1a1820']);
+const WS_FOLD_A = [.34, .22, .11, .07, .14];   // shadow (deep to light), then sheen (soft to bright)
+function wsFlagAt(u, bottom) {   // the edge point at column u (0..4) into WS_SP; the top edge is straight over the canton
+  const E = WS_FLAG;
+  if (!bottom && u <= 2) { WS_SP.x = lerp(E[0], E[6], u / 2); WS_SP.y = lerp(E[1], E[7], u / 2); return; }
+  const i = Math.min(3, Math.floor(u)), f = u - i, o = bottom ? 2 : 1;
+  WS_SP.x = lerp(E[i * 3], E[i * 3 + 3], f); WS_SP.y = lerp(E[i * 3 + o], E[i * 3 + 3 + o], f);
+}
+function wsFoldLevel(s, big) {   // the tone step for a slice whose wave term is s (-1 trough .. 1 crest), or -1 for none
+  if (!big) return s < -.2 ? 0 : -1;
+  return s < -.6 ? 0 : s < -.3 ? 1 : s < -.06 ? 2 : s > .62 ? 4 : s > .3 ? 3 : -1;
+}
+function wsFolds(c, ph, big) {
+  const ga = c.globalAlpha, n = big ? 12 : 4;
+  for (let lv = 0; lv < (big ? 5 : 1); lv++) {
+    let any = false;
+    for (let j = 0; j < n; j++) {
+      const u0 = j * 4 / n, u1 = (j + 1) * 4 / n, um = (u0 + u1) / 2, s = Math.cos(ph - um * 1.25) * Math.min(1, .25 + um / 1.4);
+      if (wsFoldLevel(s, big) !== lv) continue;
+      if (!any) { any = true; c.fillStyle = shipTn(lv >= 3 ? WSM_WHITE : WSM_FOLD); c.globalAlpha = ga * (big ? WS_FOLD_A[lv] : .3); c.beginPath(); }
+      wsFlagAt(u0, false); c.moveTo(WS_SP.x, WS_SP.y); wsFlagAt(u1, false); c.lineTo(WS_SP.x, WS_SP.y);
+      wsFlagAt(u1, true); c.lineTo(WS_SP.x, WS_SP.y); wsFlagAt(u0, true); c.lineTo(WS_SP.x, WS_SP.y); c.closePath();
+    }
+    if (any) c.fill();
+  }
+  c.globalAlpha = ga;
+}
 // The anchor cable: riding (1) from the hawse to the water at (-168, 0); heaving in, it shortens to up and down;
 // at 0 the anchor hangs catted at the cathead.
 function wsCable(c, w, px) {
@@ -620,19 +735,19 @@ function wsCable(c, w, px) {
   c.fillStyle = shipTn(WSM_BLACK); c.beginPath(); c.moveTo(-149.8, -27.6); c.lineTo(-150.4, -29.6); c.lineTo(-148.4, -28.2); c.moveTo(-140.6, -28.9); c.lineTo(-140.4, -31); c.lineTo(-142, -29.2); c.fill();
 }
 // The recall gun (N10): the port opens for 2 s (the inside of the raised lid red, the muzzle out) and a 6 px flash
-// shows for 80 ms. Its smoke is five particles made by shipsUpdate.
+// shows for 80 ms. Its smoke is five particles made by shipsUpdate. A W without a gun (a card's own W) shows none.
 function wsGun(c, w) {
-  const g = w.gun.t; if (!(g >= 0) || g >= 2) return;
-  const G = GEO.SHIP_PTS.GUN, y0 = -25.5 + wsOff(G.x), op = shipSmooth01(g / .12) * (1 - shipSmooth01((g - 1.7) / .3));
-  c.fillStyle = '#0d0d0d'; c.fillRect(G.x - 2.5, y0, 5, 4.5);
+  const g = w.gun ? w.gun.t : -1; if (!(g >= 0) || g >= 2) return;
+  const G = GEO.SHIP_PTS.GUN, y0 = -25.5 + wsOff(G.x), op = shipSmooth01(g / .12) * (1 - shipSmooth01((g - 1.7) / .3)), ga = c.globalAlpha;
+  c.fillStyle = shipTn(WSM_PORT_IN); c.fillRect(G.x - 2.5, y0, 5, 4.5);
   c.fillStyle = shipTn(WSM_PORT_RED); c.beginPath(); c.moveTo(G.x - 2.5, y0); c.lineTo(G.x + 2.5, y0); c.lineTo(G.x + 2.5 + op * .8, y0 - 4.4 * op); c.lineTo(G.x - 2.5 + op * .8, y0 - 4.4 * op); c.fill();
-  c.fillStyle = '#111111'; c.fillRect(G.x - 1.4, y0 + 1.1, 2.8, 2.4);
+  c.fillStyle = shipTn(WSM_MUZZLE); c.fillRect(G.x - 1.4, y0 + 1.1, 2.8, 2.4);
   if (g < .08) {
     const a = 1 - g / .08 * .6, r = 5;
-    c.globalAlpha *= a; c.fillStyle = '#ffe27a'; c.beginPath();
+    c.globalAlpha = ga * a; c.fillStyle = shipTn(WSM_FLASH); c.beginPath();
     for (let i = 0; i < 10; i++) { const an = i / 10 * Math.PI * 2, rr2 = i % 2 ? r * .45 : r * (1 + hash(i) * .4); c.lineTo(G.x + Math.cos(an) * rr2, y0 + 2.2 + Math.sin(an) * rr2 * .8); }
-    c.fill(); c.fillStyle = '#fff8dc'; c.beginPath(); c.arc(G.x, y0 + 2.2, r * .42, 0, Math.PI * 2); c.fill();
-    c.globalAlpha /= a;
+    c.fill(); c.fillStyle = shipTn(WSM_FLASH_C); c.beginPath(); c.arc(G.x, y0 + 2.2, r * .42, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = ga;
   }
 }
 // Deck figures (z >= 2): seamen along the rail and marines on the quarterdeck, shown head and shoulders above the
@@ -668,157 +783,260 @@ function wsOfficer(c, P, t, w, live, hb) {
     drawFigure(c, P, t, f);
   } else drawFigureSprite(c, figureSprite('lieutenant', k > 0 ? 'spyglass' : 'stand', Math.round(k * 7), 2, 'side', hb), O.x, O.y, 10, a, 1);
 }
-// Bow wave and wake while she moves (vx world px/s; − = moving left, bow first).
-function wsWake(c, w, px) {
-  const v = Math.abs(w.vx || 0); if (v < .5) return;
-  const k = Math.min(1, v / 25), fwd = (w.vx || 0) < 0;
-  c.fillStyle = shipTn(WSM_FOAM); c.globalAlpha *= .85; c.beginPath();
-  if (fwd) { c.moveTo(-146.5, -1.5); c.quadraticCurveTo(-152 - 8 * k, -2.5 - 3 * k, -160 - 14 * k, 1.2); c.quadraticCurveTo(-150, 2.6, -120, 1.6); c.lineTo(-120, .6); c.quadraticCurveTo(-140, .8, -146.5, -1.5); }
-  else { c.moveTo(128, -1); c.quadraticCurveTo(140 + 6 * k, -2, 150 + 10 * k, 1); c.lineTo(120, 1.4); c.closePath(); }
+// Bow wave and wake while she moves (vx world px/s; − = moving left, bow first): a white crest piled up the cutwater
+// with a little spray, the diverging bow wave running aft and toward us, and the wake along her side.
+function wsWake(c, w, t, px) {
+  const v = Math.abs(w.vx || 0); if (!(v >= .5)) return;
+  const k = Math.min(1, v / 25), fwd = (w.vx || 0) < 0, ga = c.globalAlpha;
+  c.fillStyle = shipTn(WSM_FOAM); c.globalAlpha = ga * .85; c.beginPath();
+  if (fwd) {
+    c.moveTo(-145.6, -.6); c.quadraticCurveTo(-147.4, -3 - 2 * k, -149, -4.4 - 2 * k); c.quadraticCurveTo(-152.6 - 4 * k, -2.8 - k, -156 - 8 * k, .9);
+    c.quadraticCurveTo(-148, 2.3, -124, 1.5); c.lineTo(-124, .6); c.quadraticCurveTo(-138, .7, -145.6, -.6); c.closePath();
+    for (let i = 0; i < 3; i++) { const a = (t * 1.7 + i / 3) % 1, x = -149.6 - i * 2.4 - a * 3 * k, y = -5 - 2 * k + a * a * 4, r = (.95 - .2 * i) * (1 - a * .5); c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2); }
+  } else { c.moveTo(128, -1); c.quadraticCurveTo(140 + 6 * k, -2, 150 + 10 * k, 1); c.lineTo(120, 1.4); c.closePath(); }
   c.fill();
-  c.strokeStyle = shipTn(WSM_FOAM); c.lineWidth = Math.max(.6, .9 * px); c.globalAlpha *= .6; c.beginPath();
-  if (fwd) { c.moveTo(-110, 1.4); c.lineTo(60, 1.8); c.moveTo(90, 1.6); c.quadraticCurveTo(140, 2.4, 170 + 60 * k, 3.5 + 2 * k); }
-  c.stroke(); c.globalAlpha = 1;
+  c.strokeStyle = shipTn(WSM_FOAM); c.lineWidth = Math.max(.6, .9 * px); c.globalAlpha = ga * .5; c.beginPath();
+  if (fwd) {
+    c.moveTo(-110, 1.4); c.lineTo(60, 1.8); c.moveTo(90, 1.6); c.quadraticCurveTo(140, 2.4, 170 + 60 * k, 3.5 + 2 * k);
+    for (let i = 0; i < 3; i++) { const x = -149 + i * (9 + 4 * k), y = 1.8 + i * (1.6 + 1.2 * k); c.moveTo(x, y); c.lineTo(x + 5 + 3 * k, y + 1 + .6 * k); }   // the diverging bow wave, in broken crests
+  }
+  c.stroke(); c.globalAlpha = ga;
 }
-// Boats being hoisted out (N4), art-spec 1.8's phases of ph: 0-.2 on the booms; .2-.45 lifted on the yard tackles;
-// .45-.65 swung out over the side (×1.08) and along to her lane; .65-.9 lowered to the water (world y = SHIP.y + 6,
-// where boatXY puts a boat at p 0); .9-1 men climb down the side and file in. A cutter comes down from the quarter
-// davits. back: draw the stages still inboard (behind the bulwark), else those outboard.
+// Boats being hoisted out (N4), art-spec 1.8's phases of ph: 0-.2 on the booms; .2-.45 lifted 10 units on the
+// tackles; .45-.65 swung out over the side (x1.08) and along to her lane; .65-.9 lowered to the water (world y =
+// SHIP.y + 6, where boatXY puts a boat at p 0); .9-1 men climb down the side and file in, the oars are run out level
+// and her ensign goes up, so that she matches the story boat that takes over at ph 1. Each lane's boat lies on the
+// booms at its own place and comes off on the tackles of the two yardarms above it (the lifting pair); as she swings
+// out, the tackles of the yardarms above her lane take her weight (the lowering pair), so the falls hang near upright.
+// A cutter hangs in two quarter davits forward of the quarter windows (GEO.SHIP_PTS.DAVIT marks the after one's
+// heel) and is lowered straight down. back: draw the stages still inboard (behind the bulwark), else those outboard;
+// each boat's falls are drawn in the same pass as the boat.
 const WS_HB = {kind: 'barge', st: 'demo', fear: 0, shiver: 0, row: 0, sync: 1, crewF: 0, oars: false, ensign: false, seed: 0, rock: 0, speed: 0, phase: 0, hats: 0, marines: 2, gunCrew: 2, lieutenant: true, cox: true, small: false};
+// The yardarms the falls hang from (x, y): the fore yard's after arm, the main yard's fore and after arms, the
+// crossjack's after arm. Per lane: the stowage x on the booms, the lifting pair and the lowering pair (yardarm indices).
+const WS_YA = [GEO.SHIP_PTS.FORE_YARDARM.x, GEO.SHIP_PTS.FORE_YARDARM.y, WS_MASTS[1].x - WS_MASTS[1].yd[1], WS_MASTS[1].yd[0],
+  GEO.SHIP_PTS.MAIN_YARDARM.x, GEO.SHIP_PTS.MAIN_YARDARM.y, WS_MASTS[2].x + WS_MASTS[2].yd[1], WS_MASTS[2].yd[0]];
+const WS_LANE = [[-74, 0, 1, 0, 1], [-42, 0, 1, 1, 2], [-8, 1, 2, 2, 3]], WS_DAV_X = [71, 109], WS_DAV_Y = -55;   // the davit heads, 10-14 above the rail
 function wsHoist(c, P, t, w, back, hb, px) {
-  const sc = w.scale || .62;
-  for (const h of w.hoist) {
-    const ph = clamp(h.ph, 0, 1), cut = h.kind === 'cutter', km = h.kind === 'launch' ? 1.35 : cut ? 100 / 130 : 1;
-    const L1 = 130 * .32 * km / sc, L0 = L1 / 1.08, lx = (SHIP.x + ((h.lane | 0) - 1) * 46 - w.x) / sc, wy = (SHIP.y + 6 - w.y) / sc;
-    let x, y, L, inb;
+  const sc = w.scale || .62, ga = c.globalAlpha, lw = Math.max(.45, .6 * px);
+  for (let hi = 0; hi < w.hoist.length; hi++) {
+    const h = w.hoist[hi]; if (!h) continue;
+    const ph = clamp(h.ph || 0, 0, 1), cut = h.kind === 'cutter', km = h.kind === 'launch' ? 1.35 : cut ? 100 / 130 : 1, lane = clamp(h.lane | 0, 0, 2);
+    const L1 = 130 * .32 * km / sc, L0 = L1 / 1.08, lx = (SHIP.x + (lane - 1) * 46 - w.x) / sc, wy = (SHIP.y + 6 - w.y) / sc;
+    let x, y, L, inb, sw = 0;
     if (cut) {
-      const D = GEO.SHIP_PTS.DAVIT; inb = false;
-      x = lerp(D.x - 6, lx, shipSmooth01((ph - .4) / .5)); y = lerp(D.y - 4, wy, shipSmooth01((ph - .25) / .65)); L = lerp(L0, L1, shipSmooth01(ph / .5));
+      inb = false; const xc = (WS_DAV_X[0] + WS_DAV_X[1]) / 2;
+      x = lerp(xc, lx, shipSmooth01((ph - .9) / .1)); y = lerp(WS_DAV_Y + 7.6, wy, shipSmooth01((ph - .2) / .7)); L = L1;
     } else {
-      const bx = GEO.SHIP_PTS.BOOMS.x - 10, by = GEO.SHIP_PTS.BOOMS.y, up = shipSmooth01((ph - .2) / .25), sw = shipSmooth01((ph - .45) / .2), dn = shipSmooth01((ph - .65) / .25);
-      inb = ph < .45; x = lerp(bx, lx, sw); y = by - 10 * up + (wy - by + 10) * dn; L = lerp(L0, L1, sw);
+      const by = GEO.SHIP_PTS.BOOMS.y, up = shipSmooth01((ph - .2) / .25), dn = shipSmooth01((ph - .65) / .25);
+      sw = shipSmooth01((ph - .45) / .2);
+      inb = ph < .45; x = lerp(WS_LANE[lane][0], lx, sw); y = by - 10 * up + (wy - by + 10) * dn; L = lerp(L0, L1, sw);
     }
     if (inb !== back) continue;
-    if (!cut && ph >= .2 && ph < .9 && !back) {   // the yard tackles
-      c.strokeStyle = shipTn(WSM_RIG); c.lineWidth = Math.max(.5, .6 * px); c.globalAlpha = .8; c.beginPath();
-      const F = GEO.SHIP_PTS.FORE_YARDARM, M = GEO.SHIP_PTS.MAIN_YARDARM;
-      c.moveTo(F.x, F.y); c.lineTo(x - L * .36, y - L * .07); c.moveTo(M.x, M.y); c.lineTo(x + L * .36, y - L * .07); c.stroke(); c.globalAlpha = 1;
+    c.globalAlpha = ga;
+    if (cut) {   // the quarter davits: iron arms from the side, curving out over the water, a sheave at each head
+      c.strokeStyle = shipTn(WSM_IRON); c.lineWidth = Math.max(.9, px); c.lineCap = 'round'; c.beginPath();
+      for (let i = 0; i < 2; i++) { const dx = WS_DAV_X[i]; c.moveTo(dx - .6, -30 + wsOff(dx)); c.lineTo(dx - .6, WS_DAV_Y + 3); c.quadraticCurveTo(dx - .6, WS_DAV_Y - .6, dx + .9, WS_DAV_Y); }
+      c.stroke();
     }
-    if (cut && ph < .9 && !back) { const D = GEO.SHIP_PTS.DAVIT; c.strokeStyle = shipTn(WSM_RIG); c.lineWidth = Math.max(.5, .6 * px); c.beginPath(); c.moveTo(D.x - 9, D.y - 6); c.lineTo(x - L * .3, y - L * .07); c.moveTo(D.x + 2, D.y - 6); c.lineTo(x + L * .3, y - L * .07); c.stroke(); }
+    if (ph < .9) {   // the falls, in untarred hemp, from the blocks at the yardarms (or davits) to the slings at bow and stern
+      const sy = y - .062 * L, s0 = x - .36 * L, s1 = x + .36 * L;
+      c.strokeStyle = shipTn(WSM_HEMP); c.lineWidth = lw; c.lineCap = 'round';
+      if (cut) { c.beginPath(); wsFall(c, WS_DAV_X[0] + .9, WS_DAV_Y + .6, s0, sy); wsFall(c, WS_DAV_X[1] + .9, WS_DAV_Y + .6, s1, sy); c.stroke(); }
+      else {
+        const Ln = WS_LANE[lane];
+        for (let pr = 0; pr < 2; pr++) {
+          const a = pr === 0 ? 1 - sw : sw; if (a <= .01 || (pr === 1 && Ln[3] === Ln[1] && Ln[4] === Ln[2])) continue;
+          const ia = pr === 0 ? Ln[1] : Ln[3], ib = pr === 0 ? Ln[2] : Ln[4];
+          c.globalAlpha = ga * (Ln[3] === Ln[1] && Ln[4] === Ln[2] ? 1 : a) * .9; c.beginPath();
+          wsFall(c, WS_YA[ia * 2], WS_YA[ia * 2 + 1] + 1.5, s0, sy); wsFall(c, WS_YA[ib * 2], WS_YA[ib * 2 + 1] + 1.5, s1, sy); c.stroke();
+        }
+        c.globalAlpha = ga;
+      }
+    }
     const B = WS_HB; B.kind = h.kind || 'barge'; B.seed = (h.id | 0) & 7; B.crewF = ph < .2 ? 0 : ph < .9 ? .15 : lerp(.15, 1, (ph - .9) / .1);
-    B.marines = B.kind === 'cutter' ? 0 : 2; B.lieutenant = ph >= .95; B.cox = ph >= .2;
-    boatPaint(c, P, t, x, y, L, -90, .24, B, px * sc / sc);
+    B.marines = B.kind === 'cutter' ? 0 : 2; B.lieutenant = ph >= .95; B.cox = ph >= .2; B.oars = ph >= .9; B.ensign = ph >= .9 && !cut;
+    boatPaint(c, P, t, x, y, L, -90, .22, B, px);
     if (ph >= .9 && !back) {   // men climbing down the side
       const k = (ph - .9) / .1;
       for (let i = 0; i < 3; i++) { const f = clamp(k * 1.6 - i * .3, 0, 1); if (f <= 0 || f >= 1) continue; drawFigureSprite(c, figureSprite(i === 2 && !cut ? 'marine' : 'seaman', 'climb', Math.floor(t * 4 + i) & 7, i, 'back', hb), x + 4 + i * 3, lerp(wsRail(x) + 3, y - 2, f), 9.4, 1, 1); }
     }
   }
+  c.globalAlpha = ga;
+}
+// One tackle into the current path: the upper block at (x0, y0), the fall's two parts, the lower block and the sling's
+// two legs to the gunwale at (x1, y1).
+function wsFall(c, x0, y0, x1, y1) {
+  const bx = x1 + (x0 - x1) * .06, byy = y1 - 3.2;
+  c.moveTo(x0 - .35, y0); c.lineTo(bx - .35, byy); c.moveTo(x0 + .35, y0); c.lineTo(bx + .35, byy);
+  c.moveTo(bx - .7, byy - .5); c.lineTo(bx + .7, byy - .5); c.lineTo(bx + .7, byy + .6); c.lineTo(bx - .7, byy + .6); c.closePath();
+  c.moveTo(bx, byy + .6); c.lineTo(x1 - 1.6, y1); c.moveTo(bx, byy + .6); c.lineTo(x1 + 1.6, y1);
 }
 // The warship (contract B.2). Cached hull and rig sprites (zoom buckets 1 and 2.6) up to zoom 2.7, drawn live above;
 // sails, flags, cable, gun, boats being hoisted out and figures are live on top. reflect: a reduced pass for the
-// reflection source (no figures, a fixed light state).
-function drawWarship(c, P, t, w = S.warship, reflect) {
-  if (!w.visible || w.alpha <= 0) return;
-  const z = reflect ? reflect.z : shipZoom(c), sc = w.scale || .62, ze = z * sc / .62, live = !reflect && ze > 2.7;
-  const det = live ? 2 : ze > 1.35 ? 1 : 0, zb = det === 0 ? 1 : 2.6, hb = ze > 1.8 ? 2.6 : 1;
+// reflection source ({z, st}: no figures or flags, a fixed light state, drawn at full alpha whatever W.alpha says).
+// Everything below honors W.alpha: the helpers draw relative to the context's alpha, never to a fixed value. Below
+// alpha 1 (the departure fades her to .75) she is painted at full alpha into a scratch canvas on the same device pixels
+// and put down with one blit (wsGroup), so that parts drawn over each other (sails over spars, the hull's bands) fade
+// as one picture; past WS_GRP_MAX device pixels each part takes the alpha instead. grp: that inner pass.
+// Sharp layers use the nearest zoom bucket at or above the zoom, downscaled (art-spec 5.3): bucket 1 at zoom 1, the
+// 2.6 bucket above WS_B26 (a hair above 1, so that float noise at zoom 1 keeps the 1:1 sprite); a downscaled blit asks
+// for mipmapped smoothing so the thin rigging stays continuous.
+const WS_B26 = 1.02;
+function drawWarship(c, P, t, w = S.warship, reflect, grp) {
+  const wa = reflect || grp ? 1 : w.alpha;
+  if (!w.visible || wa <= 0) return;
+  const sc = w.scale || .62;
+  if (!reflect && !shipOnScreen(c, w.x - 300 * sc, w.y - 300 * sc, w.x + 200 * sc, w.y + 30)) return;
+  if (!reflect && !grp) { if (wa < 1) { if (wsGroup(c, P, t, w, sc, wa)) return; } else if (wsGrpCv.width > 1) wsGrpCv.width = wsGrpCv.height = 1; }
+  const z = reflect ? reflect.z : shipZoom(c), ze = z * sc / .62, live = !reflect && ze > 2.7;
+  const det = live ? 2 : ze > WS_B26 ? 1 : 0, zb = WS_ZB[det > 0 ? 1 : 0], hb = ze > 1.8 ? 2.6 : 1;
   const mx = reflect ? reflect.st : clamp(S.mix, 0, 3), res = deviceScale() * zb * .62, px = 1 / (deviceScale() * z * sc);
-  const q = shipQ; shipSetMix(mx);
-  c.save(); if (w.alpha < 1) c.globalAlpha *= w.alpha;
-  let ox = w.x, oy = w.y;
-  if (!live && !w.heel && !reflect && Math.abs(z - zb) < .002 && Math.abs(sc - .62) < 1e-6 && shipSnap(c, w.x + WS_RBOX.x * sc, w.y + WS_RBOX.y * sc)) { ox += SHIP_SNAP.x; oy += SHIP_SNAP.y; }
-  c.translate(ox, oy); if (w.heel) c.rotate(w.heel * Math.PI / 180); c.scale(sc, sc);
-  const sail = clamp(w.sail, 0, 1), furled = sail <= 0;
-  if (live || !wsLayer(c, furled ? 'rigF' : 'rigB', det, mx, res)) { c.save(); wsPaintRig(c, live ? 2 : det, 1 / px, furled); c.restore(); }
+  const sail = clamp(w.sail, 0, 1), furled = !(sail > 0), set = sail > .6 ? (sail - .6) / .4 : 0, heel = w.heel || 0;
+  const q = shipQ, d2a = WS_D2A; shipSetMix(mx); WS_D2A = live ? shipSmooth01((ze - 2.7) / .5) : 1;
+  c.save(); if (wa < 1) c.globalAlpha *= wa;
+  if (det === 1 && ze < 2.2) c.imageSmoothingQuality = 'medium';
+  let ox = w.x, oy = w.y, hdy = 0;
+  if (!live && !heel && !reflect && Math.abs(z - zb) < .002 && Math.abs(sc - .62) < 1e-6 && shipSnap(c, w.x + WS_RBOX.x * sc, w.y + WS_RBOX.y * sc)) {
+    ox += SHIP_SNAP.x; oy += SHIP_SNAP.y; const ry = SHIP_SNAP.y;   // each cached layer's own origin on a whole device pixel
+    if (shipSnap(c, w.x + WS_HBOX.x * sc, w.y + WS_HBOX.y * sc)) hdy = (SHIP_SNAP.y - ry) / sc;
+  }
+  c.translate(ox, oy); if (heel) c.transform(1, 0, -Math.tan(heel * Math.PI / 180), 1, 0, 0); c.scale(sc, sc);
+  // the rig: cached furled (both buckets) or with sail set (bucket 1 only: she sets sail in the departure, near zoom 1);
+  // closer than 1.6 with sail set, and above 2.7, it is drawn live
+  const rigLive = live || (!furled && ze > 1.6), rd = live ? 2 : rigLive ? 1 : furled ? det : 0;
+  if (rigLive || !wsLayer(c, furled ? 'rigF' : 'rigB', rd, mx, deviceScale() * WS_ZB[rd] * .62)) { c.save(); wsPaintRig(c, rd, 1 / px, furled); c.restore(); }
   if (!furled) wsSails(c, w, t, det, px);
   if (w.hoist && w.hoist.length) wsHoist(c, P, t, w, true, hb, px);
   if (!reflect && ze >= 2) wsDeck(c, w, t, hb, ze >= 2.6 ? 14 : 11);
   if (!reflect) wsOfficer(c, P, t, w, live, hb);
+  if (hdy) c.translate(0, hdy);
   if (live || !wsLayer(c, 'hull', det, mx, res)) { c.save(); wsPaintHull(c, live ? 2 : det, 1 / px); c.restore(); }
+  if (hdy) c.translate(0, -hdy);
   wsCable(c, w, px);
   wsGun(c, w);
   if (!reflect && w.aloft > 0) wsAloft(c, w, t, hb);
-  wsFlags(c, w, t, 1 / px);
+  if (!reflect) wsFlags(c, w, t, 1 / px, set);
   if (w.hoist && w.hoist.length) wsHoist(c, P, t, w, false, hb, px);
-  wsWake(c, w, px);
-  if (!reflect && mx > 1.6 && mx < 2) {   // dusk: the upper bundles hold a pink light until mix 2.0 (art-spec 2.4)
-    c.globalAlpha *= (2 - mx) / .4 * .55; c.fillStyle = '#f0b0a0'; c.beginPath();
-    for (const m of WS_MASTS) for (let i = 1; i < 3; i++) { const x = m.x - WS_YX[i], y = m.yd[i * 2] - WS_BY[i], hl = m.yd[i * 2 + 1] - 2.5; c.rect(x - hl, y - WS_BT[i] * .95, hl * 2, .9); }
+  wsWake(c, w, t, px);
+  if (!reflect && furled && mx > 1.6 && mx < 2) {   // dusk: the upper bundles hold a pink light until mix 2.0 (art-spec 2.4)
+    c.globalAlpha *= (2 - mx) / .4 * .55; c.fillStyle = shipTn(WSM_PINK); c.beginPath();
+    for (let j = 0; j < 3; j++) for (let i = 1; i < 3; i++) { const m = WS_MASTS[j], x = m.x - WS_YX[i], y = m.yd[i * 2] - WS_BY[i], hl = m.yd[i * 2 + 1] - 2.5; c.rect(x - hl, y - WS_BT[i] * .95, hl * 2, .9); }
     c.rect(9, -258.6, 30, 1.2);
     c.fill();
   }
   c.restore();
-  shipQ = q;
+  shipQ = q; WS_D2A = d2a;
+}
+const wsGrpCv = document.createElement('canvas'); wsGrpCv.width = 1; wsGrpCv.height = 1;
+const wsGrpCx = wsGrpCv.getContext('2d');
+const WS_GRP = {c: null}, WS_GRP_MAX = 2400000;
+function wsGroup(c, P, t, w, sc, wa) {
+  const m = c.getTransform(), x0 = w.x - 300 * sc, y0 = w.y - 300 * sc, x1 = w.x + 200 * sc, y1 = w.y + 30;
+  const ax = m.a * x0, bx = m.a * x1, cy0 = m.c * y0, cy1 = m.c * y1, by0 = m.b * x0, by1 = m.b * x1, dy0 = m.d * y0, dy1 = m.d * y1;
+  const lx = Math.max(0, Math.floor(m.e + Math.min(ax, bx) + Math.min(cy0, cy1))), hx = Math.min(c.canvas.width, Math.ceil(m.e + Math.max(ax, bx) + Math.max(cy0, cy1)));
+  const ly = Math.max(0, Math.floor(m.f + Math.min(by0, by1) + Math.min(dy0, dy1))), hy = Math.min(c.canvas.height, Math.ceil(m.f + Math.max(by0, by1) + Math.max(dy0, dy1)));
+  const gw = hx - lx, gh = hy - ly;
+  if (gw <= 0 || gh <= 0) return true;
+  if (gw * gh > WS_GRP_MAX) return false;
+  if (wsGrpCv.width < gw || wsGrpCv.height < gh) { wsGrpCv.width = Math.max(wsGrpCv.width, Math.ceil(gw / 128) * 128); wsGrpCv.height = Math.max(wsGrpCv.height, Math.ceil(gh / 128) * 128); }
+  const g = wsGrpCx; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, gw, gh);
+  g.setTransform(m.a, m.b, m.c, m.d, m.e - lx, m.f - ly);
+  WS_GRP.c = c; drawWarship(g, P, t, w, null, true); WS_GRP.c = null;
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha *= wa; c.drawImage(wsGrpCv, 0, 0, gw, gh, lx, ly, gw, gh); c.restore();
+  return true;
+}
+// Whether the world rect (x0, y0)-(x1, y1) may show on the main canvas this frame (false only when it surely cannot:
+// the camera of render.js shows x within CX/z and y within CY/z above and H - CY below of its focus).
+function shipOnScreen(c, x0, y0, x1, y1) {
+  const v = S.camView; if (c !== cx || !v || !(v.z > 0)) return true;
+  const m = (12 + (S.shake > 0 ? S.shake : 0)) / v.z;
+  return x1 >= v.fx - CX / v.z - m && x0 <= v.fx + CX / v.z + m && y1 >= v.fy - CY / v.z - m && y0 <= v.fy + (H - CY) / v.z + m;
 }
 
-// The reflection (contract B.2; art-spec 1.8, Q2; controls-perf R7). The lower 60 world px of the ship are drawn into
-// a bounded source canvas (refreshed when the look changes, and at 15 Hz while live parts move), darkened and tinted
-// toward the sea; the reflection canvas is rebuilt from it in 2-device-px strips with smooth sub-pixel sine offsets,
-// a share of the strips each frame so that every strip is redrawn at 15 Hz; one blit puts it under her waterline.
+// The reflection (contract B.2; art-spec 1.8, 3.7, Q2; controls-perf R7). The lower part of the ship (60 world px at
+// scale .62) is drawn in ship units into a bounded source canvas at a capped resolution, refreshed when the look changes
+// (and at most 15 Hz while live parts move), darkened and tinted toward the sea. The reflection canvas is rebuilt from
+// it in strips of 2 whole rows (2 device px at zoom 1) with smooth sub-pixel sine offsets that differ by under a pixel
+// between neighbors near the waterline and a gentle fade, a share of the strips each frame so that each is redrawn at
+// 15 Hz; one blit puts it under her waterline. Zoom and scale only change that blit (the resolution steps at zoom 1.5),
+// so camera moves cost nothing extra, and nothing is drawn while she is off screen.
 const reflCv = document.createElement('canvas'); reflCv.width = 2; reflCv.height = 2;
 const reflCx = reflCv.getContext('2d');
 const wsReflSrc = document.createElement('canvas'); wsReflSrc.width = 2; wsReflSrc.height = 2;
 const wsReflSrcCx = wsReflSrc.getContext('2d');
-const WS_REFL = {t: -1, ts: -9, st: -1, sail: -1, scale: 0, z: 0, ds: 0, heel: 0, hoist: 0, cable: -1, alpha: -1, x0: 0, n: 0, sh: 2, cur: 0, rw: 0, rh: 0, tint: '', tq: -1, R: {z: 1, st: 0}};
-const WS_REFL_DEPTH = 60, WS_REFL_X0 = -270, WS_REFL_X1 = 176;
+const WS_REFL = {t: -1, ts: -9, st: -1, kr: 0, sailOn: false, sail: -1, heel: 0, hoistN: -1, gunOn: false, cable: -1, tq: -1, n: 0, cur: 0, rw: 0, rh: 0, cw: 0, ch: 0, R: {z: 1, st: 0}};
+const WS_REFL_DU = 60 / .62, WS_REFL_X0 = -270, WS_REFL_X1 = 176;   // the depth in ship units; the x span
 function drawWarshipReflection(c, P, t, w = S.warship) {
   if (!w.visible || w.alpha <= 0) return;
-  const z = shipZoom(c), ds = deviceScale(), k = ds * z, sc = w.scale || .62;
-  const rw = Math.max(2, Math.ceil((WS_REFL_X1 - WS_REFL_X0) * sc * k)), rh = Math.max(2, Math.ceil(WS_REFL_DEPTH * k));
-  const st = Math.round(clamp(S.mix, 0, 3)), sail = clamp(w.sail, 0, 1), hoist = w.hoist ? w.hoist.length : 0;
-  const moving = sail > 0 || hoist > 0 || Math.abs(w.vx || 0) > .5 || (w.gun && w.gun.t >= 0 && w.gun.t < 2) || (z * sc / .62 > 1.35);
+  const sc = w.scale || .62;
+  if (!shipOnScreen(c, w.x + WS_REFL_X0 * sc, w.y, w.x + WS_REFL_X1 * sc, w.y + WS_REFL_DU * sc)) return;
+  const z = shipZoom(c), ds = deviceScale(), kz = z * sc / .62 > 1.5 ? 2 : 1, k = Math.min(3, ds * kz), kr = k * .62;   // kr: px per ship unit
+  const rw = Math.max(2, Math.ceil((WS_REFL_X1 - WS_REFL_X0) * kr)), rh = Math.max(2, Math.ceil(WS_REFL_DU * kr));
   let full = false;
-  if (rw !== WS_REFL.rw || rh !== WS_REFL.rh) { reflCv.width = wsReflSrc.width = rw; reflCv.height = wsReflSrc.height = rh; WS_REFL.rw = rw; WS_REFL.rh = rh; full = true; }
-  const tq = Math.round(clamp(S.mix, 0, 3) * 16);
-  if (full || st !== WS_REFL.st || sail !== WS_REFL.sail || sc !== WS_REFL.scale || z !== WS_REFL.z || ds !== WS_REFL.ds || (w.heel || 0) !== WS_REFL.heel || hoist !== WS_REFL.hoist || w.cable !== WS_REFL.cable || tq !== WS_REFL.tq || (moving && t - WS_REFL.ts >= 1 / 15) || t < WS_REFL.ts) {
-    WS_REFL.st = st; WS_REFL.sail = sail; WS_REFL.scale = sc; WS_REFL.z = z; WS_REFL.ds = ds; WS_REFL.heel = w.heel || 0; WS_REFL.hoist = hoist; WS_REFL.cable = w.cable; WS_REFL.ts = t; WS_REFL.tq = tq;
-    // the source: the ship from her waterline up REFL_DEPTH world px, at alpha 1, then darkened ×.75 and tinted to the sea
-    const g = wsReflSrcCx; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, rw, rh);
-    g.setTransform(k, 0, 0, k, -(w.x + WS_REFL_X0 * sc) * k, -(w.y - WS_REFL_DEPTH) * k);
-    const R = WS_REFL.R; R.z = z; R.st = st;
-    const a = w.alpha; w.alpha = 1; drawWarship(g, P, t, w, R); w.alpha = a;
+  if (rw > WS_REFL.cw || rh > WS_REFL.ch || rw < WS_REFL.cw * .6 || rh < WS_REFL.ch * .6) {   // canvases in steps, reused while they fit
+    WS_REFL.cw = Math.ceil(rw / 64) * 64; WS_REFL.ch = Math.ceil(rh / 32) * 32;
+    reflCv.width = wsReflSrc.width = WS_REFL.cw; reflCv.height = wsReflSrc.height = WS_REFL.ch; full = true;
+  }
+  if (rw !== WS_REFL.rw || rh !== WS_REFL.rh) { WS_REFL.rw = rw; WS_REFL.rh = rh; full = true; }
+  const st = Math.round(clamp(S.mix, 0, 3)), tq = Math.round(clamp(S.mix, 0, 3) * 16), sail = clamp(w.sail, 0, 1) || 0, hoistN = w.hoist ? w.hoist.length : 0;
+  const gt = w.gun ? w.gun.t : -1, gunOn = gt >= 0 && gt < 2, heel = w.heel || 0, cable = w.cable;
+  const changed = full || st !== WS_REFL.st || tq !== WS_REFL.tq || kr !== WS_REFL.kr || (sail > 0) !== WS_REFL.sailOn || hoistN !== WS_REFL.hoistN || gunOn !== WS_REFL.gunOn || t < WS_REFL.ts;
+  const moving = hoistN > 0 || gunOn || Math.abs(w.vx || 0) > .5 || sail !== WS_REFL.sail || heel !== WS_REFL.heel || cable !== WS_REFL.cable;
+  if (changed || (moving && t - WS_REFL.ts >= 1 / 15)) {
+    WS_REFL.st = st; WS_REFL.tq = tq; WS_REFL.kr = kr; WS_REFL.sailOn = sail > 0; WS_REFL.sail = sail; WS_REFL.hoistN = hoistN; WS_REFL.gunOn = gunOn;
+    WS_REFL.heel = heel; WS_REFL.cable = cable; WS_REFL.ts = t;
+    // the source, in ship units: her waterline at the bottom edge, at full alpha, then darkened and tinted to the sea
+    const g = wsReflSrcCx, ks = kr / sc; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, WS_REFL.cw, WS_REFL.ch);
+    g.setTransform(ks, 0, 0, ks, -(w.x + WS_REFL_X0 * sc) * ks, -(w.y - WS_REFL_DU * sc) * ks);
+    const R = WS_REFL.R; R.z = kr / (ds * sc); R.st = st;
+    drawWarship(g, P, t, w, R);
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop';
     g.globalAlpha = .38; g.fillStyle = P.seaFar || '#5a93b0'; g.fillRect(0, 0, rw, rh);
     g.globalAlpha = .25; g.fillStyle = '#000000'; g.fillRect(0, 0, rw, rh);
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    full = true;
+    if (changed) full = true;   // a new look: every strip at once (a moving part's 15 Hz refresh goes round with the strips)
   }
-  // the wavy strips: n of them, a share refreshed each frame so each is redrawn at 15 Hz
-  const sh = Math.max(2, rh / 40), n = Math.ceil(rh / sh);
-  if (n !== WS_REFL.n || sh !== WS_REFL.sh) { WS_REFL.n = n; WS_REFL.sh = sh; full = true; }
+  // the wavy strips: n of them, a share refreshed each frame so each is redrawn at 15 Hz (all of them after a change)
+  const sh = 2, n = Math.ceil(rh / sh), kw = kr / .62;   // kw: px per world px at scale .62
+  if (n !== WS_REFL.n) { WS_REFL.n = n; WS_REFL.cur = 0; full = true; }
   let m = full || t < WS_REFL.t ? n : Math.min(n, Math.max(1, Math.ceil(n * (t - WS_REFL.t) * 15)));
   WS_REFL.t = t;
   const g = reflCx; g.setTransform(1, 0, 0, 1, 0, 0);
   for (; m > 0; m--) {
     const i = WS_REFL.cur; WS_REFL.cur = (WS_REFL.cur + 1) % n;
-    const y = i * sh, d = (i + .5) * sh / k, fade = 1 - d / WS_REFL_DEPTH;
-    const dx = (Math.sin(d * .38 + t * 2.1 + Math.sin(t * .63 + d * .09) * 1.4) * (.5 + d * .07) + Math.sin(d * 1.3 - t * 3.1) * .3) * k;
-    g.clearRect(0, y, rw, sh + 1);
-    if (fade <= 0) continue;
-    g.globalAlpha = .5 * Math.pow(fade, 1.3) * (.74 + .26 * Math.sin(d * 1.9 + t * 1.7));
-    const sy = rh - y - sh; g.drawImage(wsReflSrc, 0, Math.max(0, sy), rw, Math.min(sh, rh - Math.max(0, sy)), dx, y, rw, Math.min(sh, rh - Math.max(0, sy)));
+    const y = i * sh, hh = Math.min(sh, rh - y), d = (y + hh / 2) / kw, fade = 1 - d / 60;   // d: depth in world px at scale .62
+    g.clearRect(0, y, WS_REFL.cw, hh);
+    if (fade <= 0 || hh <= 0) continue;
+    const dx = ((.35 + .032 * d) * Math.sin(.16 * d + t * 1.3 + Math.sin(t * .5 + d * .05) * .8) + (.22 + .006 * d) * Math.sin(.42 * d - t * 2.2)) * kw;
+    g.globalAlpha = .62 * Math.pow(fade, 1.25) * (.93 + .07 * Math.sin(d * .3 + t * 1.1));
+    g.drawImage(wsReflSrc, 0, rh - y - hh, rw, hh, dx, y, rw, hh);
   }
   g.globalAlpha = 1;
-  c.save(); if (w.alpha < 1) c.globalAlpha *= w.alpha;
-  c.drawImage(reflCv, 0, 0, rw, rh, w.x + WS_REFL_X0 * sc, w.y + .3, rw / k, rh / k);
-  c.restore();
+  const ga = c.globalAlpha; if (w.alpha < 1) c.globalAlpha = ga * w.alpha;
+  c.drawImage(reflCv, 0, 0, rw, rh, w.x + WS_REFL_X0 * sc, w.y + .3, rw / kr * sc, rh / kr * sc);
+  c.globalAlpha = ga;
 }
 
 // Per-step hook (contract B.2), every mode: the recall gun's clock and its smoke, and the boats' own animation clocks
 // (the drawn yaw, swung through side-on within .8 s, and the stroke phase). Never moves the ship or touches S.boats.
 const WS_GUNSEEN = {o: null, t: -1}, WS_PT = {x: 0, y: 0};
 function shipsUpdate(dt) {
-  const w = S.warship, g = w.gun;
-  if (g.t >= 0) {
+  const w = S.warship, g = w && w.gun;
+  if (g && g.t >= 0) {
     if ((g !== WS_GUNSEEN.o || g.t < WS_GUNSEEN.t) && g.t < .5) wsGunSmoke(w);
     WS_GUNSEEN.o = g; g.t += dt; WS_GUNSEEN.t = g.t;
   }
   for (const b of S.boats) boatTick(b, dt);
 }
-// Five overlapping puffs at the open port, drifting right with the wind and up (N10; art-spec 1.13, H14, H16).
+// Five overlapping puffs at the open port, drifting right with the wind and up (N10; art-spec 1.13, H14, H16), in
+// the light of the moment (white powder smoke by day, a gray-mauve at dusk, blue-gray at night). grow: N10's 3 -> 14 px
+// over their 4 s, for the particle step to honor.
 function wsGunSmoke(w) {
-  const G = GEO.SHIP_PTS.GUN, dir = S.wind && S.wind.x < 0 ? -1 : 1, sp = S.wind ? .5 + S.wind.speed * 1.25 : 1;
+  const G = GEO.SHIP_PTS.GUN, dir = S.wind && S.wind.x < 0 ? -1 : 1, sp = S.wind ? .5 + S.wind.speed * 1.25 : 1, k = (w.scale || .62) / .62;
+  const q = shipQ; shipSetMix(clamp(S.mix, 0, 3) || 0); const col = shipTn(WSM_SMOKE); shipQ = q;
   shipToWorld(w, G.x, G.y - 2, WS_PT);
-  for (let i = 0; i < 5; i++) S.parts.push({type: 'smoke', x: WS_PT.x + (i - 2) * 1.6 * w.scale / .62, y: WS_PT.y + (hash(i + 3) - .5) * 2, vx: dir * (6 * sp + i * .5), vy: -2 - hash(i + 9) * 1.2, life: 4, max: 4, size: 3 + i * .45, grow: 2.75, c: '#f2efe8'});
+  for (let i = 0; i < 5; i++) S.parts.push({type: 'smoke', x: WS_PT.x + (i - 2) * 1.6 * k, y: WS_PT.y + (hash(i + 3) - .5) * 2, vx: dir * (6 * sp + i * .5), vy: -2 - hash(i + 9) * 1.2, life: 4, max: 4, size: 3 + i * .45, grow: 2.75, c: col});
 }
 
 // ------------------------------------------------------------------------------------------------------ the boats
@@ -829,7 +1047,7 @@ const BOAT_KINDS = {
   launch: {u: [-.5, -.4, -.25, 0, .25, .4, .5], g: [.072, .096, .11, .114, .104, .07, .006], h: [.086, .072, .064, .06, .065, .08, .1], wl: [.04, .074, .098, .103, .089, .045, 0], rows: 16, banked: 2},
   cutter: {u: [-.5, -.4, -.25, 0, .25, .4, .5], g: [.07, .094, .11, .114, .1, .064, .005], h: [.08, .068, .06, .056, .062, .075, .094], wl: [.038, .072, .096, .1, .086, .04, 0], rows: 6, banked: 2}};
 // Hull length L in world px at the boat's current scale (art-spec 1.9: barge 130 at boatScale 1, launch ×1.35, cutter 100).
-function boatLen(b) { return boatScale(b) * (b.kind === 'launch' || b.boss ? 175.5 : b.kind === 'cutter' ? 100 : 130); }
+function boatLen(b) { return boatScale(b) * (b.kind === 'launch' ? 175.5 : b.kind === 'cutter' ? 100 : 130); }   // no kind: a barge (B.2)
 // The boat's yaw in degrees (contract B.2; art-spec 1.9): 0 = bow toward the viewer, +90 = bow to screen right, ±180 =
 // stern toward the viewer. Pure. Rowing in, |yaw| 25-60 toward the lane, from the path's direction; leaving the ship
 // (p < .08) she turns from side-on (−90: parallel to the warship, bow left like hers); fleeing, |yaw| 120-155 (the
@@ -875,7 +1093,9 @@ const BOAT_CREW = {barge: [], launch: [], cutter: []};
 for (let k = 0; k < 10; k++) BOAT_CREW.barge.push({type: 'seaman', u: .27 - k * .058, v: k % 2 ? .024 : -.024, role: 'row', oar: k % 2 ? -1 : 1});
 BOAT_CREW.barge.push({type: 'cox', u: -.42, v: 0, role: 'cox'}, {type: 'lieutenant', u: -.335, v: .018, role: 'lt'}, {type: 'marine', u: .36, v: -.028, role: 'mar'}, {type: 'marine', u: .41, v: .026, role: 'mar'}, {type: 'marine', u: .315, v: .03, role: 'mar'}, {type: 'marine', u: .45, v: -.012, role: 'mar'});
 for (let k = 0; k < 8; k++) for (const s of [-1, 1]) BOAT_CREW.launch.push({type: 'seaman', u: .2 - k * .062, v: s * .046, role: 'row', oar: s});
-BOAT_CREW.launch.push({type: 'cox', u: -.43, v: 0, role: 'cox'}, {type: 'lieutenant', u: -.36, v: .02, role: 'lt'}, {type: 'seaman', u: .29, v: .045, role: 'gun'}, {type: 'seaman', u: .29, v: -.045, role: 'gun'}, {type: 'marine', u: -.29, v: -.05, role: 'mar'}, {type: 'marine', u: -.29, v: .05, role: 'mar'}, {type: 'marine', u: -.25, v: .052, role: 'mar'}, {type: 'marine', u: -.25, v: -.052, role: 'mar'});
+// the launch: the marines sit in the stern sheets clear of the aftermost thwart (u -.246), with the lieutenant and
+// the coxswain at the tiller abaft them
+BOAT_CREW.launch.push({type: 'cox', u: -.455, v: 0, role: 'cox'}, {type: 'lieutenant', u: -.415, v: .02, role: 'lt'}, {type: 'seaman', u: .29, v: .045, role: 'gun'}, {type: 'seaman', u: .29, v: -.045, role: 'gun'}, {type: 'marine', u: -.33, v: -.05, role: 'mar'}, {type: 'marine', u: -.33, v: .05, role: 'mar'}, {type: 'marine', u: -.375, v: .052, role: 'mar'}, {type: 'marine', u: -.375, v: -.052, role: 'mar'});
 for (let k = 0; k < 3; k++) for (const s of [-1, 1]) BOAT_CREW.cutter.push({type: 'seaman', u: .2 - k * .13, v: s * .045, role: 'row', oar: s});
 BOAT_CREW.cutter.push({type: 'cox', u: -.42, v: 0, role: 'cox'}, {type: 'midshipman', u: -.33, v: .02, role: 'mid'});
 const BOAT_CREW_ORDER = new Int16Array(32), BOAT_CREW_D = new Float32Array(32);
@@ -967,10 +1187,10 @@ function boatInside(c, K, V, near) {
 // the near side: topsides with the turn of the bilge in shadow, the strakes' seams, the pale sheer strake, the
 // gunwale; the transom when the stern is toward us
 function boatNear(c, K, V, near) {
-  const U = K.u, n = U.length, L = BOAT_Y.L, px = BOAT_PX;
+  const U = K.u, n = U.length, L = BOAT_Y.L, px = BOAT_PX, ga = c.globalAlpha;
   c.fillStyle = shipTn(BTM_TOP); c.beginPath(); boatSide(c, K, near, 0); c.fill();
   if (!V.small) {
-    c.fillStyle = shipTn(BTM_TOP_D); c.beginPath(); boatSide(c, K, near, 1); c.fill();
+    c.fillStyle = shipTn(BTM_BILGE); c.beginPath(); boatSide(c, K, near, 1); c.fill();
     if (L / px > 110) {
       c.strokeStyle = shipTn(BTM_TOP_D); c.lineWidth = Math.max(.0025 * L, .5 * px); c.beginPath();
       for (let j = 0; j < 2; j++) { const f = BOAT_STRAKE_F[j]; for (let i = 1; i < n - 1; i++) { boatPt(0, U[i], near * lerp(K.wl[i], K.g[i], f), K.h[i] * f); i > 1 ? c.lineTo(BOAT_P[0], BOAT_P[1]) : c.moveTo(BOAT_P[0], BOAT_P[1]); } }
@@ -984,9 +1204,13 @@ function boatNear(c, K, V, near) {
   }
   c.fillStyle = shipTn(BTM_STRAKE); c.beginPath();
   for (let i = 0; i < n; i++) { boatPt(0, U[i], near * K.g[i] * 1.002, K.h[i] - .006); i ? c.lineTo(BOAT_P[0], BOAT_P[1]) : c.moveTo(BOAT_P[0], BOAT_P[1]); }
-  for (let i = n - 1; i >= 0; i--) { boatPt(0, U[i], near * (K.g[i] * .985), K.h[i] - .02); c.lineTo(BOAT_P[0], BOAT_P[1]); }
-  if (stern) { boatPt(0, -.5, -K.g[0], K.h[0] - .006); boatPt(1, -.5, K.g[0], K.h[0] - .006); boatPt(2, -.499, K.g[0] * .98, K.h[0] - .02); boatPt(3, -.499, -K.g[0] * .98, K.h[0] - .02); c.moveTo(BOAT_P[0], BOAT_P[1]); c.lineTo(BOAT_P[2], BOAT_P[3]); c.lineTo(BOAT_P[4], BOAT_P[5]); c.lineTo(BOAT_P[6], BOAT_P[7]); c.closePath(); }
+  for (let i = n - 1; i >= 0; i--) { boatPt(0, U[i], near * (K.g[i] * .982), K.h[i] - .0245); c.lineTo(BOAT_P[0], BOAT_P[1]); }
+  if (stern) { boatPt(0, -.5, -K.g[0], K.h[0] - .006); boatPt(1, -.5, K.g[0], K.h[0] - .006); boatPt(2, -.499, K.g[0] * .98, K.h[0] - .0245); boatPt(3, -.499, -K.g[0] * .98, K.h[0] - .0245); c.moveTo(BOAT_P[0], BOAT_P[1]); c.lineTo(BOAT_P[2], BOAT_P[3]); c.lineTo(BOAT_P[4], BOAT_P[5]); c.lineTo(BOAT_P[6], BOAT_P[7]); c.closePath(); }
   c.fill();
+  // the waterline: a thin line of foam where she meets the water, so that the dark hull stands off the sea in every light
+  c.strokeStyle = shipTn(BTM_FOAM); c.lineWidth = Math.max(.0035 * L, px); c.globalAlpha = ga * (.45 + .25 * Math.min(1, V.speed)); c.beginPath();
+  for (let i = 0; i < n - 1; i++) { boatPt(0, U[i], near * K.wl[i], -.002); i ? c.lineTo(BOAT_P[0], BOAT_P[1]) : c.moveTo(BOAT_P[0], BOAT_P[1]); }
+  c.stroke(); c.globalAlpha = ga;
   c.strokeStyle = shipTn(BTM_GUNW); c.lineWidth = boatLw(.009); c.lineJoin = 'round'; c.beginPath();
   for (let i = 0; i < n; i++) { boatPt(0, U[i], near * K.g[i], K.h[i]); i ? c.lineTo(BOAT_P[0], BOAT_P[1]) : c.moveTo(BOAT_P[0], BOAT_P[1]); }
   if (stern) { boatPt(1, -.5, -K.g[0], K.h[0]); c.lineTo(BOAT_P[2], BOAT_P[3]); }
@@ -1011,7 +1235,8 @@ function boatBowWave(c, V) {
   c.quadraticCurveTo(BOAT_P[6], BOAT_P[7] + .01 * L * sp, BOAT_P[4], BOAT_P[5]);
   c.fill(); c.globalAlpha /= .8;
 }
-// a small Red Ensign on the stern staff, streaming to screen right
+// a small Red Ensign on the stern staff, streaming to screen right, with the 1801 Union in its canton (art-spec 1.11's
+// size tiers, from the canton's width in device px)
 function boatEnsign(c, K, V) {
   const L = BOAT_Y.L, px = BOAT_PX, small = V.small;
   boatPt(0, -.5, 0, K.h[0]); boatPt(1, -.52, 0, K.h[0] + .1);
@@ -1020,9 +1245,13 @@ function boatEnsign(c, K, V) {
   c.fillStyle = shipTn(WSM_RED); c.beginPath(); c.moveTo(fx, fy); c.quadraticCurveTo(fx + fw * .5, fy + wv, fx + fw, fy + wv * 1.6 + .003 * L); c.lineTo(fx + fw, fy + fh + wv * 1.6 + .003 * L); c.quadraticCurveTo(fx + fw * .5, fy + fh + wv, fx, fy + fh);
   if (small) { c.moveTo(BOAT_P[0], BOAT_P[1]); c.lineTo(BOAT_P[0] + .004 * L, BOAT_P[1]); c.lineTo(fx + .004 * L, fy); c.lineTo(fx, fy); }   // the staff, in the same fill
   c.fill();
-  c.fillStyle = shipTn(WSM_BLUE); c.fillRect(fx, fy, fw * .45, fh * .5);
-  if (Math.abs(fw) / px > 14) { c.fillStyle = shipTn(WSM_WHITE); c.fillRect(fx, fy + fh * .19, fw * .45, fh * .12); c.fillRect(fx + fw * .19, fy, fw * .07, fh * .5); }
+  // the canton over the upper hoist quarter, sheared to follow the top edge (which at 45% of the fly has dropped by
+  // .82 of the wave): canton space (0, 0)-(BOAT_UA, 1)
+  const cw = Math.abs(fw) * .45 / px;
+  if (cw < 3) { c.fillStyle = shipTn(WSM_BLUE); c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + fw * .45, fy + wv * .82); c.lineTo(fx + fw * .45, fy + wv * .82 + fh * .5); c.lineTo(fx, fy + fh * .5); c.fill(); return; }
+  c.save(); c.transform(fw * .45 / BOAT_UA, (wv * .82 + .0006 * L) / BOAT_UA, 0, fh * .5, fx, fy); shipUnion(c, BOAT_UA, cw); c.restore();
 }
+const BOAT_UA = 1.8;   // the canton's width over its height: (.45 of the fly) / (.5 of the hoist), the flag being 2:1
 // Which crew members show (BOAT_CREW_ON[k]): the marines up to crew.marines, the lieutenant and coxswain if aboard, the
 // launch's gun crew up to crew.gun, and while a hoisted boat fills up only a share (crewF) of the rest.
 const BOAT_CREW_ON = new Uint8Array(32);
@@ -1182,7 +1411,7 @@ function boatCrew(c, P, t, K, V, L, px, near, devL, fleeView, sideView) {
 const BOAT_FONT = [];
 function drawBoat(c, P, t, b) {
   const al = b.alpha != null ? b.alpha : 1; if (al <= 0) return;
-  const q = boatXY(b), s = boatScale(b), L = boatLen(b), kind = b.kind || (b.boss ? 'launch' : 'barge');
+  const q = boatXY(b), s = boatScale(b), L = boatLen(b), kind = b.kind === 'launch' || b.kind === 'cutter' ? b.kind : 'barge';
   const p = b.wx != null ? clamp((s - .32) / .88, 0, 1) : clamp(b.p || 0, 0, 1), kd = .22 + .1 * p;
   const clk = BOAT_CLK.get(b), yaw = shipWrap180(b.wx != null ? (b.yaw != null ? b.yaw : -90) : clk ? clk.yaw : boatTargetYaw(b));
   const st = b.st || 'row', row = b.row != null ? b.row : 1, fear = b.fear || 0;
@@ -1205,10 +1434,12 @@ function drawBoat(c, P, t, b) {
   shipQ = q2;
   // the fear bar, as before, above the boat
   if (st === 'row' && fear > .02) {
+    const ga0 = c.globalAlpha; if (al < 1) c.globalAlpha = ga0 * al;
     const big = b.boss || kind === 'launch', bw = 70 * Math.max(.6, s), bx = q.x - bw / 2, by = q.y - .34 * L - 12;
     c.fillStyle = 'rgba(20,16,12,.55)'; rr(c, bx - 2, by - 2, bw + 4, 9, 4); c.fill();
     c.fillStyle = big ? '#e8c050' : fear > .7 ? '#ffe07a' : '#f4e7c6'; rr(c, bx, by, bw * Math.min(1, fear), 5, 2.5); c.fill();
     if (fear > .7) { const fs = Math.round(22 * Math.max(.7, s)); c.fillStyle = '#ffe07a'; c.font = BOAT_FONT[fs] || (BOAT_FONT[fs] = fs + 'px "IM Fell English SC", Georgia'); c.textAlign = 'center'; c.fillText('!', q.x, by - 6 + Math.sin(t * 10) * 2); }
+    c.globalAlpha = ga0;
   }
 }
 
@@ -1238,11 +1469,11 @@ function hvHullPath(g, K) {
 // One vessel into g at the origin (sprite or live). stage 0 intact, 1 charred with masts standing, 2 charred and the
 // masts down; fall 0..1 eases a falling mast (live only). det 0/1/2 adds detail.
 function hvPaint(g, K, stage, det, px, fall) {
-  const thin = Math.max(.45, .7 * px), charred = stage > 0;
+  const thin = Math.max(.45, .7 * px), charred = stage > 0, ga = g.globalAlpha;   // alphas relative to the context's own
   // water shadow under the hull (the sea darkens a little under her: art-spec 1.10 and 2.5)
-  g.fillStyle = shipTn(BTM_SHADOW); g.globalAlpha = .2; g.beginPath(); g.moveTo(K.stem[1] - 2, .5);
+  g.fillStyle = shipTn(BTM_SHADOW); g.globalAlpha = ga * .2; g.beginPath(); g.moveTo(K.stem[1] - 2, .5);
   for (let x = K.stem[1]; x <= K.stern[1] + 2; x += 6) g.lineTo(x, -hvSheer(K, x) * .45 + Math.sin(x * .5) * .6);
-  g.lineTo(K.stern[1] + 3, .5); g.closePath(); g.fill(); g.globalAlpha = 1;
+  g.lineTo(K.stern[1] + 3, .5); g.closePath(); g.fill(); g.globalAlpha = ga;
   // masts, booms, gaffs, furled sails, rigging (behind the hull's near side)
   const masts = K.masts;
   for (let i = 0; i < masts.length; i++) {
@@ -1257,14 +1488,14 @@ function hvPaint(g, K, stage, det, px, fall) {
   }
   // standing rigging: forestay, shrouds, spring stay, topping lifts
   if (stage < 2 && !fall) {
-    g.strokeStyle = shipTn(HVM_RIG); g.lineWidth = thin; g.globalAlpha = charred ? .35 : .6; g.beginPath();
+    g.strokeStyle = shipTn(HVM_RIG); g.lineWidth = thin; g.globalAlpha = ga * (charred ? .35 : .6); g.beginPath();
     const m0 = masts[0], t0x = m0[0] + m0[1] * m0[2] * .94, t0y = -m0[1] * .94;
     if (K.sprit) { g.moveTo(t0x, t0y); g.lineTo(K.sprit[0] + 3, K.sprit[1] + 1); } else { g.moveTo(t0x, t0y); g.lineTo(K.stem[0] + 1.5, -K.bowH); }
-    for (const m of masts) { const tx = m[0] + m[1] * m[2] * .8, ty = -m[1] * .8; g.moveTo(tx, ty); g.lineTo(m[0] - 5, hvSheer(K, m[0] - 5)); g.moveTo(tx, ty); g.lineTo(m[0] + 5, hvSheer(K, m[0] + 5)); }
+    for (let i = 0; i < masts.length; i++) { const m = masts[i], tx = m[0] + m[1] * m[2] * .8, ty = -m[1] * .8; g.moveTo(tx, ty); g.lineTo(m[0] - 5, hvSheer(K, m[0] - 5)); g.moveTo(tx, ty); g.lineTo(m[0] + 5, hvSheer(K, m[0] + 5)); }
     if (masts.length > 1) { const m1 = masts[1]; g.moveTo(t0x, t0y); g.lineTo(m1[0] + m1[1] * m1[2] * .96, -m1[1] * .96); }
     for (let i = 0; i < K.booms.length; i++) { const b = K.booms[i], m = masts[i]; g.moveTo(m[0] + m[1] * m[2] * .92, -m[1] * .92); g.lineTo(b[1] - 1, b[2]); }
     const ml = masts[masts.length - 1]; g.moveTo(ml[0] + ml[1] * ml[2] * .96, -ml[1] * .96); g.lineTo(K.stern[0] - 4, -K.sternH);
-    g.stroke(); g.globalAlpha = 1;
+    g.stroke(); g.globalAlpha = ga;
   }
   // booms with the furled sails and lowered gaffs (charred: blackened remains)
   for (let i = 0; i < K.booms.length; i++) {
@@ -1275,7 +1506,7 @@ function hvPaint(g, K, stage, det, px, fall) {
       g.fillStyle = shipTn(HVM_SAIL_D); g.beginPath(); hvBundle(g, b[0] + 1.5, b[1] - 3, b[2], 4.2); g.fill();
       g.fillStyle = shipTn(HVM_SAIL_M); g.beginPath(); hvBundle(g, b[0] + 1.5, b[1] - 3, b[2] - .9, 3.2); g.fill();
       g.fillStyle = shipTn(HVM_SAIL); g.beginPath(); hvBundle(g, b[0] + 2, b[1] - 4, b[2] - 2.4, 1.8); g.fill();
-      if (det >= 1) { g.strokeStyle = shipTn(HVM_RIG); g.lineWidth = thin; g.globalAlpha = .55; g.beginPath(); for (let x = b[0] + 5; x < b[1] - 4; x += 6.5) { g.moveTo(x, b[2] - 4.3); g.lineTo(x + 1, b[2] + .3); } g.stroke(); g.globalAlpha = 1; }
+      if (det >= 1) { g.strokeStyle = shipTn(HVM_RIG); g.lineWidth = thin; g.globalAlpha = ga * .55; g.beginPath(); for (let x = b[0] + 5; x < b[1] - 4; x += 6.5) { g.moveTo(x, b[2] - 4.3); g.lineTo(x + 1, b[2] + .3); } g.stroke(); g.globalAlpha = ga; }
     } else { g.fillStyle = shipTn(HVM_CHAR_L); g.beginPath(); for (let x = b[0] + 2; x < b[1] - 5; x += 5) g.rect(x, b[2] - 1.6 - hash(x) * 1.4, 2.4, 1.6 + hash(x) * 1.4); g.fill(); }
     g.fillStyle = shipTn(charred ? HVM_CHAR : HVM_MAST_D); g.fillRect(gf[0], gf[2] - (charred ? -2.2 : 0), gf[1] - gf[0], 1.3);
   }
@@ -1298,7 +1529,7 @@ function hvPaint(g, K, stage, det, px, fall) {
     for (let x = K.stem[0] - 2; x <= K.stern[0] + 2; x += 6) g.lineTo(x, hvSheer(K, x) + 3.4);
     for (let x = K.stern[0] + 2; x >= K.stem[0] - 2; x -= 6) g.lineTo(x, hvSheer(K, x) + 4.6);
     g.fill();
-    if (det >= 1) { g.strokeStyle = shipTn(HVM_HULL_D); g.lineWidth = thin; g.globalAlpha = .6; g.beginPath(); for (const d of [6.5, 8.6]) { g.moveTo(K.stem[0], hvSheer(K, K.stem[0]) + d); for (let x = K.stem[0] + 6; x <= K.stern[0]; x += 6) g.lineTo(x, Math.min(-1, hvSheer(K, x) + d)); } g.stroke(); g.globalAlpha = 1; }
+    if (det >= 1) { g.strokeStyle = shipTn(HVM_HULL_D); g.lineWidth = thin; g.globalAlpha = ga * .6; g.beginPath(); for (let j = 0; j < 2; j++) { const d = j ? 8.6 : 6.5; g.moveTo(K.stem[0], hvSheer(K, K.stem[0]) + d); for (let x = K.stem[0] + 6; x <= K.stern[0]; x += 6) g.lineTo(x, Math.min(-1, hvSheer(K, x) + d)); } g.stroke(); g.globalAlpha = ga; }
   } else {
     g.fillStyle = shipTn(HVM_CHAR_L); g.beginPath();
     for (let i = 0; i < 9; i++) { const x = -K.hl + 6 + i * K.hl * .22 + hash(i + 2) * 4; g.rect(x, hvSheer(K, x) + 1 + hash(i) * 4, 3 + hash(i + 5) * 5, .8); }
@@ -1325,10 +1556,15 @@ function hvBundle(g, x0, x1, y, th) {
   for (let x = x0 + 5; x < x1 - 2; x += 5) g.quadraticCurveTo(x - 2.5, y - th - .7, x, y - th + .2);
   g.lineTo(x1 - 1, y - th * .8); g.quadraticCurveTo(x1 + .6, y - th * .4, x1, y); g.closePath();
 }
-const HV_NAMES = {}, HV_DRAW = {};
-for (const k in HV_KINDS) for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
-  const id = k + s + d; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1');
-  HV_DRAW[id] = (g, w, h, st) => { const res = w / HV_BOX.w, q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0); shipQ = q; shipSprNote(HV_NAMES[id], st, w, h); };
+// The vessel sprites: per (kind, stage, detail) a name, its cache ids per light state and a draw function, all made
+// once (HV_ID[kind][stage * 2 + det] is the key; nothing is built per frame). Painted at exactly res device px per unit.
+const HV_NAMES = {}, HV_DRAW = {}, HV_IDS = {}, HV_ID = {};
+for (const k in HV_KINDS) {
+  HV_ID[k] = [];
+  for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
+    const id = k + s + d; HV_ID[k][s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1'); HV_IDS[id] = shipIds(HV_NAMES[id]);
+    HV_DRAW[id] = (g, w, h, st) => { const res = deviceScale() * (d ? 2.6 : 1), q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0); shipQ = q; };
+  }
 }
 // One harbor vessel (contract B.2). v = {x, y (waterline center), kind, scale = 1, face = 1 (−1 mirrors), burn = 0,
 // flames = false, burnt, towed, furled = true, bob = 0}. Charring follows burn (and burnt): the paint goes, the
@@ -1338,27 +1574,28 @@ function drawHarborVessel(c, P, t, v) {
   const K = HV_KINDS[v.kind] || HV_KINDS.sloop, vs = v.scale || 1, vf = v.face === -1 ? -1 : 1, burn = clamp(v.burn || 0, 0, 1);
   const charring = v.burnt ? 1 : burn, stage = charring < .45 ? 0 : v.burnt && burn < .5 ? 2 : 1;
   const fall = v.burnt && burn >= .5 && burn < .6 ? (.6 - burn) / .1 : 0;
-  const z = shipZoom(c), ze = z * vs, det = ze > 1.35 ? 1 : 0, live = ze > 2.7 || fall > 0, mx = clamp(S.mix, 0, 3);
+  const z = shipZoom(c), ze = z * vs, det = ze > WS_B26 ? 1 : 0, live = ze > 2.7 || fall > 0, mx = clamp(S.mix, 0, 3);
   const res = deviceScale() * (det ? 2.6 : 1), px = 1 / (deviceScale() * z * vs), q = shipQ; shipSetMix(mx);
   const bob = Math.sin(t * 1.1 + (v.bob || 0)) * .7;
   let ox = v.x, oy = v.y + bob;
   if (!live && vf === 1 && vs === 1 && Math.abs(z - 1) < .002 && shipSnap(c, v.x + HV_BOX.x, v.y + bob + HV_BOX.y)) { ox += SHIP_SNAP.x; oy += SHIP_SNAP.y; }
   c.save(); c.translate(ox, oy); if (vs !== 1 || vf !== 1) c.scale(vs * vf, vs);
+  const ga = c.globalAlpha; if (det && ze < 2.2) c.imageSmoothingQuality = 'medium';
   if (!v.towed) {   // the riding line, slanting into the wind from the bow
-    c.strokeStyle = shipTn(HVM_RIG); c.lineWidth = Math.max(.7, .9 * px); c.globalAlpha = .75; c.beginPath();
-    c.moveTo(K.stem[0] + 3, -K.bowH * .55); c.quadraticCurveTo(K.stem[0] - 8, -K.bowH * .25, K.stem[0] - 17, .8); c.stroke(); c.globalAlpha = 1;
+    c.strokeStyle = shipTn(HVM_RIG); c.lineWidth = Math.max(.7, .9 * px); c.globalAlpha = ga * .75; c.beginPath();
+    c.moveTo(K.stem[0] + 3, -K.bowH * .55); c.quadraticCurveTo(K.stem[0] - 8, -K.bowH * .25, K.stem[0] - 17, .8); c.stroke(); c.globalAlpha = ga;
   } else {   // towed: a little wash at the bow
-    c.fillStyle = shipTn(BTM_FOAM); c.globalAlpha = .6; c.beginPath(); c.moveTo(K.stem[1] + 2, -.5); c.quadraticCurveTo(K.stem[0] - 6, -1.6, K.stem[0] - 9, .8); c.quadraticCurveTo(K.stem[0], 1.6, K.stem[1] + 8, .9); c.fill(); c.globalAlpha = 1;
+    c.fillStyle = shipTn(BTM_FOAM); c.globalAlpha = ga * .6; c.beginPath(); c.moveTo(K.stem[1] + 2, -.5); c.quadraticCurveTo(K.stem[0] - 6, -1.6, K.stem[0] - 9, .8); c.quadraticCurveTo(K.stem[0], 1.6, K.stem[1] + 8, .9); c.fill(); c.globalAlpha = ga;
   }
-  if (live || !hvSprite(c, (v.kind in HV_KINDS ? v.kind : 'sloop') + stage + det, mx, res)) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
+  if (live || !hvSprite(c, HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'][stage * 2 + det], mx, res)) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
   // glowing seams while she burns or smolders
   if (charring > .3 && burn > 0) {
     const pu = .55 + .45 * Math.sin(t * 6.3 + (v.bob || 0) * 3) * Math.sin(t * 2.1 + 1);
-    c.strokeStyle = '#ff8a3a'; c.lineWidth = Math.max(.7, px); c.globalAlpha = clamp(burn * (.5 + .5 * pu), 0, 1); c.beginPath();
+    c.strokeStyle = shipTn(HVM_GLOW); c.lineWidth = Math.max(.7, px); c.globalAlpha = ga * clamp(burn * (.5 + .5 * pu), 0, 1); c.beginPath();
     for (let i = 0; i < 7; i++) { const x = -K.hl + 7 + i * K.hl * .27, y = hvSheer(K, x) + 3 + (i % 3) * 2.2; c.moveTo(x, y); c.lineTo(x + 4 + hash(i) * 6, y + .3); }
-    c.stroke(); c.globalAlpha = 1;
+    c.stroke(); c.globalAlpha = ga;
   }
-  // the small 15-stripe ensign on a stern staff: the middle gameplay vessel only (art-spec 1.10)
+  // the small US ensign on a stern staff: the middle gameplay vessel only (art-spec 1.10)
   if (v.lane === 1 && !v.burnt && burn <= 0 && v.kind === 'schooner') hvEnsign(c, K, t, px, vf);
   if (v.flames && burn > 0) hvFlames(c, K, t, burn, v.bob || 0, vf);
   c.restore();
@@ -1366,29 +1603,41 @@ function drawHarborVessel(c, P, t, v) {
 }
 // The cached vessel at mix mx (a plain crossfade of the light states); false if a state is not built yet.
 function hvSprite(c, id, mx, res) {
-  const name = HV_NAMES[id], draw = HV_DRAW[id], W = HV_BOX.w * res, H = HV_BOX.h * res, a = Math.floor(mx), n = mx > a && a < 3 ? 2 : 1;
-  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, a + i, W, H, draw)) return false;
-  SHIP_CF_OPT.res = res; Art.cache.crossfade(c, name, mx, HV_BOX.x, HV_BOX.y, HV_BOX.w, HV_BOX.h, draw, SHIP_CF_OPT);
+  const name = HV_NAMES[id], ids = HV_IDS[id], draw = HV_DRAW[id], W = Math.max(1, Math.ceil(HV_BOX.w * res - 1e-6)), H = Math.max(1, Math.ceil(HV_BOX.h * res - 1e-6));
+  const a = Math.floor(mx), n = mx > a && a < 3 ? 2 : 1;
+  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, ids, a + i, W, H, draw)) return false;
+  SHIP_CF_OPT.res = res; Art.cache.crossfade(c, name, mx, HV_BOX.x, HV_BOX.y, (W - .001) / res, (H - .001) / res, draw, SHIP_CF_OPT);
   return true;
 }
+// The US flag of 1795-1818 (15 stripes, 15 stars) on the stern staff, red at top and bottom. At sprite size 7 stripes
+// and a plain blue canton; from 15 device px tall all 15 stripes and the stars, five staggered rows of three.
 function hvEnsign(c, K, t, px, vf) {
   const sx = K.stern[0] - 1, sy = -K.sternH;
   c.strokeStyle = shipTn(HVM_RIG); c.lineWidth = Math.max(.6, .7 * px); c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx, sy - 15); c.stroke();
-  const fw = 11 * vf, fh = 6.4, wv = Math.sin(t * 4.1) * .8, x0 = sx, y0 = sy - 15;
+  const fw = 11 * vf, fh = 6.4, wv = Math.sin(t * 4.1) * .8, x0 = sx, y0 = sy - 15, full = fh / px >= 15, ns = full ? 15 : 7, ch = full ? 8 / 15 : 4 / 7;
   c.save(); c.transform(fw, wv * .25, 0, fh, x0, y0);
   c.fillStyle = shipTn(HVM_USRED); c.fillRect(0, 0, 1, 1);
-  c.fillStyle = shipTn(HVM_USWHITE); for (let i = 1; i < 7; i += 2) c.fillRect(0, i / 7, 1, 1 / 7);
-  c.fillStyle = shipTn(HVM_USBLUE); c.fillRect(0, 0, .42, 4 / 7);
+  c.fillStyle = shipTn(HVM_USWHITE); c.beginPath(); for (let i = 1; i < ns; i += 2) c.rect(0, i / ns, 1, 1 / ns); c.fill();
+  c.fillStyle = shipTn(HVM_USBLUE); c.fillRect(0, 0, .42, ch);
+  if (full) {   // the stars as small four-point stars (a square canton space would distort round ones)
+    const rx = .021, ry = rx * Math.abs(fw) / fh;
+    c.fillStyle = shipTn(HVM_USWHITE); c.beginPath();
+    for (let r = 0; r < 5; r++) for (let k = 0; k < 3; k++) {
+      const x = .42 * (k + .5 + (r % 2) * .5) / 3.5, y = ch * (r + .6) / 5.2;
+      c.moveTo(x, y - ry); c.lineTo(x + rx * .35, y - ry * .3); c.lineTo(x + rx, y); c.lineTo(x + rx * .35, y + ry * .3); c.lineTo(x, y + ry); c.lineTo(x - rx * .35, y + ry * .3); c.lineTo(x - rx, y); c.lineTo(x - rx * .35, y - ry * .3); c.closePath();
+    }
+    c.fill();
+  }
   c.restore();
 }
 // Flames on the hull and the furled sails, sized by burn, with a dark smoke column drifting right (June harbor, N17;
-// art-spec 1.10 colours): a bed of fire along the deck, tongues licking up from it and from the sails on the booms,
+// art-spec 1.10 colors): a bed of fire along the deck, tongues licking up from it and from the sails on the booms,
 // a flame climbing each mast, sparks, and the smoke billowing up and away downwind. Deterministic from t; no particles.
 function hvFlames(c, K, t, burn, seed, vf) {
   const dir = (S.wind && S.wind.x < 0 ? -1 : 1) * vf, ga = c.globalAlpha;
   // smoke: dark puffs low, lighter and wider higher up, leaning downwind
   for (let pass = 0; pass < 2; pass++) {
-    c.fillStyle = pass ? '#6e655c' : '#3a3028'; c.globalAlpha = ga * (pass ? .34 : .5) * burn; c.beginPath();
+    c.fillStyle = shipTn(pass ? HVM_SMOKE_L : HVM_SMOKE_D); c.globalAlpha = ga * (pass ? .34 : .5) * burn; c.beginPath();
     for (let i = 0; i < 12; i++) {
       const a = (t * .16 + i / 12 + seed * .13) % 1; if ((a < .45) === !!pass) continue;
       const r = (7 + a * 24) * (.55 + .45 * burn), x = (hash(i + seed * 7) - .5) * K.hl * .5 + dir * (a * a * 72 + a * 10), y = -K.midH - 8 - a * 92;
@@ -1398,14 +1647,14 @@ function hvFlames(c, K, t, burn, seed, vf) {
   }
   c.globalAlpha = ga;
   // the bed of fire along the deck
-  c.fillStyle = '#f0602c'; c.beginPath();
+  c.fillStyle = shipTn(HVM_FIRE); c.beginPath();
   c.moveTo(-K.hl * .86, hvSheer(K, -K.hl * .86) + 2.5);
   for (let x = -K.hl * .86; x <= K.hl * .86; x += K.hl * .17) { const fl = Math.sin(t * 9 + x * .7 + seed) * 1.3; c.lineTo(x, hvSheer(K, x) - 2.5 * burn - fl - 1); }
   c.lineTo(K.hl * .86, hvSheer(K, K.hl * .86) + 2.5); c.closePath();
   c.fill();
   // tongues of flame: from the deck, from the furled sails on the booms, and up each mast
   for (let layer = 0; layer < 3; layer++) {
-    c.fillStyle = layer === 0 ? '#f0602c' : layer === 1 ? '#ffb347' : '#ffe08a'; c.globalAlpha = ga * (layer === 0 ? .92 : 1); c.beginPath();
+    c.fillStyle = shipTn(layer === 0 ? HVM_FIRE : layer === 1 ? HVM_FIRE_M : HVM_FIRE_C); c.globalAlpha = ga * (layer === 0 ? .92 : 1); c.beginPath();
     const sc = layer === 0 ? 1 : layer === 1 ? .7 : .4;
     for (let i = 0; i < 7; i++) {   // deck
       const x = -K.hl * .8 + i * K.hl * 1.6 / 6 + (hash(i * 3 + seed) - .5) * 5, base = hvSheer(K, x) + 1.5;
@@ -1423,7 +1672,7 @@ function hvFlames(c, K, t, burn, seed, vf) {
   }
   c.globalAlpha = ga;
   // sparks
-  c.fillStyle = '#ffd27a'; c.beginPath();
+  c.fillStyle = shipTn(HVM_SPARK); c.beginPath();
   for (let i = 0; i < 6; i++) { const a = (t * .55 + i / 6 + seed * .31) % 1, x = (hash(i * 5 + seed) - .5) * K.hl * 1.2 + dir * a * 26, y = -K.midH - 10 - a * 60, r = .9 * (1 - a) + .3; c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2); }
   c.fill();
 }
