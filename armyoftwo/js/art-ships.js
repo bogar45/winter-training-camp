@@ -487,7 +487,7 @@ function wsBundles(g, part) {
 // may free any entry. So before drawing, a layer asks the cache itself (Art.cache.has and hasKey, no allocation)
 // whether (name, state) exists: at the size it needs, or, when this frame's build budget is spent, at any size (after
 // a resolution step the old canvas is drawn into the same logical rect until the new one is built; contract note 4).
-// A layer whose state has no canvas at all and cannot be built this frame falls back: at play zoom to the bucket-1
+// A layer whose state has no canvas at all and cannot be built this frame falls back: up to WS_PLAYZ to the bucket-1
 // sprite, else it is drawn live for that frame. A sprite is painted at exactly res device px per unit on a canvas
 // rounded up to whole pixels, and drawn at its own pixel size, so at its bucket's zoom it lands 1:1 on the device
 // pixels (art-spec 5.3 rule 5).
