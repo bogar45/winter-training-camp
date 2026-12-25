@@ -56,8 +56,9 @@ function fgHex(r, g, b) { return '#' + FIG_HX[fgEnc(r)] + FIG_HX[fgEnc(g)] + FIG
 const FIG_NF = [[.76, .2], [.93, .5], [.62, .36], [.12, .1]];
 // The width of the shaded band (fraction of a part) and the ghost silhouette colours [dark, light] per state.
 const FIG_BW = [.42, .3, .26, 0];
-// (dark slate cores that read against the sand and the cedars by day; by moonlight a paler blue-grey against the dark dune)
-const FIG_GHOSTC = ['#121826', '#2c3446', '#16152a', '#2e2c44', '#0f1124', '#252a42', '#28324e', '#47567a'];
+// (near-black slate cores that read against the sand and the cedars by day, K30's contrast; by moonlight a paler
+// blue-grey against the dark dune)
+const FIG_GHOSTC = ['#0a0e18', '#2c3446', '#0d0c1c', '#2e2c44', '#090a18', '#252a42', '#28324e', '#47567a'];
 const FIG_GL = new Float32Array(24); for (let i = 0; i < 8; i++) fgLinInto(FIG_GHOSTC[i], FIG_GL, i * 3);
 const FIG_TMP = new Float32Array(6);
 // A tone set: the lit, shaded and deep tone of every material for one light (and sepia or ghost amount), computed
@@ -78,10 +79,12 @@ let FIG_TS = FIG_TSL;
 // linear light), easing back toward night, when the figures are silhouettes. m: the light's mix (fractions blend).
 function fgRimK(m) { const u = clamp((1.5 - m) / .35, 0, 1); return u * u * (3 - 2 * u); }
 function fgGlowK(m) { const a = clamp((m - 1.5) / .4, 0, 1), b = clamp((3 - m) / .5, 0, 1); return a * a * (3 - 2 * a) * b * b * (3 - 2 * b); }
-// The ghosts' rim per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk): a tone set that
-// paints every material flat in it, for the copy of the phantom laid one device px toward the light under it.
-const FIG_GRIM = ['#f8e4b4', '#ffd9a0', '#e8e8f6', '#e8f0ff'], FIG_TSR = [];
+// The ghosts' rim per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk; by day near white,
+// as only a rim lighter than the sand reads on it): a tone set that paints every material flat in it (from the first
+// ghost cell, a gradient of it), for the flat copies that make the rim inside the phantom's outline (fgGhostCell).
+const FIG_GRIM = ['#fff6e0', '#ffe6c0', '#f2f0fa', '#e8f0ff'], FIG_TSR = [];
 for (let i = 0; i < 4; i++) { const t = fgNewTS(); t.ver = 1; t.mv.fill(1); t.lit.fill(FIG_GRIM[i]); t.sh.fill(FIG_GRIM[i]); t.dp.fill(FIG_GRIM[i]); t.bw = 0; t.rimA = 0; t.key = -2; FIG_TSR.push(t); }
+const FIG_TSE = fgNewTS(); FIG_TSE.ver = 1; FIG_TSE.mv.fill(1); FIG_TSE.bw = 0; FIG_TSE.rimA = 0; FIG_TSE.key = -2;   // opaque, flat: the rim's eraser
 // Point tone set ts at light L (a LIGHT row or Art.light()), state st blended by f toward st + 1.
 function fgLight(ts, L, st, f, sep, gh, key) {
   if (ts.key === key) return ts;
@@ -548,8 +551,8 @@ function fgOutfit(type, seed) {
 // FG: the drawing context of the figure being painted: lod 0 (a few px) .. 3 (close-up), headPx the head in device px.
 // mask: the part kinds to paint (bit per kind); lay: the hero layers' live pass (fgLayerBlit draws the cached parts);
 // flat: bands flushed as the shade tone of flatM (the material being drawn). kr: the key rim of the playing pair (only
-// drawSister sets it), krW its width in rig units.
-const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25};
+// drawSister sets it), krW its width in rig units. gcell: a ghost's atlas cell is being painted (fgGhostCell).
+const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25, gcell: 0};
 const FIG_PK = new Int8Array(16), FIG_PD = new Float32Array(16);
 let FIG_PN = 0;
 function fgPart(kind, d) { if (FIG_PN < 16) { FIG_PK[FIG_PN] = kind; FIG_PD[FIG_PN] = d; FIG_PN++; } }
@@ -615,7 +618,7 @@ function fgPaint(g, R, O) {
     }
   }
   fgFlushShade(g);
-  if (FG.lod >= 1 && FIG_RN > 0 && FIG_TS.rimA > .02) {
+  if (FG.lod >= 1 && FIG_RN > 0 && FIG_TS.rimA > .02 && !FG.gcell) {
     g.strokeStyle = FIG_TS.rim; g.lineWidth = FG.ghost > 0 ? Math.max(FG.rimW, 100 / FG.dp) : FG.rimW; fgReplay(g, FIG_RB, FIG_RN); g.stroke();
   }
   if (kr) fgKRFlush(g);
@@ -1912,14 +1915,60 @@ function fgPaintCell(ci, cv, st) {
   const O = fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, FC_FACE[ci], -1, 0, 0);
   FIG_TS = fgStateTS(st, s.ghost); FG.t = 1.1 + s.seed; FG.ghost = s.ghost; FG.atlas = 1;
   fgLod(FIG_LV[FC_LV[ci]]);
-  if (s.ghost) {                                     // the key light's rim on the lit side (screen right): a flat copy under it
-    const ts = FIG_TS; FIG_TS = FIG_TSR[st];
-    g.save(); g.translate(1.2 / k, -.75 / k); fgPaint(g, FR, O); g.restore();
-    FIG_TS = ts;
-  }
-  fgPaint(g, FR, O); FG.atlas = 0;
+  if (s.ghost) fgGhostCell(g, O, st, k, ci); else fgPaint(g, FR, O);
+  FG.atlas = 0;
   g.restore();
   FIG_AT.painted++; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
+}
+// A phantom's cell (art-spec 1.12; AP11: modelled, not a cut-out). The figure in its ghost tones; a lit/shade split
+// across it, one source-atop fill of a gradient in rig units: the shaded side (screen left) toward the dark end of the
+// ghost ramp, the silhouette's darkest value (K30's contrast), the key side toward its light end (about 8 L* lighter
+// by day; by moonlight toward the moon's rim tone, as the night sand is about as light as the ghost ramp); then the
+// phantom's veil, the body's own alpha (FIG_GVEIL, destination-in), so that the key light's rim over it, along its lit
+// edge and inside the outline, in every light, stays at full strength (fgMilitiaman draws the cell at the ghost's alpha
+// over FIG_GVEIL, so the body keeps art-spec's .66-.7); and its lowest fifth faded out (destination-out), so it stands
+// in the grass with no hard foot line. The rim is made in a scratch canvas (FIG_GSCR, one, grown as needed): the flat copy
+// of the figure in the rim tone, less an opaque copy (FIG_TSE) moved a rim's width toward the shade and FIG_GRY of it
+// down, which leaves the lit edge. The rim tone (FIG_GRIMG) is full on the hat and the head, FIG_GRIMM by the chest and
+// gone by FIG_GRIMB (rig units): by day by the waist (a long pale rim on the day sand would only thin the dark shape),
+// by moonlight by the knees, the edge that shows the phantom on the dark sand. Its width is FIG_GRX device px per light
+// or FIG_GRU rig units, the larger (about 1.4 px in play, wider on the bigger cells of DPR 2 and the close shots). The
+// gradients are made at the first cell (per light) and kept: in rig units, the same for every cell and page. FIG_GSPA:
+// the key side's strength per light.
+const FIG_GVEIL = .7, FIG_GVEILS = 'rgba(0,0,0,.7)', FIG_GRX = [1.4, 1.4, 1.4, 1.5], FIG_GRU = 2.6, FIG_GRY = .45;
+const FIG_GRIMB = [-52, -52, -52, -10], FIG_GRIMM = [.6, .6, .6, .55], FIG_GSPA = [.6, .6, .6, .45];
+const FIG_GRIMG = [null, null, null, null], FIG_GSPL = [null, null, null, null], FIG_GSCR = {cv: null, g: null};
+let FIG_GFADE = null;
+function fgGhostCell(g, O, st, k, ci) {
+  const ts = FIG_TS, tr = FIG_TSR[st], w = FC_SW[ci], h = FC_SH[ci], R = FIG_GSCR, x0 = -FC_AX[ci] / k, y0 = -FC_AY[ci] / k;
+  const rw = Math.max(FIG_GRX[st], FIG_GRU * k);
+  if (!FIG_GRIMG[st]) {
+    const gr = FIG_GRIMG[st] = g.createLinearGradient(0, -78, 0, FIG_GRIMB[st]), lt = st === 3 ? FIG_GRIM[3] : FIG_GHOSTC[st * 2 + 1], dk = FIG_GHOSTC[st * 2], sp = FIG_GSPL[st] = g.createLinearGradient(-13, 0, 13, 0);
+    gr.addColorStop(0, FIG_GRIM[st]); gr.addColorStop(.5, rgba(FIG_GRIM[st], FIG_GRIMM[st])); gr.addColorStop(1, rgba(FIG_GRIM[st], 0));
+    tr.lit.fill(gr); tr.sh.fill(gr); tr.dp.fill(gr);
+    const a = FIG_GSPA[st]; sp.addColorStop(0, rgba(dk, .85)); sp.addColorStop(.36, rgba(dk, .5)); sp.addColorStop(.46, rgba(dk, 0)); sp.addColorStop(.5, rgba(lt, 0));
+    sp.addColorStop(.72, rgba(lt, a * .6)); sp.addColorStop(1, rgba(lt, a));
+  }
+  if (!R.cv) { R.cv = document.createElement('canvas'); R.g = R.cv.getContext('2d'); }
+  if (R.cv.width < w || R.cv.height < h) { R.cv.width = Math.max(R.cv.width, w); R.cv.height = Math.max(R.cv.height, h); }
+  const r = R.g;
+  r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'source-over'; r.clearRect(0, 0, w, h);
+  r.setTransform(k, 0, 0, k, FC_AX[ci], FC_AY[ci]);
+  FIG_TS = tr; fgPaint(r, FR, O);
+  FIG_TS = FIG_TSE; r.globalCompositeOperation = 'destination-out'; r.translate(-rw / k, rw * FIG_GRY / k); fgPaint(r, FR, O);
+  r.globalCompositeOperation = 'source-over'; FIG_TS = ts;
+  FG.gcell = 1; fgPaint(g, FR, O); FG.gcell = 0;
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = FIG_GSPL[st]; g.fillRect(x0, y0, w / k, h / k);
+  g.globalCompositeOperation = 'destination-in'; g.fillStyle = FIG_GVEILS; g.fillRect(x0, y0, w / k, h / k);
+  g.globalCompositeOperation = 'source-over';
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(R.cv, 0, 0, w, h, FC_SX[ci], FC_SY[ci], w, h); g.restore();
+  if (!FIG_GFADE) {
+    FIG_GFADE = g.createLinearGradient(0, -21, 0, 1);
+    FIG_GFADE.addColorStop(0, 'rgba(0,0,0,0)'); FIG_GFADE.addColorStop(.45, 'rgba(0,0,0,.06)'); FIG_GFADE.addColorStop(.7, 'rgba(0,0,0,.3)');
+    FIG_GFADE.addColorStop(.88, 'rgba(0,0,0,.7)'); FIG_GFADE.addColorStop(1, 'rgba(0,0,0,1)');
+  }
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = FIG_GFADE; g.fillRect(x0, -21, w / k, 21 + h / k);
+  g.globalCompositeOperation = 'source-over';
 }
 // The canvas holding cell ci painted at state st, painting it now if the budget allows; else null.
 function fgCellCanvas(ci, st, force) {
@@ -1993,14 +2042,14 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
 function fgLiveSprite(c, spr, x, y, h, alpha, face, k) {
   const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
   FIG_TS = fgLiveTS(0, spr.ghost); FG.t = 1.1 + spr.seed; FG.ghost = spr.ghost; fgLod(h * k);
-  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha; fgPaint(c, FR, O); c.restore();
+  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= spr.ghost ? alpha * FIG_GVEIL : alpha; fgPaint(c, FR, O); c.restore();
   FIG_AT.ci = -1;
 }
 // A flat silhouette in the figure's coat tone, while its cell waits for the paint budget (one fill).
 function fgSilSprite(c, spr, x, y, h, alpha, face) {
   const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
   FIG_TS = fgLiveTS(0, spr.ghost);
-  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha;
+  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= spr.ghost ? alpha * FIG_GVEIL : alpha;
   c.fillStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); c.beginPath(); fgSilhouette(c); c.fill(); c.restore();
   FIG_AT.ci = -1;
 }
@@ -2018,6 +2067,12 @@ function figurePrewarm(spr, dp, face, st) {
 // with a fowling piece (12, seed 7). A scene's ghosts at the same x are the same men as in play (drawMilitia o.xs).
 const FIG_MIL_TYPE = [], FIG_MIL_SEED = [];
 for (let i = 0; i < 16; i++) { FIG_MIL_TYPE.push(i === 7 ? 'militiaOfficer' : i === 2 || i === 4 ? 'militiaCap' : 'militia'); FIG_MIL_SEED.push(i === 4 ? 1 : (i * 5 + 3) & 7); }
+// In play a few stand a little off their MILITIA places (world px; MILITIA itself is unchanged): half behind the edge of
+// a front cedar's crown (1, 3, 7 the officer, 9), a step back or forward (the rest), so that they are glimpsed among the
+// trees, not lined up. (The bayberry clumps are painted under the ghosts, so none can stand behind one; a ghost moved
+// onto one only loses contrast.) Scenes draw theirs on top of the trees (band 'ridge'), at the scene's own places.
+const FIG_MIL_DX = new Int8Array([0, -7, 0, 4, 0, 0, 0, 4, 0, -10, 0, 0, 0, 0, 0, 0]);
+const FIG_MIL_DY = new Int8Array([-2, 0, 2, -1, 1, -2, 1, 0, 2, 0, -1, 3, -1, 5, 5, 3]);
 const FIG_GLINT = new Float32Array(48);
 let FIG_GN = 0;
 // drawMilitiaman(c, x, y, a, i, t): ghost number i (0..15) with its feet at world (x, y), alpha a.
@@ -2031,7 +2086,7 @@ function fgMilitiaman(c, x, y, a, i, t, k, hb, bp) {
   const n = i & 15, type = FIG_MIL_TYPE[n], seed = FIG_MIL_SEED[n], h = Art.figH(type, y);
   const wave = S.huzzahT > 0, fr = wave ? (Math.floor(t * 7 + n) & 3) * 2 : 0;
   const spr = figureSprite(type, wave ? 'wave' : 'stand', fr, seed, 'front', hb);
-  const face = n & 1 ? -1 : 1, ga = a * (.66 + .02 * (n % 3));
+  const face = n & 1 ? -1 : 1, ga = a * (.94 + .03 * (n % 3));        // x the cell's veil (.7): the body at .66-.7
   FIG_AT.ci = -1;
   drawFigureSprite(c, spr, x, y, h, ga, face, k);
   // the glint on the bayonet of the cell drawn, collected for one fill: about one man in four at a time, on the beat
@@ -2077,14 +2132,14 @@ function drawMilitia(c, P, t, o) {
   // (in play about one small cell a frame, the rest of the budget kept for what must be drawn)
   const st = Math.min(3, Math.floor(Art.light().mix)), soon = S.meter > 70 || S.huzzahT > 0, keep = S.mode === 'play' ? 7 : 4;
   for (let i = 0; i < MILITIA.length && FIG_AT.left > keep; i++) {
-    const ty = FIG_MIL_TYPE[i], sd = FIG_MIL_SEED[i], face = i & 1 ? -1 : 1, dp = Art.figH(ty, backDuneY(MILITIA[i])) * k;
+    const ty = FIG_MIL_TYPE[i], sd = FIG_MIL_SEED[i], face = i & 1 ? -1 : 1, mx = MILITIA[i] + FIG_MIL_DX[i], dp = Art.figH(ty, backDuneY(mx) + 6 + FIG_MIL_DY[i]) * k;
     if (A[i] < .02) fgPrefetch(ty, 'stand', 0, sd, face, dp, st, hb);
     if (soon) for (let fr = 0; fr < 8 && FIG_AT.left > keep; fr += 2) fgPrefetch(ty, 'wave', fr, sd, face, dp, st, hb);
     if (S.mode !== 'play' && st < 3 && FIG_AT.left > keep) fgPrefetch(ty, 'stand', 0, sd, face, dp, st + 1, hb);
   }
   for (let i = 0; i < MILITIA.length; i++) {
     const a = A[i]; if (a < .02) continue;
-    const mx = MILITIA[i], my = backDuneY(mx) + 6 + (1 - a) * 7 - bp * (i % 2 ? 1.6 : 1);
+    const mx = MILITIA[i] + FIG_MIL_DX[i], my = backDuneY(mx) + 6 + FIG_MIL_DY[i] + (1 - a) * 7 - bp * (i % 2 ? 1.6 : 1);
     fgMilitiaman(c, mx, my, a, i, t, k, hb, bp);
   }
   fgGlints(c);
