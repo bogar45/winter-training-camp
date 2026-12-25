@@ -148,7 +148,7 @@ const STY = {
   fontKey: -1, fellKey: 0, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
-  mc: null, geom: null, capWin: [],
+  mc: null, geom: null, capWin: [], tint: null,
   srText: '', mixT0: null, pwEnd: -1e9, pwT: -1e9, pwSi: -1, pwW: null, pwRect: {x0: 0, y0: 0, x1: 0, y1: 0}, pwCam: {x: 0, y: 0, z: 1},
   pwSh: null, pwFk: -1, pwSlate: null, pwHarbor: false
 };
@@ -477,7 +477,10 @@ const STY_CACHES = {map: ['storymap'], chapter: ['storychapter'], card1870: ['st
   harbor: ['storysmoke', 'storytint']};
 function styShot(i) {
   const s = STY.shots[i]; STY.si = i; STY.shot = s;
-  for (const v in STY.lastUse) if (STY.lastUse[v] === i - 1 && STY_CACHES[v]) for (const n of STY_CACHES[v]) Art.cache.invalidate(n);
+  for (const v in STY.lastUse) if (STY.lastUse[v] === i - 1 && STY_CACHES[v]) {
+    for (const n of STY_CACHES[v]) Art.cache.invalidate(n);
+    if (v === 'harbor') styTintFree();
+  }
   STY.hide = new Set(STORY.DEFAULT_HIDE.concat(s.hide || []));
   STY.unhide = null;
   // a slate carries on into the next shot when that shot repeats it, unless its look changes (ink on the paper cards,
@@ -555,8 +558,9 @@ function styCleanup(skipped) {
   STY_HB.sh = null; STY_MIL.on = false; STY_LAB.on = false; STY_PROPS.on = false;
   for (const f of STY_FIGS) f.on = false;
   S.mixTarget = STY.mixT0; STY.pwSh = null;                // S.mixTarget as it was before the scene (w6a-9)
-  Art.cache.invalidate('story');
+  Art.cache.invalidate('story'); styTintFree();
 }
+function styTintFree() { if (STY.tint) { STY.tint.cv.width = STY.tint.cv.height = STY.tint.m.width = STY.tint.m.height = 0; STY.tint = null; } }
 
 function styAbandon() {
   const S0 = Story;
@@ -1554,29 +1558,80 @@ function stySepia(c) {
   c.restore();
 }
 
-// ST19, AP2: the June fires hand-tinted over the sepia, like an old hand-colored print. Over each burning vessel one
-// cached radial sprite (orange at .6 to nothing at the rim), stretched to a 55 x 28 (radii, times the vessel's scale)
-// ellipse 24 above its waterline, laid on with the 'color' blend, which keeps the sepia's light and dark and gives
-// the flames their hue; a slow flicker (none with reduced motion). Where 'color' is not supported, 'screen' at .5.
+// ST19, AP2: the June fires hand-tinted over the sepia, like an old hand-colored print. Around each burning vessel, in
+// a 55 x 28 ellipse (radii, times the vessel's scale) 24 above its waterline, each channel c of a pixel that is lighter
+// than the knee G0 gains f * KA * (c - G0) of red and loses f * KS * (c - G0) of green and blue, f being the falloff of
+// the cached sprite (1 at the middle, nothing at the rim) with a slow flicker, none with reduced motion. So the flames
+// and the smoke, sails and water they light go orange, while everything as dark as the cedars, hulls and spars in
+// front of the fire keeps its sepia (reg2; a 'color' blend warmed the cedar crowns too). The work is done once over the union of the
+// ellipses: the falloffs go into a small mask (one unit a pixel); the frame's pixels are copied into a scratch canvas,
+// raised to G0 ('lighten') and lowered by it ('difference'), which leaves (c - G0) or nothing, scaled by KA, cut to the
+// mask and added with 'lighter', then again scaled by KS and taken off with 'difference'. Where those blends are
+// missing, the sprite is laid on with 'screen' at .3.
+const STY_TINTG = 'rgb(97,97,97)', STY_TINTA = 'rgb(128,0,0)', STY_TINTS = 'rgb(0,51,230)';  // G0 .38; KA .5 (red); KS .2, .9
 function styFireTint(c) {
   const V = STY_HB.vessels, cv = S.camView, fx = cv ? cv.fx : S.cam.x, fy = cv ? cv.fy : S.cam.y, z = cv ? cv.z : S.cam.z;
-  let spr = null, a0 = 1;
+  let ux0 = 1e9, uy0 = 1e9, ux1 = -1e9, uy1 = -1e9;
   for (let i = 0; i < V.length; i++) {
     const v = V[i]; if (!(v.burn > 0)) continue;
-    if (spr === null) {
-      spr = Art.cache.get('storytint', 0, 64, 64, styTintDraw);
-      c.save(); c.globalCompositeOperation = 'color';
-      if (c.globalCompositeOperation !== 'color') { c.globalCompositeOperation = 'screen'; a0 = .5; }
-    }
     const sc = v.scale || 1, rx = 55 * sc * z, ry = 28 * sc * z, sx = 640 + (v.x - fx) * z, sy = 305 + (v.y - 24 * sc - fy) * z;
-    c.globalAlpha = a0 * (STY.rm ? 1 : .85 + .15 * Math.sin(S.clock * 1.7 + v.sway));
-    c.drawImage(spr, sx - rx, sy - ry, rx * 2, ry * 2);
+    if (sx - rx < ux0) ux0 = sx - rx; if (sx + rx > ux1) ux1 = sx + rx; if (sy - ry < uy0) uy0 = sy - ry; if (sy + ry > uy1) uy1 = sy + ry;
   }
-  if (spr !== null) c.restore();
+  ux0 = Math.max(0, ux0); uy0 = Math.max(0, uy0); ux1 = Math.min(W, ux1); uy1 = Math.min(HW_Y, uy1);
+  if (ux1 <= ux0 || uy1 <= uy0) return;
+  const spr = Art.cache.get('storytint', 0, 64, 64, styTintDraw), T = styTintScratch();
+  if (T === null) {
+    c.save(); c.globalCompositeOperation = 'screen';
+    for (let i = 0; i < V.length; i++) {
+      const v = V[i]; if (!(v.burn > 0)) continue;
+      const sc = v.scale || 1, rx = 55 * sc * z, ry = 28 * sc * z, sx = 640 + (v.x - fx) * z, sy = 305 + (v.y - 24 * sc - fy) * z;
+      c.globalAlpha = .3 * (STY.rm ? 1 : .85 + .15 * Math.sin(S.clock * 1.7 + v.sway)); c.drawImage(spr, sx - rx, sy - ry, rx * 2, ry * 2);
+    }
+    c.restore(); return;
+  }
+  // the mask, padded by 2 units of nothing so that it covers the scratch rectangle whole
+  const mx0 = Math.floor(ux0) - 2, my0 = Math.floor(uy0) - 2, mw = Math.ceil(ux1) + 2 - mx0, mh = Math.ceil(uy1) + 2 - my0, gm = T.gm;
+  if (T.m.width < mw || T.m.height < mh) { T.m.width = Math.max(T.m.width, mw); T.m.height = Math.max(T.m.height, mh); }
+  gm.globalCompositeOperation = 'source-over'; gm.globalAlpha = 1; gm.clearRect(0, 0, mw, mh);
+  for (let i = 0; i < V.length; i++) {
+    const v = V[i]; if (!(v.burn > 0)) continue;
+    const sc = v.scale || 1, rx = 55 * sc * z, ry = 28 * sc * z, sx = 640 + (v.x - fx) * z, sy = 305 + (v.y - 24 * sc - fy) * z;
+    gm.globalAlpha = STY.rm ? 1 : .85 + .15 * Math.sin(S.clock * 1.7 + v.sway);
+    gm.drawImage(spr, sx - rx - mx0, sy - ry - my0, rx * 2, ry * 2);
+  }
+  // the scratch rectangle in the canvas's pixels, inside the mask's
+  const ds = cv && typeof cv.ds === 'number' ? cv.ds : deviceScale();             // device px per screen unit, and the
+  const ox = cv && typeof cv.ox === 'number' ? cv.ox : view.ox, oy = cv && typeof cv.oy === 'number' ? cv.oy : view.oy;   // picture's origin
+  const src = c.canvas, mdx = ox + mx0 * ds, mdy = oy + my0 * ds;
+  const x0 = Math.max(0, Math.ceil(mdx)), y0 = Math.max(0, Math.ceil(mdy));
+  const w = Math.min(src.width, Math.floor(mdx + mw * ds)) - x0, h = Math.min(src.height, Math.floor(mdy + mh * ds)) - y0;
+  if (w <= 0 || h <= 0) return;
+  if (T.cv.width < w || T.cv.height < h) { T.cv.width = Math.max(T.cv.width, w); T.cv.height = Math.max(T.cv.height, h); }
+  const g = T.g;
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+  for (let k = 0; k < 2; k++) {
+    g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.drawImage(src, x0, y0, w, h, 0, 0, w, h);
+    g.fillStyle = STY_TINTG; g.globalCompositeOperation = 'lighten'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'difference'; g.fillRect(0, 0, w, h);
+    g.fillStyle = k === 0 ? STY_TINTA : STY_TINTS; g.globalCompositeOperation = 'multiply'; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(T.m, 0, 0, mw, mh, mdx - x0, mdy - y0, mw * ds, mh * ds);
+    c.globalCompositeOperation = k === 0 ? 'lighter' : 'difference'; c.drawImage(T.cv, 0, 0, w, h, x0, y0, w, h);
+  }
+  c.restore();
+}
+// The scratch canvases of the tint (the work at the canvas's resolution, the mask at one unit a pixel), made at the
+// first tinted frame and grown as needed; STY.tint, freed with the harbor's pictures. null where a blend is missing.
+function styTintScratch() {
+  if (STY.tint === null) {
+    const cv = document.createElement('canvas'), m = document.createElement('canvas'); cv.width = cv.height = m.width = m.height = 64;
+    const g = cv.getContext('2d'), gm = m.getContext('2d'); let ok = !!g && !!gm;
+    if (ok) { for (const op of ['lighten', 'difference', 'multiply', 'lighter']) { g.globalCompositeOperation = op; if (g.globalCompositeOperation !== op) ok = false; } g.globalCompositeOperation = 'source-over'; }
+    STY.tint = ok ? {cv, g, m, gm} : false;
+  }
+  return STY.tint || null;
 }
 function styTintDraw(g, w) {
   const r = w / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
-  gr.addColorStop(0, 'hsla(28,95%,50%,.6)'); gr.addColorStop(1, 'hsla(28,95%,50%,0)');
+  gr.addColorStop(0, 'hsla(28,95%,50%,1)'); gr.addColorStop(.5, 'hsla(28,95%,50%,.6)'); gr.addColorStop(1, 'hsla(28,95%,50%,0)');
   g.fillStyle = gr; g.fillRect(0, 0, w, w);
 }
 
