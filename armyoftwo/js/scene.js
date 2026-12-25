@@ -26,25 +26,7 @@
 // Per-step visual-only state. Called from update() every step, in every mode. Everything here is a function of t.
 function sceneUpdate(dt) {}
 
-/* Painted-paper texture (render.js draws it; W5 owns the grain pass) */
-const PAPER = (() => {
-  const pc = document.createElement('canvas'); pc.width = pc.height = 256; const c = pc.getContext('2d');
-  const img = c.createImageData(256, 256);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = 255 - Math.random() * 30 - (Math.random() < .015 ? 36 : 0);
-    img.data[i] = v; img.data[i + 1] = v - 4; img.data[i + 2] = v - 12; img.data[i + 3] = 255;
-  }
-  c.putImageData(img, 0, 0);
-  c.strokeStyle = 'rgba(120,90,50,.10)'; c.lineWidth = .7;
-  for (let i = 0; i < 70; i++) {
-    const x = Math.random() * 256, y = Math.random() * 256, a = Math.random() * Math.PI;
-    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a) * 10 + 4, y + Math.sin(a) * 10, x + Math.cos(a) * 22, y + Math.sin(a) * 22); c.stroke();
-  }
-  return pc;
-})();
-let paperPat = null;
 const CX = W / 2, CY = HW_Y / 2;
-const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 
 const Scene2D = (() => {
   const HZ = HORIZON, SEA_Y1 = BEACH + 24, FOC = 760, TAU = Math.PI * 2, DEG = Math.PI / 180;
