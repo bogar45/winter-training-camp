@@ -87,6 +87,8 @@ const STY_MODKEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'Cap
 const STY_PLAYKEYS = new Set(['f', 'd', 'j', 'k', 'a', 'l', ' ', 'arrowleft', 'arrowright', '1', '2', '3']);
 const STY_PLAYZONES = new Set(['fife', 'drum', 'huzzah']);
 const STY_HOLD = .6;            // seconds a press is held to skip (controls-perf K1), on S.clock
+const STY_WPS = 2.8;            // ST1: the reading pace the caption windows are sized for (words per second)
+const STY_CAPM = .2;            // a fade that must come inside a caption's window leaves it fully up this much past words / STY_WPS
 // art-spec 4.7: the system serif stack; IM Fell English goes in front of it only if it has already loaded when a scene
 // starts, and the choice holds for the whole scene, so no text is re-laid out mid-scene.
 const STY_SYS = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
@@ -256,15 +258,16 @@ const Story = {
     styRun(d, dt);
     this.cadence = STY.shot !== null && STY.shot.grade === 'sepia' && !STY.seeking ? 2 : 1;   // PF13
     if (!STY.seeking && !STY.ff) styPrewarm();
-    // N15 (ST3): the parchment plate stands only around the captions: it rises (.25 s) just before a caption group and
-    // fades out (.4 s) once the group's last caption has gone, so no empty plate lingers under a card or a long pause
+    // N15 (ST3): the parchment plate stands only around the captions: it rises (.15 s, as quickly as a caption comes up)
+    // just before a caption group and fades out (.4 s) once the group's last caption has gone, so no empty plate lingers
+    // under a card or a long pause
     let want = 0;
     for (let i = 0, M = STY.capWin; i < M.length; i++) if (this.t >= M[i][0] && this.t <= M[i][1]) { want = 1; break; }
     if (!STY.seeking && STY.shot !== null) {               // w6b-7: the caption for screen readers, once as it comes up
       const st = this.t - STY.shot.t, C = STY.caps;
       for (let i = 0; i < C.length; i++) if (st >= C[i].from && st <= C[i].to) { if (C[i].sr !== STY.srText) stySr(C[i].sr); break; }
     }
-    STY.plateA = want ? Math.min(1, STY.plateA + dt * (STY.rm ? 6.67 : 4)) : Math.max(0, STY.plateA - dt * (STY.rm ? 6.67 : 2.5));
+    STY.plateA = want ? Math.min(1, STY.plateA + dt * 6.67) : Math.max(0, STY.plateA - dt * (STY.rm ? 6.67 : 2.5));
     if (A && !STY.bus) styAudioStart();
     styAudio();
     if (this.t >= this.len) this.finish(false);
@@ -1067,10 +1070,16 @@ function styWrap(text, font, maxW) {
   if (line) lines.push(line);
   return lines;
 }
-// N15: each caption of a shot, wrapped once, with its voice and tag.
+// N15: each caption of a shot, wrapped once, with its voice and tag, and its fades (w6a-1, ST1). The data sizes each
+// window [from, to] for STY_WPS words a second, so the caption stands fully up through all of it, with its fades in the
+// pads around it (never past its shot, nor into a neighbour's half of a gap): it fades in over the first half of the pad
+// before it and is fully up from then on (at most .15 s early), and it fades out over the pad after it. Only where a pad
+// is too short for a fade, the fade takes spare time inside the window, beyond words / STY_WPS + STY_CAPM. p0..p1 is
+// the full-opacity span, r0 the fade-in start, f1 the fade-out end (shot time).
 function styCaps(s) {
-  const out = [];
-  for (const cp of s.captions || []) {
+  const out = [], L = s.captions || [], fd = styFade(.25), dur = s.dur || 0;
+  for (let j = 0; j < L.length; j++) {
+    const cp = L[j], pv = L[j - 1], nx = L[j + 1];
     const v = STY_VOICE[cp.voice] || STY_VOICE.narrator;
     let text = cp.text || '';
     if (cp.voice === 'rebecca' && !/[“"]/.test(text)) text = '“' + text + '”';       // N15: in curly quotes
@@ -1079,10 +1088,23 @@ function styCaps(s) {
     let px = v.px, font = styFont(v.style, px, v.sc), lines = styWrap(text, font, 930);
     while (lines.length > 2 && px > 19) { px--; font = styFont(v.style, px, v.sc); lines = styWrap(text, font, 930); }
     const tag = cp.tag || null;
+    const lo = Math.max(0, pv ? (cp.from - pv.to) / 2 : cp.from), hi = Math.max(0, nx ? (nx.from - cp.to) / 2 : dur - cp.to);
+    const fiOut = Math.min(fd, lo, Math.max(lo / 2, .067)), lead = Math.min(lo - fiOut, .15), foOut = Math.min(fd, hi);
+    const spare = (cp.to - cp.from) + lead - (cp.text || '').split(/\s+/).length / STY_WPS - STY_CAPM;
+    const short = (fiOut < .067 ? 1 : 0) + (foOut < .067 ? 1 : 0), inside = short ? Math.max(0, spare / short) : 0;
+    const fiIn = fiOut < .067 ? Math.min(fd - fiOut, inside) : 0, foIn = foOut < .067 ? Math.min(fd - foOut, inside) : 0;
     out.push({from: cp.from, to: cp.to, lines, font, px, color: v.color, tag, tagW: tag ? styMeasure(STY.F.tag, tag) + 22 : 0,
-      fill: STY_TAGFILL[tag] || '#1d2f4f', gold: tag === STORY.TAGS.QUOTE, sr: (cp.text || '') + (tag ? ' (' + tag + ')' : '')});
+      fill: STY_TAGFILL[tag] || '#1d2f4f', gold: tag === STORY.TAGS.QUOTE, sr: (cp.text || '') + (tag ? ' (' + tag + ')' : ''),
+      r0: cp.from - lead - fiOut, p0: cp.from - lead + fiIn, p1: cp.to - foIn, f1: cp.to + foOut});
   }
   return out;
+}
+// A caption's own opacity at shot time st (0 outside r0..f1); styBar multiplies it by the plate's.
+function styCapAlpha(cp, st) {
+  if (st < cp.r0 || st > cp.f1) return 0;
+  if (st < cp.p0) return cp.p0 > cp.r0 ? (st - cp.r0) / (cp.p0 - cp.r0) : 0;
+  if (st > cp.p1) return cp.f1 > cp.p1 ? (cp.f1 - st) / (cp.f1 - cp.p1) : 0;
+  return 1;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1605,11 +1627,9 @@ function styBar(c, st) {
   const k = deviceScale();
   c.globalAlpha = pa; c.drawImage(Art.cache.get('storyplate', 0, 1016 * k, 102 * k, styPlateDraw), 132, 614, 1016, 102);
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-  const fd = styFade(.25), C = STY.caps;
+  const C = STY.caps;
   for (let j = 0; j < C.length; j++) {
-    const cp = C[j];
-    if (st < cp.from || st > cp.to) continue;
-    const a = Math.min(1, (st - cp.from) / fd, (cp.to - st) / fd) * pa; if (a <= 0) continue;
+    const cp = C[j], a = styCapAlpha(cp, st) * pa; if (a <= 0) continue;
     c.globalAlpha = a; c.font = cp.font; c.fillStyle = cp.color;
     const n = cp.lines.length, y0 = 665 - (n - 1) * 16 + cp.px * .34;
     for (let i = 0; i < n; i++) c.fillText(cp.lines[i], 640, y0 + i * 32);
