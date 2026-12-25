@@ -776,6 +776,7 @@ const Scene2D = (() => {
   })();
   function drawWaves(c, P, t) {
     const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1), n = WAVES.length / 10;
+    c.save(); c.scale(1 / CHQ, 1 / CHQ);   // paths as integers on the 1/CHQ px grid (as the chop's): no boxed doubles
     for (let layer = 0; layer < 2; layer++) {
       c.fillStyle = layer ? pc.waveDark : pc.waveLight;
       for (let g = 0; g < 3; g++) {
@@ -789,12 +790,13 @@ const Scene2D = (() => {
           const ph = WAVES[i * 5 + 3], y = y0 + Math.sin(t * (.7 + u * .6) + ph) * (.15 + d * .008);
           const l = (1.6 + d * .17) * WAVES[i * 5 + 2] * (.75 + .25 * Math.sin(t * .5 + ph * 2)), th = .22 + d * .0105;
           if (x + l < VR.x0 || x - l > VR.x1) continue;
-          c.moveTo(x - l, y); c.quadraticCurveTo(x, y - th * 2, x + l, y); c.quadraticCurveTo(x, y + th * .6, x - l, y);
+          const ix = x * CHQ | 0, iy = y * CHQ | 0, il = l * CHQ | 0;
+          c.moveTo(ix - il, iy); c.quadraticCurveTo(ix, (y - th * 2) * CHQ | 0, ix + il, iy); c.quadraticCurveTo(ix, (y + th * .6) * CHQ | 0, ix - il, iy);
         }
         c.fill();
       }
     }
-    c.globalAlpha = ga;
+    c.restore();
   }
   // Zoomed views (cutscenes, z > 1.3): fine ripples on a hashed grid over the visible sea, so close-ups keep a
   // wave texture (art-spec Q3). Rows get taller and cells wider toward the viewer; the grid drifts right.
@@ -805,6 +807,7 @@ const Scene2D = (() => {
     const vx0 = Math.max(0, VR.x0), vx1 = Math.min(W, VR.x1), vy0 = Math.max(HZ + 1, VR.y0), vy1 = Math.min(BEACH - 10, VR.y1);
     if (vx1 <= vx0 || vy1 <= vy0) return;
     const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1);
+    c.save(); c.scale(1 / CHQ, 1 / CHQ);   // integers on the 1/CHQ px grid, as drawWaves
     for (let layer = 0; layer < 2; layer++) {
       c.fillStyle = layer ? pc.waveDark : pc.waveLight;
       c.globalAlpha = ga * k * (layer ? .24 : .25) * (.7 + .3 * Math.sin(t * .9 + layer * 2.3));
@@ -819,14 +822,15 @@ const Scene2D = (() => {
             const h2 = ih(ci + 7919, row); if (h2 > .8) continue;
             const x = ci * cw + sh + ((h1 * 2) % 1) * cw * .7, yy = y + (h2 - .5) * step * .5 + Math.sin(t * 1.1 + h2 * 9) * (.1 + dd * .005);
             const l = (1 + dd * .075) * (.6 + .9 * h2), th = .14 + dd * .006;
-            c.moveTo(x - l, yy); c.quadraticCurveTo(x, yy - th * 2, x + l, yy); c.quadraticCurveTo(x, yy + th * .6, x - l, yy);
+            const ix = x * CHQ | 0, iy = yy * CHQ | 0, il = l * CHQ | 0;
+            c.moveTo(ix - il, iy); c.quadraticCurveTo(ix, (yy - th * 2) * CHQ | 0, ix + il, iy); c.quadraticCurveTo(ix, (yy + th * .6) * CHQ | 0, ix - il, iy);
           }
         }
         y += step; row++;
       }
       c.fill();
     }
-    c.globalAlpha = ga;
+    c.restore();
   }
   // Chop (play zoom, fading out as the ripples come in): short wave strokes over y 280-460, lighter ones from sea252
   // and darker ones from sea400, longer, taller and denser toward the beach, in three bands drifting right at their
