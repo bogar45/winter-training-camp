@@ -1080,7 +1080,8 @@ function styFigBand(c, P, t, band) {
     const a = pr.alpha;
     if (a < 1) { c.save(); c.globalAlpha *= a; }
     if (e.k === 'bench') drawBench(c, P, e.x, e.y);
-    else if (e.k === 'fife') drawFife(c, P, e.x, e.y - 1.5 * Art.ftAt(e.y) - .3, 4.2, .04);   // on the seat, 1.5 ft up
+    // the fife lies on the seat (AC5): drawBench's seat top is y - 2.024 at GEO.BENCH, less about half the fife's line
+    else if (e.k === 'fife') drawFife(c, P, e.x, e.y - 2.32, 4.2, .04);
     else drawDrum(c, P, e.x, e.y);
     if (a < 1) c.restore();
   }
