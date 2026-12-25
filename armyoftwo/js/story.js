@@ -9,7 +9,8 @@
      Story.play(id, onDone)            start scene id (abandons a scene already playing, without calling its onDone)
      Story.update(dt)                  from update() every step while S.mode === 'story'
      Story.camera()                    the scene camera {x, y, z} for this step, or null (update() then keeps S.cam)
-     Story.skip(key)                   a key (KeyboardEvent.key) or 'pointer': the two-step skip of B.9; Escape at once
+     Story.skip(key, phase, zone)      a key (KeyboardEvent.key), 'pointer' or 'blur', and 'down' | 'up' | 'cancel':
+                                       hold-to-skip (controls-perf K1): a .6 s hold ends the scene; Escape at once
      Story.finish(skipped)             end the scene: active = false, S.mode = 'between', then onDone() once
      Story.stop()                      abandon the scene without calling onDone ('story' mode becomes 'between')
      Story.seek(t)                     test hook: run the playing scene forward to time t by stepping update(1/60)
@@ -56,6 +57,11 @@ const STORY_STAGE = {
 const STY_CARD = {map: true, chapter: true, card1870: true};          // the card views (B.5.3)
 const STY_MODKEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'FnLock', 'OS', 'Hyper',
   'Super', 'NumLock', 'ScrollLock', 'Dead', 'Process', 'Unidentified']);                // never a skip press (K1)
+// K1: while a shot asks the player to play (a 'game'-voice caption: P11, I2.3, D3) the music keys and the music and
+// Huzzah zones never start a skip hold, so a child who starts playing on the call to action keeps the scene
+const STY_PLAYKEYS = new Set(['f', 'd', 'j', 'k', 'a', 'l', ' ', 'arrowleft', 'arrowright', '1', '2', '3']);
+const STY_PLAYZONES = new Set(['fife', 'drum', 'huzzah']);
+const STY_HOLD = .6;            // seconds a press is held to skip (controls-perf K1), on S.clock
 // art-spec 4.7: the system serif stack; IM Fell English goes in front of it only if it has already loaded when a scene
 // starts, and the choice holds for the whole scene, so no text is re-laid out mid-scene.
 const STY_SYS = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
@@ -107,7 +113,7 @@ const STY = {
   sc: null, id: null, shots: [], si: -1, shot: null, acts: [], cues: [], gens: [], loops: [], orders: [],
   hide: new Set(), unhide: null, rm: false, seeking: false, ff: false, clock0: 0, burntMean: 735,
   cam: {x: 640, y: 305, z: 1}, tmp: {x: 0, y: 0, z: 1}, pt: {x: 0, y: 0},
-  hintT0: -99, lastPress: -99, askKey: false, seen: false,
+  holdKey: null, holdLc: '', holdT0: 0, gameShot: false, hintTx: '', hintFk: -1, hintW: 0, seen: false,
   plateA: 0, caps: [], slate: null, slateT0: 0, touch: false, lastUse: {}, sepiaVg: null, sepiaCtx: null,
   fontKey: -1, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
@@ -137,6 +143,7 @@ const STY_IRIS = {r: 250};
 // While the page is hidden during a scene, the audio clock stops with the game clock (B.9 wiring). The context is
 // resumed on return whether or not the scene is still playing (it may have been stopped while hidden).
 document.addEventListener('visibilitychange', () => {
+  STY.holdKey = null;                                 // a key or finger let go while the page was hidden sends no 'up'
   if (!A) return;
   if (document.hidden) { if (Story.active && !STY.paused) { STY.paused = true; A.suspend(); } }
   else styResume();
@@ -195,6 +202,7 @@ const Story = {
 
   update(dt) {
     if (!this.active) return;
+    if (STY.holdKey !== null && S.clock - STY.holdT0 >= STY_HOLD) { this.finish(true); return; }   // K1: held .6 s
     const d = dt * this.rate;
     this.t = Math.min(this.len, this.t + d);
     styRun(d, dt);
@@ -212,15 +220,19 @@ const Story = {
     return styCamAt(s, this.t - s.t, o, false);
   },
 
-  skip(key) {
-    if (!this.active || !STY.sc || STY.sc.skippable === false) return;
+  // Hold-to-skip (controls-perf K1): a key or pointer 'down' starts (or restarts) a hold, its 'up', any 'cancel' or a
+  // blur clears it, and update() ends the scene once it has been held STY_HOLD s. Escape skips at once. Kids pressing,
+  // tapping or mashing never hold a press that long, so they never skip the history by accident.
+  skip(key, phase = 'down', zone = null) {
+    if (!this.active || !STY.sc || STY.sc.skippable === false || key == null) return;
     if (key !== 'pointer' && STY_MODKEYS.has(key)) return;
+    if (phase === 'cancel' || key === 'blur') { STY.holdKey = null; return; }
+    const lc = key === 'pointer' ? key : String(key).toLowerCase();
+    if (phase === 'up') { if (STY.holdKey !== null && lc === STY.holdLc) STY.holdKey = null; return; }
+    if (phase !== 'down') return;
     if (key === 'Escape') { this.finish(true); return; }
-    const now = S.clock;
-    if (now - STY.hintT0 > 2) { STY.hintT0 = STY.lastPress = now; STY.askKey = key !== 'pointer'; return; }
-    // a second press .35-2 s after the last one skips; a quicker one (a double tap, mashing) only restarts that wait
-    if (now - STY.lastPress >= .35) { this.finish(true); return; }
-    STY.lastPress = now;
+    if (STY.gameShot && (key === 'pointer' ? STY_PLAYZONES.has(zone) : STY_PLAYKEYS.has(lc))) return;
+    STY.holdKey = key; STY.holdLc = lc; STY.holdT0 = S.clock;
   },
 
   stop() {
@@ -230,11 +242,14 @@ const Story = {
 
   finish(skipped) {
     if (!this.active) return;
+    // the prologue counts as seen when it ends, or when it is skipped once its last shot (the hand-off) has begun (ST16)
+    const L = STY.shots, seen = this.id === 'prologue' && (!skipped || (L.length > 0 && this.t >= L[L.length - 1].t));
     if (skipped) styFastForward();
     styEndCam();
     styAudioEnd(!!skipped);
     styCleanup(!!skipped);
-    if (!skipped && this.id === 'prologue') store.set('armyoftwo.seenPrologue', true);
+    if (seen) store.set('armyoftwo.seenPrologue', true);
+    STY.holdKey = null;
     this.active = false; STY.shot = null;
     S.mode = 'between';
     const f = this.onDone; this.onDone = null;
@@ -323,7 +338,7 @@ function styReset() {
   STY_MIL.on = false; STY_MIL.o.alpha = 0; STY_MIL.o.xs = [];
   STY_LAB.on = false; STY_IRIS.r = 250;
   STY.orders = []; STY.gens = []; STY.loops = []; STY.unhide = null; STY.slate = null; STY.slateT0 = 0; STY.caps = [];
-  STY.plateA = 0; STY.hintT0 = STY.lastPress = -99; STY.fleeing = 0; STY.hadFlee = false; STY.fired = false;
+  STY.plateA = 0; STY.holdKey = null; STY.gameShot = false; STY.fleeing = 0; STY.hadFlee = false; STY.fired = false;
   STY.boomed = false; STY.gone = false; STY.door = false; STY.propsAt = null; STY.propsTaken = false; STY.si = -1; STY.shot = null;
 }
 
@@ -391,6 +406,8 @@ function styShot(i) {
   STY.unhide = null;
   if (s.slate && !(s.slate === STY.slate && s.t - STY.slateT0 < 4.5)) { STY.slate = s.slate; STY.slateT0 = s.t; }
   STY.caps = styCaps(s);
+  STY.gameShot = false;                                  // the shot asks the player to play (K1: no skip on play keys)
+  for (const cp of s.captions || []) if (cp.voice === 'game') STY.gameShot = true;
   if (typeof s.mix === 'number') S.mix = s.mix; else if (s.mix && typeof s.mix === 'object') S.mix = s.mix.from;
   if (STY.propsAt && !STY_PROPS.fife.on && !STY_PROPS.drum.on && (s.view || 'world') === 'world' && s.grade !== 'sepia' && !STY.propsTaken) {
     STY_PROPS.fife.on = STY_PROPS.drum.on = true;
@@ -463,6 +480,7 @@ function styCleanup(skipped) {
 
 function styAbandon() {
   const S0 = Story;
+  STY.holdKey = null;
   styEndCam();
   styAudioEnd(true);
   styCleanup(false);
@@ -1454,18 +1472,25 @@ function stySlateDraw(g, w, h, key) {
   g.fillText(T, 16, 28);
 }
 
-// The skip hint, right-aligned at (1270, 714). On a first viewing of the prologue it comes up after 3 s.
+// The skip hint, right-aligned at (1270, 714). On a first viewing of the prologue it comes up after 3 s. While a press
+// is held (K1) it shows at full alpha, with a ring 14 px left of the text that fills clockwise over the .6 s hold.
 function styHint(c) {
   if (!STY.sc || STY.sc.skippable === false) return;
-  const sk = (STORY.text && STORY.text.skip) || {}, asking = S.clock - STY.hintT0 <= 2, touch = STY.touch;
-  let text;
-  if (asking) text = STY.askKey ? sk.confirmKeys || 'Press again to skip' : sk.confirmTouch || 'Tap again to skip';
-  else text = touch ? sk.touch || 'Tap to skip' : sk.keys || 'Press any key to skip';
+  const sk = (STORY.text && STORY.text.skip) || {}, held = STY.holdKey !== null;
+  const text = STY.touch ? sk.touch || 'Hold to skip' : sk.keys || 'Hold any key to skip';
   let a = .7;
-  if (!asking && !STY.seen && STY.id === 'prologue') { const e = Story.t; a = e < 3 ? 0 : e < 5 ? .35 * (e - 3) : .7; }
+  if (held) a = 1;
+  else if (!STY.seen && STY.id === 'prologue') { const e = Story.t; a = e < 3 ? 0 : e < 5 ? .35 * (e - 3) : .7; }
   if (a <= 0) return;
   c.globalAlpha = a; c.font = STY.F.hint; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillStyle = '#eadfc6';
   c.fillText(text, 1270, 714);
+  if (held) {
+    if (STY.hintTx !== text || STY.hintFk !== STY.fontKey) { STY.hintTx = text; STY.hintFk = STY.fontKey; STY.hintW = styMeasure(STY.F.hint, text); }
+    const x = 1270 - STY.hintW - 14, u = clamp((S.clock - STY.holdT0) / STY_HOLD, 0, 1);
+    c.strokeStyle = '#eadfc6'; c.lineWidth = 2; c.lineCap = 'butt';
+    c.globalAlpha = .25; c.beginPath(); c.arc(x, 708, 8, 0, STY_TAU); c.stroke();
+    if (u > 0) { c.globalAlpha = 1; c.beginPath(); c.arc(x, 708, 8, -Math.PI / 2, -Math.PI / 2 + u * STY_TAU); c.stroke(); }
+  }
   c.globalAlpha = 1;
 }
 
