@@ -127,24 +127,21 @@ function shipZoom(c) {
 }
 // The offset (world units, into SHIP_SNAP) that puts the world point (wx, wy) on a whole device pixel of c, so that a
 // cached sprite drawn from there lands 1:1 at zoom 1. From the mapping S.camView publishes (render.js: device =
-// ox + ds·(CX + z·(world − fx)), likewise y), or, before render publishes it (ds not a number), from the context's
-// own transform. Only on the camera's canvas (and the group pass), and never while the picture shakes (the offset
-// is not whole pixels): false then, with no offset.
+// ox + ds·(CX + z·(world − fx)), likewise y). Before render publishes ds, ox and oy (ds not a number), the same
+// mapping with deviceScale() and the origin left out: resize() puts the picture's origin on a whole device pixel, so
+// it never changes which pixel is whole. That reads no transform and allocates nothing. Only on the camera's canvas
+// (and the group pass), and never while the picture shakes (the offset is not whole pixels): false then, with no
+// offset.
 const SHIP_SNAP = {x: 0, y: 0};
 function shipSnap(c, wx, wy) {
   SHIP_SNAP.x = 0; SHIP_SNAP.y = 0;
   const v = S.camView; if (!v || !shipCamCtx(c, v)) return false;
-  let dx, dy, kx, ky;
-  if (typeof v.ds === 'number') {
-    if (v.shake) return false;
-    kx = ky = v.ds * v.z; dx = v.ox + v.ds * CX + kx * (wx - v.fx); dy = v.oy + v.ds * CY + ky * (wy - v.fy);
-  } else {
-    if (S.shake > 0) return false;
-    const m = c.getTransform(); if (m.b !== 0 || m.c !== 0) return false;
-    kx = m.a; ky = m.d; dx = m.a * wx + m.e; dy = m.d * wy + m.f;
-  }
-  if (!(kx > 0 && ky > 0)) return false;
-  SHIP_SNAP.x = (Math.round(dx) - dx) / kx; SHIP_SNAP.y = (Math.round(dy) - dy) / ky; return true;
+  const pub = typeof v.ds === 'number';
+  if (pub ? v.shake : S.shake > 0) return false;
+  const ds = pub ? v.ds : deviceScale(), k = ds * v.z;
+  const dx = (pub ? v.ox : 0) + ds * CX + k * (wx - v.fx), dy = (pub ? v.oy : 0) + ds * CY + k * (wy - v.fy);
+  if (!(k > 0 && Number.isFinite(dx) && Number.isFinite(dy))) return false;
+  SHIP_SNAP.x = (Math.round(dx) - dx) / k; SHIP_SNAP.y = (Math.round(dy) - dy) / k; return true;
 }
 
 // ---------------------------------------------------------------------------------------------------- the warship
