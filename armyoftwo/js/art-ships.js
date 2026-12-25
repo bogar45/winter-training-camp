@@ -1460,7 +1460,7 @@ function boatCrew(c, P, t, K, V, L, px, near, devL, fleeView, sideView) {
 }
 // One boat (contract B.2), gameplay or story: boatXY, boatScale and boatLen place and size it; the look comes from
 // kind, st, fear, yaw (the drawn yaw from boatTick, swung through side-on), row, sync, crew, hats, alpha. b.tow
-// draws a tow line from her stern to that world point; rowing gameplay boats show the fear bar (as before).
+// draws a tow line from her stern to that world point; rowing boats show the fear bar in play only (S.mode play).
 const BOAT_FONT = [];
 function drawBoat(c, P, t, b) {
   const al = b.alpha != null ? b.alpha : 1; if (al <= 0) return;
@@ -1485,8 +1485,8 @@ function drawBoat(c, P, t, b) {
   boatPaint(c, P, t, q.x + shx, q.y, L, yaw, kd, V, px);
   c.restore();
   shipQ = q2;
-  // the fear bar, as before, above the boat
-  if (st === 'row' && fear > .02) {
+  // the fear bar, as before, above the boat: in play only (a cutscene shows no game meters)
+  if (st === 'row' && fear > .02 && S.mode === 'play') {
     const ga0 = c.globalAlpha; if (al < 1) c.globalAlpha = ga0 * al;
     const big = b.boss || kind === 'launch', bw = 70 * Math.max(.6, s), bx = q.x - bw / 2, by = q.y - .34 * L - 12;
     c.fillStyle = 'rgba(20,16,12,.55)'; rr(c, bx - 2, by - 2, bw + 4, 9, 4); c.fill();
