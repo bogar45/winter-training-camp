@@ -1188,15 +1188,24 @@ const LandArt = {
   },
   // The shrubs painted live between z 1.15 and 2.85 cost more than all the rest of the dune's small things (some 1500
   // small lumps), so there they come from 2.6x sprites of their own, one per group of overlapping shrubs (EG, SHG);
-  // over the handover (z 2.55-2.85) the live shrubs go under the fading sprites, as in put(). this.live is off while
-  // the sprites draw, so a sprite built here holds all of its group's shrubs, not just those in view.
+  // over the handover (z 2.55-2.85) the live shrubs go under the fading sprites, as in put(). A group whose sprite is
+  // not in the cache for this light yet is painted live, and is built (drawn at alpha 0) only in a frame that has
+  // forced no other build so far, one group a frame, so the shrubs never hold back the cedars' or the house's sprites
+  // at a cut. this.live is off while a sprite draws, so a sprite built here holds all of its group's shrubs.
   shrubSprites(g, p) {
-    const z = this.z, u = this.xf(z), E = this.EG, ga = g.globalAlpha;
+    const z = this.z, u = this.xf(z), E = this.EG, ga = g.globalAlpha, m = this.m, a = Math.floor(m), res = this.ds * 2.6;
     if (u > 0) this.shrubs(g, p, this.SHB);
     if (u >= 1) return;
-    this.live = false; g.globalAlpha = ga * (1 - u);
-    for (let i = 0; i < E.length; i++) { const e = E[i]; if (this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) this.sprite(g, e, z); }
-    g.globalAlpha = ga; this.live = true;
+    let built = false;
+    for (let i = 0; i < E.length; i++) {
+      const e = E[i]; if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) continue;
+      const w = e.w * res, h = e.h * res, ok = Art.cache.has(e.n[1], a, w, h) && (m === a || Art.cache.has(e.n[1], a + 1, w, h));
+      if (!ok && u === 0) this.shrubs(g, p, this.SHG[i]);
+      if (!ok && (built || this.fb > 0)) continue;
+      this.live = false; g.globalAlpha = ok ? ga * (1 - u) : 0;
+      this.sprite(g, e, z);
+      g.globalAlpha = ga; this.live = true; built = built || !ok;
+    }
   },
   paintShrubs(g, p, i) { this.shrubs(g, p, this.SHG[i]); },
   // the shrubs, batched by layer across all of them (8 fills): SH = [x, y, w, h, kind]; kind > .62 is beach plum.
