@@ -27,6 +27,8 @@
 function sceneUpdate(dt) {}
 
 const CX = W / 2, CY = HW_Y / 2;
+// No reader in the game; kept while the integrator's probe lists it among scene.js's names (w2b-10).
+const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 
 const Scene2D = (() => {
   const HZ = HORIZON, SEA_Y1 = BEACH + 24, FOC = 760, TAU = Math.PI * 2, DEG = Math.PI / 180;
