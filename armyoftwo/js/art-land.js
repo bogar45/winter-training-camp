@@ -8,9 +8,10 @@
    How it is drawn (contracts.md B.7; art-spec 5.3, 5.4):
    - Static land is painted once per integer light state into Art.cache sprites and crossfaded by S.mix: the point
      (First Cliff, the land, boulders, the cast shadows of the tower and house), the tower (masonry and the dark
-     lantern), the house, the yard, each cedar, the beach and both dunes. The small sprites use the zoom buckets 1
-     (z <= 1.25, so the 1.09 focus zoom of play never builds anything) and 2.6; the long strips (beach and dunes) are
-     soft (bucket 1, upscaled). Above z 2.7 (cutscenes) everything is painted live with full detail, culled to the
+     lantern), the house, the yard, each cedar, the beach and both dunes. The small sprites use three zoom buckets:
+     1x for z <= 1.25 (so the 1.09 focus zoom of play never builds anything), 2x below z 2 and 2.6x from z 2 (the
+     only one with joints, courses and glazing bars). The long strips (beach and dunes) are a soft 1x sprite in play
+     and painted live from z 1.25. Above z 2.7 (cutscenes) everything is painted live with full detail, culled to the
      view, from a palette blended at S.mix (memoized at 1/64 of mix; the same linear blend the crossfade uses).
    - Live every frame: the bar surf, the swash, the lamp (flames, warm panes, halo sprite), lit windows, the open
      door, chimney smoke, the washing, the beachgrass (six colour buckets per dune, R4), the goldenrod, a monarch.
@@ -169,15 +170,17 @@ const LandArt = {
   vis(x0, y0, x1, y1) { return x1 >= this.vx0 && x0 <= this.vx1 && y1 >= this.vy0 && y0 <= this.vy1; },
 
   // ---- sprites (Art.cache, contracts.md B.7) ----
-  O1: {res: 1}, O2: {res: 2.6}, OS: {res: 1, soft: true}, GBK: ['gb0', 'gb1', 'gb2', 'gb3', 'gb4', 'gb5'],
-  // e = {n1, n2, x, y, w, h, paint, arg}: crossfade the bucket for zoom z (bucket 2.6 only for sharp sprites)
+  O1: {res: 1}, OM: {res: 2}, O2: {res: 2.6}, OS: {res: 1, soft: true}, GBK: ['gb0', 'gb1', 'gb2', 'gb3', 'gb4', 'gb5'],
+  // e = {n1, nm, n2, x, y, w, h, paint, arg}: crossfade the sprite for zoom z. Sharp sprites have three zoom buckets:
+  // z <= 1.25 at 1x (so play's 1.09 focus zoom builds nothing), z < 2 at 2x and z >= 2 at 2.6x; joints, courses and
+  // glazing bars are painted only into the last (art-spec 1.2-1.4: when the zoom is 2 or more). Soft strips: 1x.
   sprite(c, e, z) {
-    const big = z > 1.25 && e.n2, o = e.soft ? this.OS : big ? this.O2 : this.O1;
-    o.res = deviceScale() * (big ? 2.6 : 1);
-    Art.cache.crossfade(c, big ? e.n2 : e.n1, clamp(S.mix, 0, 3), e.x, e.y, e.w, e.h, big ? e.b2 : e.b1, o);
+    const b = e.soft || z <= 1.25 ? 0 : z < 2 ? 1 : 2, o = e.soft ? this.OS : b === 0 ? this.O1 : b === 1 ? this.OM : this.O2;
+    o.res = deviceScale() * (b === 0 ? 1 : b === 1 ? 2 : 2.6);
+    Art.cache.crossfade(c, b === 0 ? e.n1 : b === 1 ? e.nm : e.n2, clamp(S.mix, 0, 3), e.x, e.y, e.w, e.h, b === 2 ? e.b2 : e.b1, o);
   },
   el(name, x, y, w, h, paint, arg, soft) {
-    const e = {n1: 'land:' + name + '@1', n2: soft ? null : 'land:' + name + '@2', x, y, w, h, soft: !!soft, paint, arg};
+    const e = {n1: 'land:' + name + '@1', nm: 'land:' + name + '@2', n2: 'land:' + name + '@3', x, y, w, h, soft: !!soft, paint, arg};
     const mk = det => (g, gw, gh, key) => {
       g.setTransform(gw / w, 0, 0, gh / h, -x * gw / w, -y * gh / h);
       LandArt[paint](g, LandArt.pal(key), det, 0, arg);
@@ -378,11 +381,20 @@ const LandArt = {
     if (d >= 1) {
       g.beginPath();
       for (let r = 1; r < SI.length - 1; r++) { const y = 428.4 + r * 1.3; g.moveTo(1082.4, y); g.lineTo(1141.6, y); }
-      if (d === 2) for (let r = 0; r < SI.length - 1; r++) {
-        const y0 = 428.4 + r * 1.3;
-        for (let k = SI[r] + 1; k < SI[r + 1] - 1; k++) { g.moveTo(SR[k], y0 + .1); g.lineTo(SR[k], y0 + 1.25); }
+      g.strokeStyle = p.wallLine; g.lineWidth = d === 2 ? .3 : .32; g.globalAlpha = .55; g.stroke();
+      if (d === 2) {
+        // the joints between shingles: faint and broken, so the wall reads as weathered wood, not brick
+        g.beginPath();
+        for (let r = 0; r < SI.length - 1; r++) {
+          const y0 = 428.4 + r * 1.3;
+          for (let k = SI[r] + 1; k < SI[r + 1] - 1; k++) { if (hash(k * .91 + 2) < .35) continue; g.moveTo(SR[k], y0 + .15); g.lineTo(SR[k] + .05, y0 + .5 + hash(k * 1.3) * .75); }
+        }
+        g.lineWidth = .2; g.globalAlpha = .32; g.stroke();
+        // rain streaks below the sills and the door hood
+        g.beginPath(); for (let i = 0; i < 4; i++) g.rect(this.WINX[i] - 2.6 + hash(i) * 2, 445.3, .9 + hash(i + 4) * .8, 5);
+        g.fillStyle = p.wallDark; g.globalAlpha = .22; g.fill();
       }
-      g.strokeStyle = p.wallLine; g.lineWidth = d === 2 ? .26 : .32; g.globalAlpha = .55; g.stroke(); g.globalAlpha = 1;
+      g.globalAlpha = 1;
     }
     // the eaves' shadow on the wall top, corner boards, the fieldstone sill
     g.fillStyle = p.wallShade; g.globalAlpha = .9; g.fillRect(1081, 426, 62, 2.3); g.globalAlpha = 1;
@@ -436,11 +448,16 @@ const LandArt = {
     if (d >= 1) {
       g.beginPath();
       for (let r = 1; r < RI.length; r++) { const y = 400.4 + r * 1.25, sg = 1.6 * (1 - r / (RI.length - 1)); g.moveTo(1079.3, y); g.quadraticCurveTo(1112, y + sg, 1144.7, y); }
-      if (d === 2) for (let r = 0; r < RI.length - 1; r++) {
-        const y0 = 400.4 + r * 1.25, sg = 1.6 * (1 - r / (RI.length - 1)) * .5;
-        for (let k = RI[r] + 1; k < RI[r + 1] - 1; k++) { const dy = sg * (1 - Math.pow((RR[k] - 1112) / 33, 2)); g.moveTo(RR[k], y0 + dy + .15); g.lineTo(RR[k], y0 + dy + 1.15); }
+      g.strokeStyle = p.roofLine; g.lineWidth = d === 2 ? .3 : .32; g.globalAlpha = .6; g.stroke();
+      if (d === 2) {
+        g.beginPath();
+        for (let r = 0; r < RI.length - 1; r++) {
+          const y0 = 400.4 + r * 1.25, sg = 1.6 * (1 - r / (RI.length - 1)) * .5;
+          for (let k = RI[r] + 1; k < RI[r + 1] - 1; k++) { if (hash(k * .77 + 9) < .3) continue; const dy = sg * (1 - Math.pow((RR[k] - 1112) / 33, 2)); g.moveTo(RR[k], y0 + dy + .2); g.lineTo(RR[k] + .05, y0 + dy + .55 + hash(k * 1.7) * .6); }
+        }
+        g.lineWidth = .2; g.globalAlpha = .34; g.stroke();
       }
-      g.strokeStyle = p.roofLine; g.lineWidth = d === 2 ? .26 : .32; g.globalAlpha = .6; g.stroke(); g.globalAlpha = 1;
+      g.globalAlpha = 1;
     }
     g.fillStyle = p.trimD; g.fillRect(1079, 425.2, 66, 1.3);
     g.beginPath(); g.moveTo(1079.4, 399.2); g.lineTo(1079.4, 426); g.moveTo(1144.6, 399.2); g.lineTo(1144.6, 426);
@@ -677,7 +694,7 @@ const LandArt = {
     const T = cd.tufts, U = this.CU, x = cd.x, y = cd.y;
     for (let k = 0; k < T.length; k += 5) {
       const r = T[k + 2], q = T[k + 4];
-      if (mode) { const L = this.tuftLit(p, T[k + 3]); if (L < lo || L > hi) continue; if (mode === 2 && q < .5) continue; }
+      if (mode) { const L = this.tuftLit(p, T[k + 3]) + (q - .5) * .4; if (L < lo || L > hi) continue; }
       const o = Math.floor(q * 5) * 9, tx = x + T[k] + ox * r, ty = y + T[k + 1] + oy * r;
       for (let j = 0; j < 9; j += 3) {
         if (mode && U[o + j] * p.lx - U[o + j + 1] * .7 < -.15) continue;      // lit caps: only the sub-blobs facing the light
@@ -735,17 +752,16 @@ const LandArt = {
       }
       g.strokeStyle = p.cLit2; g.lineWidth = .3; g.globalAlpha = .65; g.stroke(); g.globalAlpha = 1;
     }
-    // rim: the moon at night on the side facing x 680; a cool sky edge on the top tufts by day
-    if (p.rimA > .01) {
-      const sd = p.night ? (x > 680 ? -1 : 1) : 0;
+    // rim: the moon at night on the side of the crown facing it (x 680); by day the dark foliage takes none
+    if (p.night && p.rimA > .01) {
+      const sd = x > 680 ? -1 : 1, a0 = sd > 0 ? -1 : Math.PI - .3, a1 = sd > 0 ? .4 : Math.PI + 1.1;
       g.beginPath();
       for (let k = 0; k < T.length; k += 5) {
-        const r = T[k + 2], bx = x + T[k], by = y + T[k + 1], u = T[k + 3];
-        if (sd ? u * sd < .55 : by > y - h * .62) continue;
-        const a0 = sd > 0 ? -1 : sd < 0 ? Math.PI - .3 : Math.PI * 1.2, a1 = sd > 0 ? .4 : sd < 0 ? Math.PI + 1.1 : Math.PI * 1.8;
+        const r = T[k + 2], bx = x + T[k], by = y + T[k + 1];
+        if (T[k + 3] * sd < .55) continue;
         g.moveTo(bx + Math.cos(a0) * r * .9, by + Math.sin(a0) * r * .9); g.arc(bx, by, r * .9, a0, a1);
       }
-      g.strokeStyle = p.rim; g.lineWidth = .55; g.globalAlpha = p.rimA * (p.night ? 1.4 : .7); g.stroke(); g.globalAlpha = 1;
+      g.strokeStyle = p.rim; g.lineWidth = .55; g.globalAlpha = p.rimA * 1.4; g.stroke(); g.globalAlpha = 1;
     }
   },
   // the inner mass of a cedar (env scaled by f, so the tufts hide its straight edges), and for the hiding cedar its
@@ -1188,9 +1204,9 @@ function drawLighthouse(c, P, t, lamp = S.lamp) {
       c.fillStyle = pass ? '#ffc861' : '#f59e3b'; c.fill();
     }
   }
-  LandArt.bars(c, null, z > 2.7 ? 2 : z > 1.25 ? 1 : 0);
+  LandArt.bars(c, null, z > 2.7 ? 2 : z >= 2 ? 1 : 0);
   if (halo > 0) {
-    const big = z > 1.25 ? 1 : 0, n = 52 * deviceScale() * (big ? 2.6 : 1);
+    const big = z > 1.25 ? 1 : 0, n = 52 * deviceScale() * (big ? 2 : 1);
     c.globalAlpha = halo; c.drawImage(Art.cache.get('land:halo', big, n, n, LandArt.haloSprite, LandArt.OS), 1162, fy - 26, 52, 52); c.globalAlpha = 1;
   }
 }
@@ -1210,7 +1226,7 @@ LandArt.puffSprite = (g, w, h, key) => {
 // The keeper's house and yard from h = S.house (layer 7c): smoke 0..1 from the chimney, drifting right with the wind;
 // windows 0..1 lamplight; door 0 shut .. 1 open; extras: the yard (well sweep, woodpile, washing line, oil vault).
 function drawHouse(c, P, t, h = S.house) {
-  const z = LandArt.view(), live = z > 2.7, p = LandArt.palMix(S.mix), d = live ? 2 : z > 1.25 ? 1 : 0;
+  const z = LandArt.view(), live = z > 2.7, p = LandArt.palMix(S.mix), d = live ? 2 : z >= 2 ? 1 : 0;
   if (h.extras) LandArt.put(c, LandArt.EY, z);
   LandArt.put(c, LandArt.EH, z, live ? LandArt.sunY(385, 452) : 0);
   if (h.windows > 0) {
