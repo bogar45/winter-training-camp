@@ -37,7 +37,10 @@ const Screens = {
   saved: () => S.schooners.filter(s => !s.burnt).length,
   newGame() { resetGame(); roundIntro(0); },               // Play Again, Try Again: replays skip the prologue (narrative 1.5)
   diffName: () => (DIFFS[S.diff] || DIFFS.recruit).name,
-  bestLine: () => S.best ? `Best score as ${Screens.diffName()}: ${S.best.toLocaleString()}` : '',
+  // A count the game made, in the lining figures of the end cards' numbers (index.html .num); dates such as 1814 stay
+  // in IM Fell's own figures.
+  fig: s => `<span class="num">${s}</span>`,
+  bestLine: () => S.best ? `Best score as ${Screens.diffName()}: ${Screens.fig(S.best.toLocaleString())}` : '',
   quiet(p) { if (p && p.catch) p.catch(() => {}); },        // suspend() and resume() may reject; never log
   reduced: () => !!Settings.get('reducedMotion'),
 
@@ -128,7 +131,7 @@ const Screens = {
   setDiff(k) {
     S.diff = k; store.set('armyoftwo.diff', k); S.best = store.get(bestKey(), 0);
     card.querySelectorAll('.pill').forEach(b => { const on = b.dataset.act === 'd_' + k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    const bl = card.querySelector('.best'); if (bl) bl.textContent = Screens.bestLine();
+    const bl = card.querySelector('.best'); if (bl) bl.innerHTML = Screens.bestLine();
   },
 
   // The rotate prompt (index.html #rotate). A touch screen held upright (taller than 1.15 times its width) shrinks the
@@ -322,7 +325,7 @@ function endRound() {
       <div class="rule"></div>
       <div class="stats">
         <div class="stat"><div class="n">${st.repelled}</div><div class="l">barges turned back</div></div>
-        <div class="stat"><div class="n">${saved}/${S.schooners.length}</div><div class="l">harbor ships saved (+${bonus.toLocaleString()})</div></div>
+        <div class="stat"><div class="n">${saved}/${S.schooners.length}</div><div class="l">harbor ships saved (+${Screens.fig(bonus.toLocaleString())})</div></div>
         <div class="stat"><div class="n">${S.maxCombo}</div><div class="l">longest streak</div></div>
         <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">score</div></div>
       </div>${tune ? `<p class="small">${tune}</p>` : ''}
@@ -336,8 +339,8 @@ function gazette(won) {
   const G = STORY.text.gazette, st = S.stats, saved = Screens.saved(), lost = S.schooners.length - saved, word = Screens.word;
   const yards = Math.max(5, Math.round((1 - st.closest) * 400)), barges = n => n === 1 ? 'barge' : 'barges';
   const head = !won ? G.heads.lost : saved === S.schooners.length && st.miss === 0 && st.perfect + st.good > 0 ? G.heads.perfect : saved === S.schooners.length ? G.heads.allSaved : st.boss ? G.heads.boss : G.heads.won;
-  const L = [Screens.fill(G.lines.men, {men: Math.max(st.maxMen, 10).toLocaleString()})];
-  if (st.closest > .6) L.push(Screens.fill(G.lines.close, {yards}));
+  const L = [Screens.fill(G.lines.men, {men: Screens.fig(Math.max(st.maxMen, 10).toLocaleString())})];
+  if (st.closest > .6) L.push(Screens.fill(G.lines.close, {yards: Screens.fig(yards)}));
   if (st.panic) L.push(Screens.fill(G.lines.panic, {n: word(st.panic, true), barges: barges(st.panic)}));
   if (st.huzzahs) L.push(Screens.fill(G.lines.huzzah, {cheers: st.huzzahs === 1 ? 'a thunderous cheer' : word(st.huzzahs) + ' thunderous cheers'}));
   if (st.boss) L.push(G.lines.boss);

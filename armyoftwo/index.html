@@ -197,7 +197,11 @@ kbd{display:inline-block;min-width:1.1em;text-align:center;font-family:Georgia,s
 .stats{display:flex;justify-content:center;flex-wrap:wrap;margin:2px 0 12px}
 .stat{flex:1 1 0;min-width:0;padding:2px 6px 4px;border-left:1px solid rgba(107,74,43,.3);text-align:center}
 .stat:first-child{border-left:none}
-.stat .n{font-family:var(--sc);font-size:32px;line-height:1.05;color:var(--navy)}
+/* The game's numbers (the end cards' stats; .num for a count inside a line of text) in a plain book face with
+   full-height (lining) figures: IM Fell's old-style figures shrink 1 to a small capital I and 0 to an o, so a score of
+   101 read like "IoI". The words around them, and dates such as 1814, stay in IM Fell. */
+.stat .n,.num{font-family:'Times New Roman','Liberation Serif','Nimbus Roman',serif;font-variant-numeric:lining-nums}
+.stat .n{font-size:32px;line-height:1.05;color:var(--navy)}
 .stat .l{font-size:13.5px;font-style:italic;color:var(--ink-soft);line-height:1.25}
 .stats.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 0}
 .stats.grid .stat:nth-child(odd){border-left:none}
