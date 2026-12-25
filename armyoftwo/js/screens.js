@@ -137,8 +137,9 @@ const Screens = {
   // the context is suspended and resumed directly, as before.
   pauseAudio() { if (typeof audioPause === 'function') audioPause(); else if (A) Screens.quiet(A.suspend()); },
   resumeAudio() { if (typeof audioResume === 'function') audioResume(); else if (A) { Screens.quiet(A.resume()); applyVolume(); } },
-  // Settings from the pause card. The music runs while Settings is open, so a new volume is heard and the drum can be
-  // tuned by ear; its Done (or Escape) brings back the pause card, which silences it again.
+  // Settings from the pause card. The sound is back on while Settings is open (the band stays stopped), so a new
+  // volume is heard and the drum can be tuned by ear; its Done (or Escape) brings back the pause card, which silences
+  // it again.
   pauseSettings() { Screens.resumeAudio(); Settings.open(showPause); },
   page(dy) { const sc = Screens.scroller(); if (sc) sc.scrollBy({top: dy, behavior: Screens.reduced() ? 'auto' : 'smooth'}); },
   atEnd(sc) { return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2; },

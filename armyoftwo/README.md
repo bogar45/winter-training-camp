@@ -14,6 +14,7 @@ A fife-and-drum rhythm game set at Scituate Light in 1814, during the War of 181
 - Each game ends with an imagined front page from *The Phantom Gazette*, written from what happened in your game.
 - Short, skippable cutscenes tell the story Rebecca Bates told years later, and what later Scituate tellings added, with small tags that say which is which. A *What Really Happened?* card sorts out what is recorded, what is only told, and what the game made up.
 - Warm up on the title screen: `F` and `J` play *Yankee Doodle* one note at a time.
+- Pause with `P` or `Esc` (or the pause button at the top right). The pause card also opens Settings.
 
 All the art is drawn in code and all the music is played live in the browser; the only images are the app icons and this page’s screenshot. The lettering is IM Fell English and IM Fell English SC, digitized by Igino Marini from the Fell types and bundled under the SIL Open Font License 1.1 (see `fonts/OFL.txt`). Your best score is saved on the device, and after your first visit the game works offline too.
 
