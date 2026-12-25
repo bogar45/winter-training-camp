@@ -53,7 +53,7 @@ function fgHex(r, g, b) { return '#' + FIG_HX[fgEnc(r)] + FIG_HX[fgEnc(g)] + FIG
 const FIG_NF = [[.76, .2], [.93, .5], [.62, .36], [.12, .1]];
 // The width of the shaded band (fraction of a part) and the ghost silhouette colours [dark, light] per state.
 const FIG_BW = [.42, .3, .26, 0];
-const FIG_GHOSTC = ['#323d56', '#93a2bd', '#3a3550', '#b7a0a6', '#272b44', '#6e7396', '#10162a', '#3c4a68'];
+const FIG_GHOSTC = ['#232c48', '#66738f', '#262540', '#6a6683', '#1d2139', '#4d5476', '#0e1428', '#34415d'];
 const FIG_GL = new Float32Array(24); for (let i = 0; i < 8; i++) fgLinInto(FIG_GHOSTC[i], FIG_GL, i * 3);
 const FIG_TMP = new Float32Array(6);
 // A tone set: the lit, shaded and deep tone of every material for one light (and sepia or ghost amount), computed
@@ -116,7 +116,7 @@ function fgCalc(ts, m) {
     const n = k === 0 ? ts.hi : k === 1 ? ts.lo : ts.lo * .4, a = ts.sk * (1 - n);
     let r = ts.E * br * (ts.fr * a + ts.kr * n), g = ts.E * bgc * (ts.fg * a + ts.kg * n), b = ts.E * bb * (ts.fb * a + ts.kb * n);
     if (ts.gh > 0) {
-      const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y) * 1.15) * (k === 0 ? 1 : k === 1 ? .6 : .3);
+      const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y)) * (k === 0 ? .5 : k === 1 ? .28 : .1);
       r += (ts.g0r + (ts.g1r - ts.g0r) * w - r) * ts.gh; g += (ts.g0g + (ts.g1g - ts.g0g) * w - g) * ts.gh; b += (ts.g0b + (ts.g1b - ts.g0b) * w - b) * ts.gh;
     }
     if (ts.sep > 0) {
@@ -535,7 +535,7 @@ function fgPaint(g, R, O) {
   }
   fgFlushShade(g);
   if (FG.lod >= 1 && FIG_RN > 0 && FIG_TS.rimA > .02) {
-    g.strokeStyle = FIG_TS.rim; g.lineWidth = FG.rimW; fgReplay(g, FIG_RB, FIG_RN); g.stroke();
+    g.strokeStyle = FIG_TS.rim; g.lineWidth = FG.ghost > 0 ? Math.max(FG.rimW, 100 / FG.dp) : FG.rimW; fgReplay(g, FIG_RB, FIG_RN); g.stroke();
   }
 }
 // Helpers that use the torso frame: u (up the spine) and v (screen right of it), set by fgFrame.
@@ -1090,10 +1090,12 @@ function fgItem(g, R, O) {
   const dx = bx - ax, dy = by - ay, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d;
   if (it === FIG_IT.musket || it === FIG_IT.fowler) {
     const fow = it === FIG_IT.fowler, sx = ax + dx * (fow ? .32 : .4), sy = ay + dy * (fow ? .32 : .4);
-    g.strokeStyle = fgL(FM.steel); g.lineWidth = fow ? .9 : 1.15; g.beginPath(); g.moveTo(sx, sy); g.lineTo(bx, by);
+    const mw = 100 / FG.dp;                                             // units per device pixel
+    g.strokeStyle = FG.ghost > 0 ? fgD(FM.stock) : fgL(FM.steel); g.lineWidth = Math.max(fow ? .9 : 1.15, mw * .8); g.beginPath(); g.moveTo(sx, sy); g.lineTo(bx, by);
+    if (!fow && FG.ghost > 0) { g.stroke(); g.strokeStyle = FIG_TS.glint; g.lineWidth = Math.max(.9, mw * .7); g.beginPath(); g.moveTo(bx, by); }
     if (!fow) { g.lineTo(bx + ux * 19, by + uy * 19); }                // the bayonet, fixed
     g.stroke();
-    g.strokeStyle = fgL(FM.stock); g.lineWidth = fow ? 2 : 2.5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + dx * .3, ay + dy * .3); g.lineTo(ax + dx * (fow ? .78 : .85), ay + dy * (fow ? .78 : .85)); g.stroke();
+    g.strokeStyle = fgL(FM.stock); g.lineWidth = Math.max(fow ? 2 : 2.5, mw * 1.1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + dx * .3, ay + dy * .3); g.lineTo(ax + dx * (fow ? .78 : .85), ay + dy * (fow ? .78 : .85)); g.stroke();
     if (lod >= 2) {
       g.strokeStyle = fgL(FM.brass); g.lineWidth = 1.2; g.beginPath(); g.moveTo(ax - ux * .3, ay - uy * .3); g.lineTo(ax + ux * 1.2, ay + uy * 1.2); g.stroke();
       if (!fow && lod >= 3) { g.strokeStyle = fgL(FM.belt); g.lineWidth = .6; g.beginPath(); g.moveTo(ax + dx * .2 - uy * 1.6, ay + dy * .2 + ux * 1.6); g.lineTo(ax + dx * .68 - uy * 1.6, ay + dy * .68 + ux * 1.6); g.stroke(); }
@@ -1524,13 +1526,12 @@ function fgPaintCell(ci, cv, st) {
   fgLod(FIG_LV[FC_LV[ci]]);
   if (s.ghost) {                                                       // a soft halo of the key light around the phantom
     g.strokeStyle = FIG_TS.glint; g.fillStyle = FIG_TS.glint; g.lineJoin = 'round';
-    for (let i = 0; i < 3; i++) { g.globalAlpha = .1 + i * .06; g.lineWidth = (3 - i) * 2.6 / Math.max(.5, k * .9); g.beginPath(); fgSilhouette(g); g.stroke(); }
-    g.globalAlpha = .2; g.beginPath(); fgSilhouette(g); g.fill(); g.globalAlpha = 1;
+    for (let i = 0; i < 3; i++) { g.globalAlpha = .06 + i * .045; g.lineWidth = (3 - i) * 2.4 / Math.max(.5, k * .9); g.beginPath(); fgSilhouette(g); g.stroke(); }
+    g.globalAlpha = 1;
   }
   fgPaint(g, FR, O); FG.atlas = 0;
   g.restore();
   FIG_AT.painted++;
-  Art.cache.rebuilt++;                                                 // counted with the cache's builds (stats().rebuildsThisFrame)
 }
 // The canvas holding cell ci painted at state st, painting it now if the budget allows; else null.
 function fgCellCanvas(ci, st, force) {
@@ -1600,7 +1601,7 @@ function fgMilitiaman(c, x, y, a, i, t, k) {
   const n = i & 15, type = FIG_MIL_TYPE[n], seed = FIG_MIL_SEED[n], h = Art.figH(type, y);
   const wave = S.huzzahT > 0, fr = wave ? (Math.floor(t * 7 + n) & 3) * 2 : 0;
   const spr = figureSprite(type, wave ? 'wave' : 'stand', fr, seed, 'front', 1);
-  const face = n & 1 ? -1 : 1, ga = a * (.6 + .08 * (n % 3));
+  const face = n & 1 ? -1 : 1, ga = a * (.62 + .04 * (n % 3));
   drawFigureSprite(c, spr, x, y, h, ga, face, k);
   // the glint on the bayonet tip, collected for one fill
   const ci = spr.cells[(face === -1 ? 5 : 0) + (h * k <= 19 ? 0 : h * k <= 38 ? 1 : h * k <= 76 ? 2 : 3)];
