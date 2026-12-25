@@ -135,23 +135,40 @@ const Art = {
       c.drawImage(this.get(name, a, w * s, h * s, draw, opt), x, y, w, h);
       if (f > 0 && b !== a) { const ga = c.globalAlpha; c.globalAlpha = ga * f; c.drawImage(this.get(name, b, w * s, h * s, draw, opt), x, y, w, h); c.globalAlpha = ga; }
     },
-    // Builds the given light state of every name registered by crossfade() and drawn in the last 3600 frames, at the
-    // current device scale, spending at most ms of work per call (the frame loop calls it every frame while a card or a
-    // card view is up). Its builds do not use up the frame's own build budget. Returns true when nothing is left.
+    // Builds the given light state of every name registered by crossfade() and drawn in the last WARM_AGE frames, at
+    // the current device scale, spending at most ms of work per call (the frame loop calls it every frame while a card
+    // or a card view is up). Its builds do not use up the frame's own build budget. Returns true when nothing is left.
+    // It never thrashes at the cap: a build that would pass LIMIT first frees entries not drawn in the last OLD_AGE
+    // frames (evictOld); when those cannot make the room, prewarm stops for this call (true: nothing it can do), so it
+    // never evicts what the frames around it draw, nor what it built a moment ago.
+    WARM_AGE: 1200, OLD_AGE: 600,
     prewarm(state, ms = 4) {
       const t0 = performance.now(), ds = deviceScale();
       for (let i = 0; i < this.warmList.length; i++) {
         const r = this.warmList[i];
-        if (r.draw === null || this.frame - r.used > 3600) continue;
+        if (r.draw === null || this.frame - r.used > this.WARM_AGE) continue;
         const s = r.res || ds, w = this.side(r.w * s), h = this.side(r.h * s);
-        const f = this.fams.get(r.name), e = f && f.map.get(state);
+        const f = this.fams.get(r.name), e = f === undefined ? undefined : f.map.get(state);
         if (e !== undefined && e.w === w && e.h === h && !e.dirty) continue;
         if (performance.now() - t0 > ms) return false;
+        const need = w * h * 4 - (e !== undefined ? e.w * e.h * 4 : 0);
+        if (this.bytes + this.ext + need > this.LIMIT && !this.evictOld(need, this.OLD_AGE, e)) return true;
         const left = this.left, rebuilt = this.rebuilt;
         this.left = 1; this.get(r.name, state, w, h, r.draw, r.opt);
         this.left = left; this.rebuilt = rebuilt; this.st.prewarmed++;
       }
       return true;
+    },
+    // Frees entries last drawn before frame - age (never keep: the entry about to be rebuilt), in eviction order, until
+    // need more bytes fit under LIMIT. Frees nothing and returns false when all such entries together cannot make room.
+    evictOld(need, age, keep) {
+      const lim = this.frame - age, over = this.bytes + this.ext + need - this.LIMIT;
+      if (over <= 0) return true;
+      let avail = 0;
+      for (const f of this.fams.values()) for (const e of f.map.values()) if (e !== keep && e.used < lim) avail += e.w * e.h * 4;
+      if (avail < over) return false;
+      while (this.bytes + this.ext + need > this.LIMIT && this.pick(keep, lim)) this.drop();
+      return this.bytes + this.ext + need <= this.LIMIT;
     },
     // what undefined or 'all' = everything, or the names that start with what: freed now (and dropped from prewarm).
     // 'sharp' = entries not marked soft, 'soft' = soft entries: marked for rebuild. They are rebuilt at the frame budget
@@ -179,15 +196,22 @@ const Art = {
       if (f.newest === e) { f.newest = null; for (const o of f.map.values()) { f.newest = o; break; } }
       e.cv.width = e.cv.height = 0;
     },
-    // Least recently used first, never an entry drawn in this frame (keep: the one just built).
-    evict(keep) {
-      while (this.bytes + this.ext > this.LIMIT) {
-        let best = null, bf = null, bk = null;
-        for (const f of this.fams.values()) for (const [k, e] of f.map) if (e !== keep && e.used < this.frame && (best === null || e.used < best.used)) { best = e; bf = f; bk = k; }
-        if (best === null) break;
-        this.free(bf, bk, best); this.st.evicted++;
+    // Frees entries in eviction order until the cache is under LIMIT; never one drawn in this frame (nor keep: the one
+    // just built).
+    evict(keep) { while (this.bytes + this.ext > this.LIMIT && this.pick(keep, this.frame)) this.drop(); },
+    // The next entry to evict among those last drawn before frame lim (never keep), stored in vf (its family) and ve
+    // (no allocation); false when there is none. Least recently used first.
+    vf: null, ve: null,
+    pick(keep, lim) {
+      let bf = null, be = null;
+      for (const f of this.fams.values()) for (const e of f.map.values()) {
+        if (e === keep || e.used >= lim) continue;
+        if (be === null || e.used < be.used) { bf = f; be = e; }
       }
+      this.vf = bf; this.ve = be;
+      return be !== null;
     },
+    drop() { const e = this.ve; this.free(this.vf, e.key, e); this.vf = this.ve = null; this.st.evicted++; },
     tick() { this.left = this.perFrame; this.rebuilt = 0; this.frame++; this.st.msFrame = 0; },   // render() calls it once per frame
     stats() {
       const s = this.st;
