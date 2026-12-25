@@ -30,6 +30,13 @@
 // story band 'point' before the harbor vessels (layers 7a-7d), and the fog at layer 12 after the beach.
 const LAND_EARLY = true;
 
+// The point, tower, house and yard are drawn at GEO's numbers (palettes.js, art-spec 1.1) written out in world units.
+// GEO is contracted and does not move; if it ever does, say so at load (a warning, never a throw) so the drawing is
+// moved with it.
+if (GEO.TOWER.x !== 1188 || GEO.TOWER.base !== 452 || GEO.TOWER.top !== 386 || GEO.HOUSE.x0 !== 1081 || GEO.HOUSE.x1 !== 1143 ||
+    GEO.HOUSE.eaves !== 426 || GEO.HOUSE.ridge !== 399 || GEO.DOOR.x !== 1112 || GEO.POINT.water !== 458 || GEO.FIRST_CLIFF.x0 !== 1212)
+  console.warn('art-land: GEO differs from the coordinates the land is drawn at');
+
 // The dune ridge lines (world y), read by W3 (the militia stand on backDuneY + 6) and W6. The same lines as before.
 const backDuneY = x => 518 + Math.sin(x * .011) * 9 + Math.sin(x * .027 + 1) * 5;
 const frontDuneY = x => { let y = 598; for (let i = 0; i < LANES.length; i++) y -= 30 * Math.exp(-Math.pow((x - LANES[i]) / 115, 2)); return y + Math.sin(x * .05) * 2; };
@@ -146,7 +153,7 @@ const LandArt = {
     p.clHouse = C('#b0aca4', 'R'); p.clHouseSh = C('#8a867e', 'L'); p.clRoof = C('#55504a', 'roof'); p.clDark = C('#3a3430', 'F');
     p.clTree = C('#5a6a42', 'R'); p.clTreeD = C('#33402a', 'L'); p.clWet = C('#5e5444', 'F');
     // the beach (art-spec 1.5)
-    p.bsDry = R('#e3cfa0', 'ground'); p.bsDryL = R('#ecdcb3', 'roof'); p.bsSh = R('#c2ab80', 'L'); p.bsWet = R('#b49e7a', 'ground');
+    p.bsDry = R(TONES.sand, 'ground'); p.bsDryL = R('#ecdcb3', 'roof'); p.bsSh = R('#c2ab80', 'L'); p.bsWet = R('#b49e7a', 'ground');
     p.bsSheen = mix(p.bsWet, L.haze, .5); p.shell = R('#d8cfbe', 'roof'); p.pebble = R('#8a8277', 'ground');
     p.wrack = R('#5e5a44', 'ground'); p.wrackL = R('#7c7356', 'ground');
     // the dunes
@@ -156,7 +163,7 @@ const LandArt = {
     p.fdDeep = R('#7c6643', 'shade');
     // the cedars: five foliage tones from the shade (#1F2E22) through the base (#2F4632) to the lit (#4C6A44) side,
     // and the sunlit tips (art-spec 1.7)
-    p.cR0 = R('#1f2e22', 'shade'); p.cR2 = R('#2f4632', 'F'); p.cR4 = R('#4c6a44', 'R');
+    p.cR0 = R('#1f2e22', 'shade'); p.cR2 = R(TONES.cedar, 'F'); p.cR4 = R('#4c6a44', 'R');
     p.cR1 = mix(p.cR0, p.cR2, .5); p.cR3 = mix(p.cR2, p.cR4, .5); p.cR5 = R('#62804f', 'R');
     p.cDeep = R('#121c15', 'shade'); p.cFleck = R('#5e5a34', 'R');
     p.bark = R('#6b3f2a', 'F'); p.barkL = R('#8f5c3f', 'R');
@@ -335,12 +342,14 @@ const LandArt = {
   TE: [-18.95, -7.85, 7.85, 18.95, -11.95, -4.95, 4.95, 11.95],    // face edges at the base (y 452) and the top (386)
   DU0: .212, DU1: .788,                                            // the door across the left face (fractions)
   ex(i, y) { const T = this.TE; return 1188 + T[i] + (T[i + 4] - T[i]) * (452 - y) / 66; },
+  // Quads trace clockwise on screen, as rect() and arc() do, so pieces added to one path (the ledge, the ragged block
+  // ends) add up under the nonzero rule instead of cancelling where they overlap.
   tq(g, i, j, y0, y1) {          // the band of faces i..j between y0 (top) and y1 (bottom)
-    g.moveTo(this.ex(i, y1), y1); g.lineTo(this.ex(j, y1), y1); g.lineTo(this.ex(j, y0), y0); g.lineTo(this.ex(i, y0), y0); g.closePath();
+    g.moveTo(this.ex(i, y0), y0); g.lineTo(this.ex(j, y0), y0); g.lineTo(this.ex(j, y1), y1); g.lineTo(this.ex(i, y1), y1); g.closePath();
   },
   bq(g, f, y0, y1, u0, u1) {     // a block: fractions u0..u1 across face f, between y0 and y1
     const a1 = this.ex(f, y1), b1 = this.ex(f + 1, y1), a0 = this.ex(f, y0), b0 = this.ex(f + 1, y0);
-    g.moveTo(a1 + (b1 - a1) * u0, y1); g.lineTo(a1 + (b1 - a1) * u1, y1); g.lineTo(a0 + (b0 - a0) * u1, y0); g.lineTo(a0 + (b0 - a0) * u0, y0); g.closePath();
+    g.moveTo(a0 + (b0 - a0) * u0, y0); g.lineTo(a0 + (b0 - a0) * u1, y0); g.lineTo(a1 + (b1 - a1) * u1, y1); g.lineTo(a1 + (b1 - a1) * u0, y1); g.closePath();
   },
   fu(f, u, y) { const a = this.ex(f, y); return a + (this.ex(f + 1, y) - a) * u; },   // x at fraction u across face f
   // Painted batched by colour (one path per colour where the layering allows; contracts D, critic B3).
@@ -799,7 +808,7 @@ const LandArt = {
     // a farmhouse on the slope: lit front wall, a gable end, a pitched roof and its chimney
     g.fillStyle = p.clHouse; g.fillRect(1263, 420.1, 5.2, 3.1);
     g.fillStyle = p.clHouseSh; g.beginPath(); g.moveTo(1268.2, 423.2); g.lineTo(1268.2, 420.1); g.lineTo(1269.4, 418.4); g.lineTo(1270.6, 420.1); g.lineTo(1270.6, 423.2); g.closePath(); g.fill();
-    g.fillStyle = p.clRoof; g.beginPath(); g.moveTo(1262.5, 420.2); g.lineTo(1268.2, 420.2); g.lineTo(1269.4, 418.3); g.lineTo(1263.8, 418.3); g.closePath(); g.rect(1265.4, 417.1, .8, 1.4); g.fill();
+    g.fillStyle = p.clRoof; g.beginPath(); g.moveTo(1263.8, 418.3); g.lineTo(1269.4, 418.3); g.lineTo(1268.2, 420.2); g.lineTo(1262.5, 420.2); g.closePath(); g.rect(1265.4, 417.1, .8, 1.4); g.fill();
     g.fillStyle = p.clDark; g.beginPath(); g.rect(1264, 421, .7, .8); g.rect(1266.8, 421, .7, .8); g.rect(1265.5, 421.4, .7, 1.8); g.rect(1269.1, 421, .6, .8); g.fill();
     // a lone tree of a few lumps, its shaded side away from the key
     g.fillStyle = p.clTreeD; g.beginPath(); g.rect(1251.7, 420.8, .6, 2.2);
@@ -841,7 +850,7 @@ const LandArt = {
   crownPath(g, cd, k) {                      // the envelope and every mass: the solid silhouette
     this.envPath(g, cd, .85);
     for (let i = 0; i < cd.ms.length; i += 7) this.massPath(g, cd, i, k, 0, 0, false);
-    if (cd.hide) g.rect(1133, 441, 34, 16);  // the guaranteed cover over x 1132-1168, y 440-458 (inset 1 px)
+    if (cd.hide) g.rect(1132, 440, 36, 18);  // the guaranteed cover over x 1132-1168, y 440-458 (contracts C.3 N5)
   },
   // The trees T[0..n-1] (cedars), painted colour by colour: one tree into its sprite, or every cedar of a row in view
   // when painting live, each under its own sway K[i] (a path takes the transform when it is built, so one fill per
@@ -1427,8 +1436,10 @@ LandArt.puffSprite = (g, w, h, key) => {
       ctr = yy => { const t = clamp((bot - yy) / (bot - top), 0, 1); return lean * t * t; };
     }
     const env = [], cx = [];
-    for (let k = 0; k <= 16; k++) { const yy = top + (bot - top) * Math.pow(k / 16, 1.15); env.push(ctr(yy) - half(yy, -1), yy - cd.y); cx.push(ctr(yy)); }
-    for (let k = 16; k >= 0; k--) { const yy = top + (bot - top) * Math.pow(k / 16, 1.15); env.push(ctr(yy) + half(yy, 1), yy - cd.y); cx.push(ctr(yy)); }
+    // clockwise on screen (down the right side, up the left), the way arc() and rect() turn, so that in one path the
+    // envelope, the masses and the cover add up under the nonzero rule instead of cancelling where they overlap
+    for (let k = 0; k <= 16; k++) { const yy = top + (bot - top) * Math.pow(k / 16, 1.15); env.push(ctr(yy) + half(yy, 1), yy - cd.y); cx.push(ctr(yy)); }
+    for (let k = 16; k >= 0; k--) { const yy = top + (bot - top) * Math.pow(k / 16, 1.15); env.push(ctr(yy) - half(yy, -1), yy - cd.y); cx.push(ctr(yy)); }
     // the masses in rows from the tip down: smaller near the top, bigger and looser toward the base. A mass reaches
     // 1.1 of its radius from its centre (the MS variants), so the rows start one radius below the tip and stop where
     // the lowest masses end at the crown's foot; the hiding cedar's stay inside GEO.HIDE_CEDAR
