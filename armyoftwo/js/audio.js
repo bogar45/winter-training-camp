@@ -127,6 +127,16 @@ function bandEighth(at, q, dest) {
 function duckGuide(k) {
   for (const r of GUIDE.ring) if (r.g && k >= r.k0 && k <= r.k1) { r.g.gain.setTargetAtTime(0, A.currentTime, .012); r.g = null; }
 }
+// The player's own fife (input.js: hits, empty presses, the title toy) is one voice, as a fife is: each note plays
+// through its own GainNode, and the next one fades the note before it out over 15 ms (a linear ramp, so it is gone,
+// not merely quieter, when the fade ends). Two of the player's notes never sound together.
+let lastHitG = null;
+function playerFife(when, midi, dur, gain) {
+  const now = A.currentTime;
+  if (lastHitG) { lastHitG.gain.setValueAtTime(1, now); lastHitG.gain.linearRampToValueAtTime(0, now + .015); }
+  const g = lastHitG = A.createGain(); g.connect(master);
+  fifeTone(when, midi, dur, gain, g);
+}
 // The story bus (narrative 2.8): every cutscene sound plays into storyBus, one GainNode into master, so a skip can
 // silence them all at once. newStoryBus(fade) fades the old bus out over fade seconds, drops it, and returns a new one.
 let storyBus = null;

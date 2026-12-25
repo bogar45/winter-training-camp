@@ -29,7 +29,7 @@ function laneOfSisters() { let best = 0; for (let i = 1; i < 3; i++) if (Math.ab
 function press(lane, e) {
   if (S.mode === 'title') {
     initAudio();
-    if (lane === 0) { S.animF = 1; let k = S.toyK % 64; while (MEL[k] == null) k = (k + 1) % 64; S.toyK = k + 1; if (A) fifeTone(A.currentTime, MEL[k] + 12, .28, .2); }
+    if (lane === 0) { S.animF = 1; let k = S.toyK % 64; while (MEL[k] == null) k = (k + 1) % 64; S.toyK = k + 1; if (A) playerFife(A.currentTime, MEL[k] + 12, .28, .2); }
     else { S.animD = 1; if (A) snare(A.currentTime, .35); }
     S.toy = Math.min(70, S.toy + 9);
     S.rings.push({x: S.sisX + (lane ? 36 : -84), y: 520, r: 10, life: 1, lane, big: false});
@@ -58,7 +58,15 @@ function press(lane, e) {
     S.score += Math.round((perfect ? 300 : 120) * mult);
     S.stats[perfect ? 'perfect' : 'good']++;
     S.meter = clamp(S.meter + (perfect ? 3.6 : 2.2) + Math.min(2, S.combo * .04), 0, 100);
-    if (A) { if (lane === 0) { duckGuide(Math.round((best.t - S.origin) / S.e8)); fifeTone(A.currentTime, best.midi + 12, S.e8 * 1.5, .2); } else snare(A.currentTime, .38); }
+    if (A) {
+      if (lane === 0) {
+        // the melody note's own length (AU2): the hit ends where the tune's next note begins, on the song clock when it
+        // runs, so it never sounds over a note of another pitch; .17 leads the guide by a few dB in the mix (AU4)
+        const k = Math.round((best.t - S.origin) / S.e8), len = MEL_LEN[((k % 64) + 64) % 64] || 1;
+        const end = songLive() ? atSong(best.t + len * S.e8) : A.currentTime + len * S.e8 * .92;
+        duckGuide(k); playerFife(A.currentTime, best.midi + 12, Math.max(.06, end - A.currentTime - .06), .17);
+      } else snare(A.currentTime, .38);
+    }
     scare(perfect ? 1 : .55);
     if (perfect) {
       // a note flies to the lead barge of the lane the sisters chose (C4: intent, not where they happen to be)
@@ -71,7 +79,7 @@ function press(lane, e) {
     burst(HIT_X, ROW_Y[lane], lane === 0 ? '#ffd36b' : '#ff6b5a', perfect ? 16 : 9);
     if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {
-    if (A) { if (lane === 0) fifeTone(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
+    if (A) { if (lane === 0) playerFife(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
     if (!(resumeLeft() > 0)) meterLoss(1);                       // drumming along with a resume count-in is free
   }
 }
