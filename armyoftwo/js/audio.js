@@ -45,7 +45,26 @@ function initAudio() {
 }
 // master.gain follows the volume setting (B.11): 0 is mute; the square makes the slider feel even.
 function masterGain() { const v = clamp(+Settings.get('volume') || 0, 0, 1); return .85 * v * v; }
-function applyVolume() { if (A && master) master.gain.setTargetAtTime(masterGain(), A.currentTime, .03); }
+function applyVolume(tc = .03) { if (A && master) master.gain.setTargetAtTime(masterGain(), A.currentTime, tc); }
+// Pausing the sound without a click (contract note 11; screens.js and story.js call these): audioPause() fades master
+// to silence (time constant 8 ms) and suspends the context 60 ms later if it is still paused then; audioResume()
+// resumes the context and brings the volume back (applyVolume, time constant 25 ms: there within about 120 ms). No
+// arguments, safe to call twice, nothing to do without audio.
+let audioPaused = false, audioPauseT = 0;
+function audioPause() {
+  if (!A || audioPaused) return;
+  audioPaused = true;
+  const ctx = A;
+  if (master) { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(0, ctx.currentTime, .008); }
+  clearTimeout(audioPauseT);
+  audioPauseT = setTimeout(() => { if (audioPaused && ctx === A && ctx.state === 'running') quietly(ctx.suspend()); }, 60);
+}
+function audioResume() {
+  if (!A) return;
+  audioPaused = false; clearTimeout(audioPauseT);
+  if (A.state !== 'running' && A.state !== 'closed') quietly(A.resume());
+  applyVolume(.025);
+}
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
 // ---- the music clock (C2) ----
