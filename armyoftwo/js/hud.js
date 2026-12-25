@@ -14,11 +14,14 @@ const HUD_RES = {s: 0, ox: 0, oy: 0, sx: 0, sy: 0, tx: 0, ty: 0};
 function hudFrame() { const R = HUD_RES; if (R.s === 0) { R.s = deviceScale(); R.ox = Math.round(view.ox); R.oy = Math.round(view.oy); R.sx = R.sy = 0; R.tx = R.ox; R.ty = R.oy; } }
 // A private cache of the screen rect (x, y, w, h): repainted when its key or the scale changes; paint(g) draws in
 // screen units. Blitted 1:1 at whole device pixels, so it looks exactly like drawing it in place.
-const HUD_CACHES = [];
-function hudCache(x, y, w, h) { const e = {x, y, w, h, cv: null, g: null, key: NaN, s: 0, dx: 0, dy: 0}; HUD_CACHES.push(e); return e; }
+// HUD_FONTS.gen counts finished web-font loads: text painted with the fallback font before "IM Fell English"
+// arrived is repainted once it has (base drew text live, so it switched fonts on the next frame).
+const HUD_CACHES = [], HUD_FONTS = {gen: 0};
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { HUD_FONTS.gen++; });
+function hudCache(x, y, w, h) { const e = {x, y, w, h, cv: null, g: null, key: NaN, s: 0, fg: 0, dx: 0, dy: 0}; HUD_CACHES.push(e); return e; }
 function hudReady(e, key, paint) {
   const s = HUD_RES.s;
-  if (e.key === key && e.s === s && e.cv !== null) return e;
+  if (e.key === key && e.s === s && e.fg === HUD_FONTS.gen && e.cv !== null) return e;
   const X0 = HUD_RES.ox + e.x * s, Y0 = HUD_RES.oy + e.y * s, dx = Math.floor(X0), dy = Math.floor(Y0);
   const w = Math.max(1, Math.ceil(X0 + e.w * s) - dx), h = Math.max(1, Math.ceil(Y0 + e.h * s) - dy);
   if (e.cv === null) { e.cv = document.createElement('canvas'); }
@@ -26,7 +29,7 @@ function hudReady(e, key, paint) {
   else { if (e.g === null) e.g = e.cv.getContext('2d'); e.g.setTransform(1, 0, 0, 1, 0, 0); e.g.clearRect(0, 0, w, h); }
   e.g.setTransform(s, 0, 0, s, HUD_RES.ox - dx, HUD_RES.oy - dy);
   paint(e.g, key);
-  e.key = key; e.s = s; e.dx = dx; e.dy = dy;
+  e.key = key; e.s = s; e.fg = HUD_FONTS.gen; e.dx = dx; e.dy = dy;
   return e;
 }
 function hudBlit(c, e, a) {
@@ -60,10 +63,10 @@ function paintStripLabels(g, touch) {
   g.fillText(touch ? 'tap this row' : 'key F', 14, ROW_Y[0] + 18); g.fillText(touch ? 'tap this row' : 'key J', 14, ROW_Y[1] + 18);
 }
 // The note heads as sprites: [fife, drum, fife missed, drum missed], each NOTE_SPR.size screen units square.
-const NOTE_SPR = {cv: [null, null, null, null], s: 0, size: 46};
+const NOTE_SPR = {cv: [null, null, null, null], s: 0, fg: 0, size: 46};
 function noteSprites() {
   const s = HUD_RES.s;
-  if (NOTE_SPR.s === s) return NOTE_SPR.cv;
+  if (NOTE_SPR.s === s && NOTE_SPR.fg === HUD_FONTS.gen) return NOTE_SPR.cv;
   const n = Math.ceil(NOTE_SPR.size * s / 2) * 2;
   for (let i = 0; i < 4; i++) {
     const cv = NOTE_SPR.cv[i] || (NOTE_SPR.cv[i] = document.createElement('canvas'));
@@ -71,7 +74,7 @@ function noteSprites() {
     g.setTransform(s, 0, 0, s, n / 2, n / 2);
     paintNote(g, i & 1, i > 1);
   }
-  NOTE_SPR.s = s;
+  NOTE_SPR.s = s; NOTE_SPR.fg = HUD_FONTS.gen;
   return NOTE_SPR.cv;
 }
 function paintNote(c, lane, missed) {

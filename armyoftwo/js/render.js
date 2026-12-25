@@ -17,7 +17,7 @@ const RENDER_ST = {
   lbDirty: true, shook: false, boats: [], glSea: false,   // glSea: the last frame's sky and sea came from SkySea (opaque)
   ov: {strip: null, full: null, grain: null},   // overlay variants: vignette above the strip | over the whole picture | grain only
   ui: {cv: null, cx: null, on: false, d: 1, ox: 0, oy: 0},
-  pad: {cv: [null, null, null], s: 0, w: 0, h: 0},
+  pad: {cv: [null, null, null, null], s: 0, w: 0, h: 0, fg: 0},   // fife, drum, and their pressed glows
   bytes() {
     let b = hudBytes();
     for (const k in this.ov) if (this.ov[k] !== null) b += this.ov[k].width * this.ov[k].height * 4;
@@ -116,18 +116,22 @@ function uiResize(d, oxCss, oyCss) {
 /* ---- C5 phone pads in the letterbox bars ---- */
 function padSprites(s, w, h) {
   const Q = RENDER_ST.pad;
-  if (Q.s === s && Q.w === w && Q.h === h) return Q.cv;
-  for (let i = 0; i < 3; i++) {
+  if (Q.s === s && Q.w === w && Q.h === h && Q.fg === HUD_FONTS.gen) return Q.cv;
+  for (let i = 0; i < 4; i++) {
     const c = Q.cv[i] || (Q.cv[i] = document.createElement('canvas')); c.width = Math.ceil(w * s); c.height = Math.ceil(h * s);
     const g = c.getContext('2d'); g.setTransform(s, 0, 0, s, 0, 0);
-    if (i === 2) { g.fillStyle = 'rgba(255,250,232,.55)'; rr(g, 2, 2, w - 4, h - 4, 14); g.fill(); continue; }
+    if (i > 1) {   // pressed: a warm wash and a thick border in the lane's color
+      g.fillStyle = i === 2 ? 'rgba(226,167,46,.32)' : 'rgba(176,40,40,.24)'; rr(g, 2, 2, w - 4, h - 4, 14); g.fill();
+      g.strokeStyle = i === 2 ? '#e2a72e' : '#b02828'; g.lineWidth = 6; rr(g, 5, 5, w - 10, h - 10, 11); g.stroke();
+      continue;
+    }
     g.fillStyle = 'rgba(244,231,198,.9)'; rr(g, 2, 2, w - 4, h - 4, 14); g.fill();
     g.strokeStyle = i === 0 ? '#8a6418' : '#8e2224'; g.lineWidth = 3; rr(g, 4, 4, w - 8, h - 8, 12); g.stroke();
     g.save(); g.translate(w / 2, h / 2 - 16); g.scale(1.5, 1.5); paintNote(g, i, false); g.restore();
     g.textAlign = 'center'; g.fillStyle = '#4a2e14'; g.font = '26px "IM Fell English SC", Georgia';
     g.fillText(i === 0 ? 'Fife' : 'Drum', w / 2, h / 2 + 34);
   }
-  Q.s = s; Q.w = w; Q.h = h;
+  Q.s = s; Q.w = w; Q.h = h; Q.fg = HUD_FONTS.gen;
   return Q.cv;
 }
 function drawPads(c, s, ox, oy, clear) {
@@ -139,7 +143,7 @@ function drawPads(c, s, ox, oy, clear) {
     if (clear) { c.fillStyle = '#0d1626'; c.fillRect(X, Y, spr[i].width, spr[i].height); }
     c.drawImage(spr[i], X, Y);
     const a = i === 0 ? S.animF : S.animD;
-    if (a > .01) { c.globalAlpha = Math.min(1, a); c.drawImage(spr[2], X, Y); c.globalAlpha = 1; }
+    if (a > .01) { c.globalAlpha = Math.min(1, a); c.drawImage(spr[2 + i], X, Y); c.globalAlpha = 1; }
   }
 }
 
