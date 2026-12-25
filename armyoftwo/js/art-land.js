@@ -65,7 +65,7 @@ const LandArt = {
     'wallDark', 'trim', 'roofLine', 'brickLine', 'brickL', 'logBark', 'woodD', 'bWet', 'cR3', 'pnLit', 'pnSh', 'lx', 'lf'],
   LP: {}, lq: -1, FP: {}, fq: -1, pv: 0,
   // the frame: zoom, device scale, mix (NaN-safe), detail fades, mode, reduced motion, forced cache builds
-  z: 1, ds: 1, m: 0, a: 0, a2: 0, mode: '', mo: 1, fk: 1, fb: 0, FBM: 3, fc: -1, live: false, lv: false,
+  z: 1, ds: 1, m: 0, a: 0, a2: 0, mode: '', mo: 1, fk: 1, fb: 0, FBM: 3, fc: -1, live: false, lv: false, ov: 1, ka: 1,
   vx0: 0, vx1: 1280, vy0: 0, vy1: 720,
   H0: {smoke: 0, windows: 0, door: 0, extras: true},          // drawHouse's house when S.house is missing
 
@@ -241,7 +241,7 @@ const LandArt = {
   },
   el(name, x, y, w, h, paint, arg, soft) {
     const x0 = Math.floor(x), y0 = Math.floor(y), e = {n: ['land:' + name + '@1', 'land:' + name + '@3'], x: x0, y: y0,
-      w: Math.ceil(x + w) - x0, h: Math.ceil(y + h) - y0, soft: !!soft, paint, arg, bits: [0, 0], mk: [null, null]};
+      w: Math.ceil(x + w) - x0, h: Math.ceil(y + h) - y0, soft: !!soft, paint, arg, bits: [0, 0], mk: [null, null], bt: [0, 0]};
     for (let b = 0; b < 2; b++) e.mk[b] = (g, gw, gh, key) => {
       g.setTransform(gw / e.w, 0, 0, gh / e.h, -e.x * gw / e.w, -e.y * gh / e.h);
       e.bits[b] |= 1 << key;
@@ -249,16 +249,82 @@ const LandArt = {
     };
     return e;
   },
-  // Draw an element when it is in view: live above z 2.7 (this.live tells the painters to cull to the view), else its
-  // sprite; a far element (First Cliff, behind 25% haze) keeps its 2.6x sprite above z 2.7. Returns whether anything
-  // was drawn.
+  // LandArt.prewarm(b, state, ms, rect) (contract note 9): builds ahead, behind a story card, the sprites a shot will
+  // draw, so its first frame builds nothing. b 0: the 1x sprites (z up to 1.15), 1: the 2.6x ones and the strips' soft
+  // parts (above it); state the integer light state 0-3; rect {x0, y0, x1, y1} the shot's view in world units. Each
+  // missing sprite of an element inside rect is built through Art.cache.get at the size sprite() asks for and flushed
+  // (getImageData) so its raster work is done now, not on the cut. A call stops once ms is spent, starts a further build
+  // only when its measured cost still fits in ms + 2, and stops when the cache's frame budget holds a build back (get()
+  // builds at once only a family's first entry); so call it once a frame until it returns true: nothing left to build.
+  prewarm(b, state, ms = 3, rect = this.R0) {
+    const t0 = performance.now(), ds = deviceScale(), E = this.PW[b ? 1 : 0], s = state > 0 ? (state < 3 ? state | 0 : 3) : 0;
+    // first the chimney smoke's puff and the lantern's halo (drawHouse, lamp): tiny, so they are tried but never hold
+    // back the answer when the frame's build budget keeps them for later
+    if (!(rect.x1 < 1100 || rect.x0 > 1226 || rect.y1 < 330 || rect.y0 > 420)) {
+      const n = 52 * ds * (b ? 2 : 1);
+      for (let j = 0; j < 2; j++) {
+        const nm = j ? 'land:halo' : 'land:puff', key = j ? (b ? 1 : 0) : s, w = j ? n : 32;
+        if (Art.cache.has(nm, key, w, w)) continue;
+        const cv = Art.cache.get(nm, key, w, w, j ? this.haloSprite : this.puffSprite, this.OH);
+        if (Art.cache.has(nm, key, w, w)) cv.getContext('2d').getImageData(0, 0, 1, 1);
+      }
+    }
+    let built = 0;
+    for (let i = 0; i < E.length; i++) {
+      const e = E[i], k = e.soft ? 0 : b ? 1 : 0;
+      if (e.x > rect.x1 || e.x + e.w < rect.x0 || e.y > rect.y1 || e.y + e.h < rect.y0) continue;
+      if (e === this.EBh && !(this.pal(s).cast > .02)) continue;        // no tree shadows to keep in this light
+      const res = ds * (k ? 2.6 : 1), w = e.w * res, h = e.h * res;
+      if (Art.cache.has(e.n[k], s, w, h)) continue;
+      const t = performance.now() - t0;
+      if (t >= ms || (built > 0 && (e.bt[k] <= 0 || t + e.bt[k] > ms + 2))) return false;
+      const o = k ? this.O2 : e.soft ? this.OS : this.O1;
+      o.res = res;
+      const cv = Art.cache.get(e.n[k], s, w, h, e.mk[k], o);
+      if (!Art.cache.has(e.n[k], s, w, h)) return false;
+      cv.getContext('2d').getImageData(0, 0, 1, 1);
+      e.bt[k] = performance.now() - t0 - t; built++;
+    }
+    return true;
+  },
+  R0: {x0: 0, y0: 0, x1: W, y1: H},
+  // Draw an element when it is in view: its sprite, live paint from z 2.85 (this.live tells the painters to cull to
+  // the view), and over z 2.55-2.85 the live paint under the fading sprite (xf); a far element (First Cliff, behind
+  // 25% haze) keeps its 2.6x sprite. this.lv: painted live alone (the details drawn over a sprite are then inline);
+  // this.ov: the weight of those details over the sprite. Returns whether anything was drawn.
   put(c, e, z) {
     if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) return false;
-    this.lv = z > 2.7 && !e.far;
-    if (this.lv) {
+    const u = e.far ? 0 : this.xf(z);
+    this.lv = u >= 1; this.ov = 1 - u;
+    if (u > 0) {
       this.live = true;
       try { this[e.paint](c, this.fp(), e.arg); } finally { this.live = false; }
-    } else this.sprite(c, e, z);
+    }
+    if (u < 1) { c.globalAlpha = 1 - u; this.sprite(c, e, z); c.globalAlpha = 1; }
+    return true;
+  },
+  // How far zoom z is through the handover from sprites to live paint: 0 up to z 2.55, 1 from 2.85, smoothstep between
+  // (AC8: nothing snaps at the old edge at 2.7).
+  xf(z) { return z <= 2.55 ? 0 : z >= 2.85 ? 1 : this.ss((z - 2.55) / .3); },
+  // A strip (the beach, the dunes: element e, its soft part es, the beach's tree shadows eh) for zoom z. Up to z 1.15
+  // the whole strip's 1x sprite (play). Above that only the soft sand and dune shading come from a 1x sprite, where
+  // upscaling does not show; the small sharp things on them (wrack, shells, tufts, shrubs, goldenrod, the log, the
+  // posts) are painted live over it, culled to the view, so they stay crisp at every zoom; and over z 2.55-2.85 the
+  // soft sprite fades into the soft part painted live. The beach's tree shadows fall over its shells and wrack, so
+  // they come last, as a sprite of their own and live paint, each at its share of the handover.
+  strip(c, e, es, eh, z) {
+    if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) return false;
+    if (z <= 1.15) { this.sprite(c, e, z); return true; }
+    const u = this.xf(z), p = this.fp();
+    try {
+      if (u > 0) { this.live = true; this[e.paint](c, p, 1); this.live = false; }
+      if (u < 1) { c.globalAlpha = 1 - u; this.sprite(c, es, z); c.globalAlpha = 1; }
+      this.live = true; this[e.paint](c, p, 2); this.live = false;
+      if (eh && p.cast > .02) {
+        if (u < 1) { c.globalAlpha = 1 - u; this.sprite(c, eh, z); c.globalAlpha = 1; }
+        if (u > 0) { this.live = true; this.ka = u; this[e.paint](c, p, 3); }
+      }
+    } finally { this.live = false; this.ka = 1; c.globalAlpha = 1; }
     return true;
   },
   // the strips' vertical ramps: made per sprite build, or kept per blended palette while painting live
@@ -471,8 +537,8 @@ const LandArt = {
     }
     c.globalAlpha = 1;
     if (!this.lv) {          // drawn inline when the tower was painted live
-      this.bars(c, 0, a);
-      c.fillStyle = p.domeLit; c.globalAlpha = a; c.beginPath(); c.arc(1188.45, 368.85, .45, 0, 6.283); c.fill(); c.globalAlpha = 1;
+      this.bars(c, 0, a * this.ov);
+      c.fillStyle = p.domeLit; c.globalAlpha = a * this.ov; c.beginPath(); c.arc(1188.45, 368.85, .45, 0, 6.283); c.fill(); c.globalAlpha = 1;
     }
   },
 
@@ -545,10 +611,10 @@ const LandArt = {
       g.stroke(); g.globalAlpha = 1;
     }
   },
-  // rain streaks under the sills (the fill colour is set), and the transom's bars (the stroke colour is set)
-  streaks(g) {
+  // rain streaks under the sills at weight k (the fill colour is set), and the transom's bars (the stroke colour is set)
+  streaks(g, k = 1) {
     g.beginPath(); for (let i = 0; i < 4; i++) g.rect(this.WINX[i] - 2.6 + hash(i) * 2, 445.3, .9 + hash(i + 4) * .8, 5);
-    g.globalAlpha = this.a2 * .22; g.fill(); g.globalAlpha = 1;
+    g.globalAlpha = this.a2 * .22 * k; g.fill(); g.globalAlpha = 1;
   },
   transom(g, a) {
     g.beginPath(); for (let k = 1; k < 5; k++) { const x = 1108.5 + k * 1.4; g.moveTo(x, 433.6); g.lineTo(x, 436); }
@@ -581,10 +647,10 @@ const LandArt = {
     if (a2 > 0) {
       const SJ = this.HSJ; c.beginPath(); for (let k = 0; k < SJ.length; k += 4) { c.moveTo(SJ[k], SJ[k + 1]); c.lineTo(SJ[k + 2], SJ[k + 3]); }
       c.lineWidth = .2; c.globalAlpha = a2 * .32; c.stroke();
-      if (!this.lv) { c.fillStyle = p.wallDark; this.streaks(c); }
+      if (!this.lv) { c.fillStyle = p.wallDark; this.streaks(c, this.ov); }
     }
     // the sash bars and the transom's bars (inline when the house was painted live)
-    if (!this.lv) { this.muntins(c, p.trim, 0, a * .6); this.transom(c, a); }
+    if (!this.lv) { this.muntins(c, p.trim, 0, a * .6 * this.ov); this.transom(c, a * this.ov); }
     // the door's planks, its two battens and the latch
     c.beginPath(); for (let k = 1; k < 4; k++) { const x = 1108.5 + k * 1.75; c.moveTo(x, 436.7); c.lineTo(x, 451.9); }
     c.moveTo(1108.6, 439.6); c.lineTo(1115.4, 439.6); c.moveTo(1108.6, 448.4); c.lineTo(1115.4, 448.4); c.moveTo(1114.82, 444.2); c.arc(1114.5, 444.2, .32, 0, 6.283);
@@ -882,7 +948,7 @@ const LandArt = {
     if (cd.pine) { this.paintPine(g, p, cd); return; }
     this.ONE[0] = cd; this.paintTrees(g, p, this.ONE, 1, null);
   },
-  ONE: [null], TV: [], TK: new Float32Array(9), PK: new Float32Array(1),
+  ONE: [null], TV: [], TK: new Float32Array(9), TVE: [], PK: new Float32Array(1),
   tx(g, cd, K, i) { if (K) { g.save(); g.translate(0, cd.y); g.transform(1, 0, K[i], 1, 0, 0); g.translate(0, -cd.y); } },
   paintTrees(g, p, T, nt, K) {
     const lx = p.lx, ox = lx * .12, oy = -.08, cx = lx * .34 + .04, cy = -.3;
@@ -1008,8 +1074,21 @@ const LandArt = {
   },
 
   // ---- the beach (art-spec 1.5): opaque sand from y BEACH + 4 (a 3 px feathered top) to y 545 (R6) ----
-  paintBeach(g, p) {
+  // part (the strips' parts, see strip()): null all of it, 1 the soft sand, 2 the small sharp things on it (the wrack
+  // line, shells and pebbles), 3 the trees' shadows over them
+  paintBeach(g, p, part) {
     const x0 = this.xr0(4), x1 = this.xr1(4);
+    if (part === 1 || !part) this.beachSand(g, p, x0, x1);
+    if (part === 2 || !part) this.beachBits(g, p, x0, x1);
+    // the long tree shadows that reach across the sand (art-spec 2.5; R1 up and left, R2 long up the beach)
+    if ((part === 3 || !part) && p.cast > .02) {
+      g.save(); g.beginPath(); g.rect(x0, 491, x1 - x0, 54); g.clip();
+      g.fillStyle = p.shCol; g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2) * .85 * this.ka;
+      for (let i = 0; i < CEDARS.length; i++) this.cedarShadow(g, p, CEDARS[i]);
+      g.globalAlpha = 1; g.restore();
+    }
+  },
+  beachSand(g, p, x0, x1) {
     g.fillStyle = this.grad(g, p, 0); g.fillRect(x0, 489, x1 - x0, 56);
     // the sky's sheen on the wet band
     if (this.yin(492, 498)) {
@@ -1024,6 +1103,8 @@ const LandArt = {
       g.beginPath(); for (let k = 0; k < RP.length; k += 3) { const x = RP[k]; if (x < x0 - 20 || x > x1) continue; const y = RP[k + 1] + .9, l = RP[k + 2]; g.moveTo(x + 1, y); g.quadraticCurveTo(x + l * .5, y - .6, x + l - 1, y); }
       g.strokeStyle = p.bsSh; g.lineWidth = .6; g.globalAlpha = .45; g.stroke(); g.globalAlpha = 1;
     }
+  },
+  beachBits(g, p, x0, x1) {
     // the wrack line of dried weed at high water, then shells and pebbles
     const WR = this.WR;
     if (this.yin(497, 505)) {
@@ -1038,13 +1119,6 @@ const LandArt = {
       for (let k = 0; k < SD.length; k += 4) { if (SD[k + 3] !== pass) continue; const x = SD[k]; if (x < x0 - 3 || x > x1) continue; const y = SD[k + 1], r = SD[k + 2]; if (this.live && y - 1 > this.vy1) continue; g.moveTo(x + r, y); g.ellipse(x, y, r, r * .6, 0, 0, 6.283); }
       g.fillStyle = pass ? p.pebble : p.shell; g.fill();
     }
-    // the long tree shadows that reach across the sand (art-spec 2.5; R1 up and left, R2 long up the beach)
-    if (p.cast > .02) {
-      g.save(); g.beginPath(); g.rect(x0, 491, x1 - x0, 54); g.clip();
-      g.fillStyle = p.shCol; g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2) * .85;
-      for (let i = 0; i < CEDARS.length; i++) this.cedarShadow(g, p, CEDARS[i]);
-      g.globalAlpha = 1; g.restore();
-    }
   },
 
   // ---- the back dune (layer 14): ground, sand texture, shrubs, goldenrod, tree shadows ----
@@ -1053,8 +1127,13 @@ const LandArt = {
     for (let x = x0; x <= x1; x += step) g.lineTo(x, f(x) + (hash(Math.round(x) * .71) - .5) * 2);
     g.lineTo(x1, f(x1)); g.lineTo(x1, y1); g.closePath();
   },
-  paintBackDune(g, p) {
+  // part: null all of it, 1 the soft ground and its shading, 2 the sunlit crest and the small sharp things on the face
+  paintBackDune(g, p, part) {
     const x0 = this.xr0(8), x1 = this.xr1(8);
+    if (part !== 2) this.backDuneGround(g, p, x0, x1);
+    if (part !== 1) this.backDuneBits(g, p, x0, x1);
+  },
+  backDuneGround(g, p, x0, x1) {
     g.beginPath(); this.ridgePath(g, backDuneY, 604, x0, x1, 6); g.fillStyle = this.grad(g, p, 1); g.fill();
     g.save(); g.beginPath(); this.ridgePath(g, backDuneY, 604, x0, x1, 6); g.clip();
     // soft washes, like a painter's second layer
@@ -1077,6 +1156,8 @@ const LandArt = {
     }
     g.globalAlpha = 1;
     g.restore();
+  },
+  backDuneBits(g, p, x0, x1) {
     // the sunlit crest
     g.beginPath(); for (let x = x0; x <= x1; x += 6) { const y = backDuneY(x) + (hash(Math.round(x) * .71) - .5) * 2 + .6; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
     g.strokeStyle = p.dnTop; g.lineWidth = 1.4; g.globalAlpha = .8; g.stroke(); g.globalAlpha = 1;
@@ -1145,10 +1226,17 @@ const LandArt = {
   },
 
   // ---- the front dune (layer 17; R6: only to HW_Y): ground, texture, the lane posts ----
-  paintFrontDune(g, p) {
+  // part: null all of it, 1 the soft ground and its shading, 2 the tufts, the crest and the lane posts
+  paintFrontDune(g, p, part) {
     const x0 = this.xr0(8), x1 = this.xr1(8);
-    g.beginPath(); this.ridgePath(g, frontDuneY, HW_Y, x0, x1, 6); g.fillStyle = this.grad(g, p, 2); g.fill();
+    if (part !== 2) { g.beginPath(); this.ridgePath(g, frontDuneY, HW_Y, x0, x1, 6); g.fillStyle = this.grad(g, p, 2); g.fill(); }
     g.save(); g.beginPath(); this.ridgePath(g, frontDuneY, HW_Y, x0, x1, 6); g.clip();
+    if (part !== 2) this.frontDuneShade(g, p, x0, x1);
+    if (part !== 1) this.frontDuneTufts(g, p);
+    g.restore();
+    if (part !== 1) this.frontDuneTop(g, p, x0, x1);
+  },
+  frontDuneShade(g, p, x0, x1) {
     g.beginPath(); for (let k = 0; k < 30; k++) { const x = hash(k * 3.1 + 90) * W; if (x < x0 - 60 || x > x1 + 60) continue; const y = frontDuneY(x) + 10 + hash(k * 2.2) * 30; g.moveTo(x + 40, y); g.ellipse(x, y, 34 + hash(k + 1) * 40, 4 + hash(k + 6) * 5, 0, 0, 6.283); }
     g.fillStyle = p.fdSh; g.globalAlpha = .14; g.fill(); g.globalAlpha = 1;
     const HF = this.HF;
@@ -1158,6 +1246,8 @@ const LandArt = {
       g.strokeStyle = pass ? p.fdDeep : p.dnHL; g.lineWidth = 1.3; g.globalAlpha = pass ? .35 : .45; g.stroke();
     }
     g.globalAlpha = 1;
+  },
+  frontDuneTufts(g, p) {
     this.tufts(g, p, this.DTF, 1, p.gb2, p.gb4, p.seedD);
     // the lane posts' shadows (weathered cedar stakes)
     if (p.cast > .02) {
@@ -1165,7 +1255,8 @@ const LandArt = {
       for (let i = 0; i < 3; i++) { const x = LANES[i] + 70, y = frontDuneY(x) + 8; g.save(); if (this.shear(g, p, y, .45)) { g.beginPath(); g.rect(x - 1.6, y - 22, 3.2, 22); g.fill(); } g.restore(); }
       g.globalAlpha = 1;
     }
-    g.restore();
+  },
+  frontDuneTop(g, p, x0, x1) {
     g.beginPath(); for (let x = x0; x <= x1; x += 6) { const y = frontDuneY(x) + (hash(Math.round(x) * .71) - .5) * 2 + .7; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
     g.strokeStyle = p.fdTop; g.lineWidth = 1.5; g.globalAlpha = .75; g.stroke(); g.globalAlpha = 1;
     // the lane posts: weathered cedar stakes #7A6A55, lit side, cut top, a check or two in the wood
@@ -1565,7 +1656,15 @@ LandArt.EY = LandArt.el('yard', 1024, 422, 62, 34, 'paintYard');
 LandArt.EB = LandArt.el('beach', 0, 488, 1280, 57, 'paintBeach', null, true);
 LandArt.EBD = LandArt.el('backdune', 0, 496, 1280, 108, 'paintBackDune', null, true);
 LandArt.EFD = LandArt.el('frontdune', 0, 556, 1280, 54, 'paintFrontDune', null, true);
+// the strips' soft parts and the beach's tree shadows, for zooms above 1.15 (strip())
+LandArt.EBs = LandArt.el('beachS', 0, 488, 1280, 57, 'paintBeach', 1, true);
+LandArt.EBh = LandArt.el('beachH', 0, 488, 1280, 57, 'paintBeach', 3, true);
+LandArt.EBDs = LandArt.el('backduneS', 0, 496, 1280, 108, 'paintBackDune', 1, true);
+LandArt.EFDs = LandArt.el('frontduneS', 0, 556, 1280, 54, 'paintFrontDune', 1, true);
 LandArt.EC = CEDARS.map(cd => LandArt.el('cedar' + cd.i, cd.x - cd.cw - 5, cd.y - cd.h - 4, cd.cw * 2 + 10, cd.h + 6, 'paintCedar', cd));
+// what prewarm() builds for the 1x sprites and for the zooms above 1.15 (the soft strip parts stay 1x there)
+LandArt.PW = [[LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, LandArt.EB, LandArt.EBD, LandArt.EFD],
+  [LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, LandArt.EBs, LandArt.EBh, LandArt.EBDs, LandArt.EFDs]];
 
 // ---- the contracted draw functions (contracts.md B.3) ----
 
@@ -1629,35 +1728,42 @@ function drawHouse(c, P, t, h = S.house) {
 
 // The beach sand (layer 11; R6: only to y 545). Opaque from y BEACH + 4: the swash above it is the sea's.
 function drawShore(c, P, t) {
-  const z = LandArt.view();
-  LandArt.put(c, LandArt.EB, z);
+  const L = LandArt, z = L.view();
+  L.strip(c, L.EB, L.EBs, L.EBh, z);
 }
 
 // between(c, P, t): render's militia layer (14m). It is called between the tree rows, so the ghosts stand among the
 // cedars (art-spec 4.8), and always before the hiding cedar; this function never draws the militia itself.
 function drawBackDune(c, P, t, between = null) {
   const L = LandArt, z = L.view();
-  L.put(c, L.EBD, z);
-  const p = L.pp(), live = z > 2.7, sw = live ? L.ss(clamp((z - 2.7) / .5, 0, 1)) * L.mo : 0, TV = L.TV, TK = L.TK;
+  L.strip(c, L.EBD, L.EBDs, null, z);
+  // the trees hand over from their sprites to live paint over z 2.55-2.85 (L.xf), and start to sway only after it
+  const p = L.pp(), u = L.xf(z), live = u > 0, sw = live ? L.ss(clamp((z - 2.85) / .5, 0, 1)) * L.mo : 0, TV = L.TV, TK = L.TK, TVE = L.TVE;
   for (let pass = 0; pass < 2; pass++) {
     if (pass === 1 && between) between(c, P, t);
     // the row's trees in view: their sprites, or painted live colour by colour with a gentle sway, each crown always
-    // leaning downwind (the north wind, screen right)
+    // leaning downwind (the north wind, screen right); in the handover the live trees under their fading sprites
     let n = 0;
     for (let i = 0; i < CEDARS.length; i++) {
       const cd = CEDARS[i], e = L.EC[i]; if (cd.front !== (pass === 1) || !L.vis(e.x - 3, e.y, e.x + e.w + 3, e.y + e.h)) continue;
       const k = -(.004 + .007 * (.5 + .5 * Math.sin(t * .7 + cd.x * .013)) + .0015 * Math.sin(t * 1.9 + cd.x)) * sw;
       if (cd.pine) {
         L.PK[0] = k;
-        if (live) { L.tx(c, cd, L.PK, 0); L.live = true; try { L.paintPine(c, L.fp(), cd); } finally { L.live = false; c.restore(); } }
-        else L.put(c, e, z);
+        if (!live) L.put(c, e, z);
+        else {
+          L.tx(c, cd, L.PK, 0); L.live = true; try { L.paintPine(c, L.fp(), cd); } finally { L.live = false; c.restore(); }
+          if (u < 1) { c.globalAlpha = 1 - u; L.sprite(c, e, z); c.globalAlpha = 1; }
+        }
         if (L.a2 > 0) { L.ONE[0] = cd; L.detailTrees(c, p, L.ONE, 1, live ? L.PK : null); }
         continue;
       }
       if (!live) L.put(c, e, z);
-      TV[n] = cd; TK[n] = k; n++;
+      TV[n] = cd; TK[n] = k; TVE[n] = e; n++;
     }
-    if (n && live) { L.live = true; try { L.paintTrees(c, L.fp(), TV, n, TK); } finally { L.live = false; } }
+    if (n && live) {
+      L.live = true; try { L.paintTrees(c, L.fp(), TV, n, TK); } finally { L.live = false; }
+      if (u < 1) { c.globalAlpha = 1 - u; for (let j = 0; j < n; j++) L.sprite(c, TVE[j], z); c.globalAlpha = 1; }
+    }
     if (n && L.a2 > 0) L.detailTrees(c, p, TV, n, live ? TK : null);
   }
   if (L.vis(0, 480, W, 560)) L.drawGrass(c, t, p, L.GB, 1 - .3 * L.a2, 2.2 * L.mo);
@@ -1666,7 +1772,7 @@ function drawBackDune(c, P, t, between = null) {
 // The front dune (layer 17; R6: only to HW_Y), the beachgrass in six colour buckets, goldenrod, the lane posts.
 function drawFrontDune(c, P, t) {
   const L = LandArt, z = L.view();
-  L.put(c, L.EFD, z);
+  L.strip(c, L.EFD, L.EFDs, null, z);
   if (!L.vis(0, 520, W, HW_Y)) return;
   const p = L.pp();
   L.golds(c, p, L.GCF, t, 1.6 * L.mo, true);
