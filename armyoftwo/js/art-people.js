@@ -79,12 +79,9 @@ let FIG_TS = FIG_TSL;
 // linear light), easing back toward night, when the figures are silhouettes. m: the light's mix (fractions blend).
 function fgRimK(m) { const u = clamp((1.5 - m) / .35, 0, 1); return u * u * (3 - 2 * u); }
 function fgGlowK(m) { const a = clamp((m - 1.5) / .4, 0, 1), b = clamp((3 - m) / .5, 0, 1); return a * a * (3 - 2 * a) * b * b * (3 - 2 * b); }
-// The ghosts' rim per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk; by day near white,
-// as only a rim lighter than the sand reads on it): a tone set that paints every material flat in it (from the first
-// ghost cell, a gradient of it), for the flat copies that make the rim inside the phantom's outline (fgGhostCell).
-const FIG_GRIM = ['#fff6e0', '#ffe6c0', '#f2f0fa', '#e8f0ff'], FIG_TSR = [];
-for (let i = 0; i < 4; i++) { const t = fgNewTS(); t.ver = 1; t.mv.fill(1); t.lit.fill(FIG_GRIM[i]); t.sh.fill(FIG_GRIM[i]); t.dp.fill(FIG_GRIM[i]); t.bw = 0; t.rimA = 0; t.key = -2; FIG_TSR.push(t); }
-const FIG_TSE = fgNewTS(); FIG_TSE.ver = 1; FIG_TSE.mv.fill(1); FIG_TSE.bw = 0; FIG_TSE.rimA = 0; FIG_TSE.key = -2;   // opaque, flat: the rim's eraser
+// The ghosts' rim tone per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk; by day near
+// white, as only a rim lighter than the sand reads on it), for the rim inside the phantom's outline (fgGhostCell).
+const FIG_GRIM = ['#fff6e0', '#ffe6c0', '#f2f0fa', '#e8f0ff'];
 // Point tone set ts at light L (a LIGHT row or Art.light()), state st blended by f toward st + 1.
 function fgLight(ts, L, st, f, sep, gh, key) {
   if (ts.key === key) return ts;
@@ -1931,41 +1928,41 @@ function fgPaintCell(ci, cv, st) {
 // phantom's veil, the body's own alpha (FIG_GVEIL, destination-in), so that the key light's rim over it, along its lit
 // edge and inside the outline, in every light, stays at full strength (fgMilitiaman draws the cell at the ghost's alpha
 // over FIG_GVEIL, so the body keeps art-spec's .66-.7); and its lowest fifth faded out (destination-out), so it stands
-// in the grass with no hard foot line. The rim is made in a scratch canvas (FIG_GSCR, one, grown as needed): the flat copy
-// of the figure in the rim tone, less an opaque copy (FIG_TSE) moved a rim's width toward the shade and FIG_GRY of it
-// down, which leaves the lit edge. The rim tone (FIG_GRIMG) is full on the hat and the head, FIG_GRIMM by the chest and
-// gone by FIG_GRIMB (rig units): by day by the waist (a long pale rim on the day sand would only thin the dark shape),
-// by moonlight by the knees, the edge that shows the phantom on the dark sand. Its width is FIG_GRX device px per light
-// or FIG_GRU rig units, the larger (about 1.4 px in play, wider on the bigger cells of DPR 2 and the close shots). The
-// gradients are made at the first cell (per light) and kept: in rig units, the same for every cell and page. FIG_GSPA:
-// the key side's strength per light.
+// in the grass with no hard foot line. The rim is made in a scratch canvas (FIG_GSCR, one, grown as needed) from the
+// painted body before its split, in three calls whatever the figure: its silhouette, filled with the rim tone
+// (source-in), less the silhouette moved a rim's width toward the shade and FIG_GRY of it down, which leaves the lit
+// edge; so a ghost cell costs 7 draw calls more than a plain one, once. The rim tone (FIG_GRIMG) is full on the hat and
+// the head, FIG_GRIMM by the chest and gone by FIG_GRIMB (rig units): by day by the waist (a long pale rim on the day
+// sand would only thin the dark shape), by moonlight by the knees, the edge that shows the phantom on the dark sand.
+// Its width is FIG_GRX device px per light or FIG_GRU rig units, the larger (about 1.4 px in play, wider on the bigger
+// cells of DPR 2 and the close shots). The gradients are made at the first cell (per light) and kept: in rig units, the
+// same for every cell and page. FIG_GSPA: the key side's strength per light.
 const FIG_GVEIL = .7, FIG_GVEILS = 'rgba(0,0,0,.7)', FIG_GRX = [1.4, 1.4, 1.4, 1.5], FIG_GRU = 2.6, FIG_GRY = .45;
-const FIG_GRIMB = [-52, -52, -52, -10], FIG_GRIMM = [.6, .6, .6, .55], FIG_GSPA = [.6, .6, .6, .45];
+const FIG_GRIMB = [-52, -52, -52, -10], FIG_GRIMM = [.45, .45, .45, .55], FIG_GSPA = [.6, .6, .6, .45];
 const FIG_GRIMG = [null, null, null, null], FIG_GSPL = [null, null, null, null], FIG_GSCR = {cv: null, g: null};
 let FIG_GFADE = null;
 function fgGhostCell(g, O, st, k, ci) {
-  const ts = FIG_TS, tr = FIG_TSR[st], w = FC_SW[ci], h = FC_SH[ci], R = FIG_GSCR, x0 = -FC_AX[ci] / k, y0 = -FC_AY[ci] / k;
+  const w = FC_SW[ci], h = FC_SH[ci], sx = FC_SX[ci], sy = FC_SY[ci], R = FIG_GSCR, x0 = -FC_AX[ci] / k, y0 = -FC_AY[ci] / k;
   const rw = Math.max(FIG_GRX[st], FIG_GRU * k);
   if (!FIG_GRIMG[st]) {
     const gr = FIG_GRIMG[st] = g.createLinearGradient(0, -78, 0, FIG_GRIMB[st]), lt = st === 3 ? FIG_GRIM[3] : FIG_GHOSTC[st * 2 + 1], dk = FIG_GHOSTC[st * 2], sp = FIG_GSPL[st] = g.createLinearGradient(-13, 0, 13, 0);
     gr.addColorStop(0, FIG_GRIM[st]); gr.addColorStop(.5, rgba(FIG_GRIM[st], FIG_GRIMM[st])); gr.addColorStop(1, rgba(FIG_GRIM[st], 0));
-    tr.lit.fill(gr); tr.sh.fill(gr); tr.dp.fill(gr);
     const a = FIG_GSPA[st]; sp.addColorStop(0, rgba(dk, .85)); sp.addColorStop(.36, rgba(dk, .5)); sp.addColorStop(.46, rgba(dk, 0)); sp.addColorStop(.5, rgba(lt, 0));
     sp.addColorStop(.72, rgba(lt, a * .6)); sp.addColorStop(1, rgba(lt, a));
   }
   if (!R.cv) { R.cv = document.createElement('canvas'); R.g = R.cv.getContext('2d'); }
   if (R.cv.width < w || R.cv.height < h) { R.cv.width = Math.max(R.cv.width, w); R.cv.height = Math.max(R.cv.height, h); }
-  const r = R.g;
-  r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'source-over'; r.clearRect(0, 0, w, h);
-  r.setTransform(k, 0, 0, k, FC_AX[ci], FC_AY[ci]);
-  FIG_TS = tr; fgPaint(r, FR, O);
-  FIG_TS = FIG_TSE; r.globalCompositeOperation = 'destination-out'; r.translate(-rw / k, rw * FIG_GRY / k); fgPaint(r, FR, O);
-  r.globalCompositeOperation = 'source-over'; FIG_TS = ts;
   FG.gcell = 1; fgPaint(g, FR, O); FG.gcell = 0;
+  const r = R.g, src = g.canvas;
+  r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'source-over'; r.clearRect(0, 0, w, h);
+  r.drawImage(src, sx, sy, w, h, 0, 0, w, h);
+  r.setTransform(k, 0, 0, k, FC_AX[ci], FC_AY[ci]); r.globalCompositeOperation = 'source-in'; r.fillStyle = FIG_GRIMG[st]; r.fillRect(x0, y0, w / k, h / k);
+  r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'destination-out'; r.drawImage(src, sx, sy, w, h, -rw, rw * FIG_GRY, w, h);
+  r.globalCompositeOperation = 'source-over';
   g.globalCompositeOperation = 'source-atop'; g.fillStyle = FIG_GSPL[st]; g.fillRect(x0, y0, w / k, h / k);
   g.globalCompositeOperation = 'destination-in'; g.fillStyle = FIG_GVEILS; g.fillRect(x0, y0, w / k, h / k);
   g.globalCompositeOperation = 'source-over';
-  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(R.cv, 0, 0, w, h, FC_SX[ci], FC_SY[ci], w, h); g.restore();
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(R.cv, 0, 0, w, h, sx, sy, w, h); g.restore();
   if (!FIG_GFADE) {
     FIG_GFADE = g.createLinearGradient(0, -21, 0, 1);
     FIG_GFADE.addColorStop(0, 'rgba(0,0,0,0)'); FIG_GFADE.addColorStop(.45, 'rgba(0,0,0,.06)'); FIG_GFADE.addColorStop(.7, 'rgba(0,0,0,.3)');
