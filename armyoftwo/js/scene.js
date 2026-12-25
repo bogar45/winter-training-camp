@@ -379,14 +379,14 @@ const Scene2D = (() => {
   const CL_N = [13, 15, 17, 9], ST_N = [2, 3, 5, 3], CI_N = [0, 2, 3, 1];
   const CO = {soft: true, res: 1}, CZ = {soft: true, res: 2.6};
   const SHADOW_Y = 196;                 // the Earth's shadow's top edge on the dusk clouds (art-spec 2.6, at mix 2)
-  let skyBuilds = 0, zoomOn = false, overlayT = NaN, overlayQ = 0, cloudGen = 0;
-  function beginFrame() { skyBuilds = 0; }
+  let skyBuilds = 0, zoomOn = false, overlayT = NaN, overlayQ = 0, cloudGen = 0, skyFrame = 0;
+  function beginFrame() { skyBuilds = 0; skyFrame++; }
   const gated = q => q > Math.floor(q) && (S.mode === 'play' || S.mode === 'story');
   function mkCloud(k, type, yb, w, h, f, r, u) {
     const cd = {type, x0: u * CSPAN - CPAD, yb, w, h, f, v: (1.5 + 1.5 * f) * (.85 + .3 * r()), seed: 1 + Math.floor(r() * 1e6), ord: 0,
-      name: 'cloud2d:' + k, zname: 'cloud2dz:' + k, shape: null, draw: null, zdraw: null, has: false, zhas: false, vis: 0, x: 0, zf: false};
+      name: 'cloud2d:' + k, zname: 'cloud2dz:' + k, shape: null, draw: null, zdraw: null, has: false, zhas: false, vis: 0, x: 0, zf: false, seen: -1e9, cb: 0};
     // every build bumps cloudGen, so the sea's reflection of the clouds (cloudEnv) is redrawn with the new sprite
-    cd.draw = (g, cw, ch, st) => { cloudGen++; cd.has = true; skyBuilds++; paintCloud(g, cd, st, cw); };
+    cd.draw = (g, cw, ch, st) => { cloudGen++; cd.has = true; cd.cb |= 1 << st; skyBuilds++; paintCloud(g, cd, st, cw); };
     cd.zdraw = (g, cw, ch, st) => { cd.zhas = true; skyBuilds++; paintCloud(g, cd, st, cw); };
     return cd;
   }
@@ -542,7 +542,7 @@ const Scene2D = (() => {
       if (al <= .01) continue;
       const sh = cloudShape(cd), x = fr((cd.x0 + CPAD + tm * cd.v) / CSPAN) * CSPAN - CPAD + sh.x0;
       if (x > VR.x1 + 2 || x + sh.x1 - sh.x0 < VR.x0 - 2 || cd.yb + sh.y0 > VR.y1 || cd.yb + sh.y1 < VR.y0) continue;
-      cd.vis = al; cd.x = x;
+      cd.vis = al; cd.x = x; cd.seen = skyFrame;
     }
     for (let i = CLOUDS.length - 1; i >= 0; i--) {          // far (low) first, near (high) last
       const cd = CLOUDS[i]; if (!cd.vis) continue;
@@ -574,18 +574,22 @@ const Scene2D = (() => {
     c.globalAlpha = ga;
   }
   // The clouds for the WebGL sea's reflection map (gl-sky-sea.js): drawn into the 2D context g of a gw x gh layer that
-  // spans world x ex0..ex1, the horizon on its top row and world y ey0 on its bottom row; clouds never drawn on screen
-  // yet are left out.
+  // spans world x ex0..ex1, the horizon on its top row and world y ey0 on its bottom row. Only clouds drawn on screen
+  // in the last 90 frames, and only in light states whose sprite the screen has built (cd.cb), so the layer never asks
+  // for a build of its own; a state not built yet is left out until it is.
   function cloudEnv(g, gw, gh, ex0, ex1, ey0, t) {
     const q = cloudQ(mixQ()), tm = mclock(t), sx = gw / (ex1 - ex0), sy = gh / (HZ - ey0);
+    const a = Math.floor(q), b = Math.min(3, a + 1), f = q - a;
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, gw, gh);
     g.setTransform(sx, 0, 0, -sy, -ex0 * sx, HZ * sy);
     for (let i = CLOUDS.length - 1; i >= 0; i--) {
-      const cd = CLOUDS[i]; if (!cd.has) continue;
+      const cd = CLOUDS[i]; if (!cd.has || skyFrame - cd.seen > 90) continue;
+      const ha = cd.cb >> a & 1, hb = cd.cb >> b & 1, m = ha && (f === 0 || hb) ? q : ha ? a : hb ? b : -1;
+      if (m < 0) continue;
       const al = cloudVis(cd, q); if (al <= .01) continue;
       const sh = cd.shape, x = fr((cd.x0 + CPAD + tm * cd.v) / CSPAN) * CSPAN - CPAD + sh.x0;
       g.globalAlpha = al;
-      Art.cache.crossfade(g, cd.name, q, x, cd.yb + sh.y0, sh.x1 - sh.x0, sh.y1 - sh.y0, cd.draw, CO);
+      Art.cache.crossfade(g, cd.name, m, x, cd.yb + sh.y0, sh.x1 - sh.x0, sh.y1 - sh.y0, cd.draw, CO);
     }
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
   }

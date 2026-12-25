@@ -578,7 +578,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     L.swell = .45 + wind * 1.1;
   }
   // The 2D clouds for the reflection map (never at quality 'low'): a 256 x 128 layer, redrawn and uploaded when a cloud
-  // sprite is built, after a second of drift, and when the palette changes.
+  // sprite is built (Scene2D.cloudGen), when the palette changes and after a second of drift.
   const ENVC = {cv: null, g: null, t: -1e9, P: null, gen: -1, q: -1, n: 0};
   function envClouds(P, t) {
     if (!ENVC.cv) { ENVC.cv = document.createElement('canvas'); ENVC.cv.width = ENV_W; ENVC.cv.height = ENV_H; ENVC.g = ENVC.cv.getContext('2d'); }
@@ -729,7 +729,8 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
       const X0 = x0 - MARGIN * pxw, Y0 = y0 - MARGIN * pxh, X1 = x1 + MARGIN * pxw, Y1 = y1 + MARGIN * pxh;
       const {sky, sea, blur} = progs, envK = qMode === 'low' ? 0 : 1;
       gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
-      // 1. the whole sky with its clouds, small, as a reflection map for the sea, and its blurred copies
+      // 1. the whole sky with its clouds (from the sprites the screen has built: a new one shows from the next frame),
+      // small, as a reflection map for the sea, and its blurred copies
       if (envK > 0) envClouds(P, t);
       gl.useProgram(sky.p); setSkyFrame(sky);
       const epw = (ENV_X1 - ENV_X0) / ENV_W, eph = (HZ - ENV_Y0) / ENV_H;
