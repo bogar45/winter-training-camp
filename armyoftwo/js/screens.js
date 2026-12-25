@@ -158,7 +158,7 @@ function endRound() {
 function gazette(won) {
   const G = STORY.text.gazette, st = S.stats, saved = S.schooners.filter(s => !s.burnt).length, lost = 3 - saved;
   const yards = Math.max(5, Math.round((1 - st.closest) * 400)), barges = n => n === 1 ? 'barge' : 'barges';
-  const head = !won ? G.heads.lost : saved === 3 && st.miss === 0 ? G.heads.perfect : saved === 3 ? G.heads.allSaved : st.boss ? G.heads.boss : G.heads.won;
+  const head = !won ? G.heads.lost : saved === 3 && st.miss === 0 && st.perfect + st.good > 0 ? G.heads.perfect : saved === 3 ? G.heads.allSaved : st.boss ? G.heads.boss : G.heads.won;
   const L = [fillIn(G.lines.men, {men: Math.max(st.maxMen, 10).toLocaleString()})];
   if (st.closest > .6) L.push(fillIn(G.lines.close, {yards}));
   if (st.panic) L.push(fillIn(G.lines.panic, {n: st.panic, barges: barges(st.panic)}));
