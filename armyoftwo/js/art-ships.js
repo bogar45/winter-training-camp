@@ -96,7 +96,7 @@ const SHIP_RIMK = [0, .08, .3, .4];
 const BTM_SLOPS = shipMat('#1f2a44', SHIP_N_SIDE), BTM_TOP = shipMat('#2b2622', SHIP_N_SIDE), BTM_TOP_D = shipMat('#231f1c', .12), BTM_STRAKE = shipMat('#d8d2c2', SHIP_N_SIDE, 0, SHIP_RIMK.map((k, st) => shipRim('#d8d2c2', SHIP_N_SIDE[st], st, k))),
   BTM_GUNW = shipMat('#5a4632', SHIP_N_ROOF), BTM_IN = shipMat('#8e7656', .35), BTM_FLOOR = shipMat('#5e4c36', .2), BTM_THW = shipMat('#a8916a', SHIP_N_ROOF),
   BTM_OAR = shipMat('#c8b48a', SHIP_N_RIGHT), BTM_OAR_D = shipMat('#a8946c', SHIP_N_LEFT), BTM_GRIP = shipMat('#2a2622', SHIP_N_SIDE), BTM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF), BTM_SWIRL = shipMat('#cfdde2', .5),
-  BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE), BTM_STRAW = shipMat('#cdb574', SHIP_N_SIDE),
+  BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAIR = shipMat('#3a2c20', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE), BTM_STRAW = shipMat('#cdb574', SHIP_N_SIDE),
   BTM_GUN = shipMat('#1a1a1a', SHIP_N_SIDE), BTM_GUN_L = shipMat('#5a5a5a', SHIP_N_ROOF), BTM_SLIDE = shipMat('#6a4a2e', SHIP_N_SIDE),
   BTM_MUSK = shipMat('#5a3a24', SHIP_N_SIDE), BTM_STEEL = shipMat('#a8aeb4', SHIP_N_ROOF), BTM_SHADOW = shipMat('#0c1420', 0, 0, ['#0c1626', '#101624', '#0e1020', '#04060e']),
   BTM_RIG = shipMat('#2a2622', SHIP_N_SIDE), BTM_BILGE = shipMat('#1b1816', .1);
@@ -1320,25 +1320,31 @@ function boatCrewMask(V) {
     BOAT_CREW_ON[k] = on;
   }
 }
-// The crew of a small boat in four fills: blue jackets, scarlet coats, faces, hats. Rowers sway with the stroke; a
-// man whose hat has blown off (bit k of V.hats) shows his hair.
+// The crew of a small boat in four fills: blue jackets, scarlet coats, faces, hats. Rowers sway with the stroke. A man
+// seen from behind (rowers while she rows toward us, everyone else while she heads away; not side-on) shows no face:
+// the hat fill gives him a dark head of hair, under his hat unless it has blown off (bit k of V.hats).
 function boatMiniCrew(c, t, K, V, L, near) {
   const crew = BOAT_CREW[V.kind] || BOAT_CREW.barge, scared = V.fear > .55 && V.shiver > .15;
-  const bs = BOAT_Y.s, bc = BOAT_Y.c, kd = BOAT_Y.kd, x0 = BOAT_Y.x, y0 = BOAT_Y.y;
+  const bs = BOAT_Y.s, bc = BOAT_Y.c, kd = BOAT_Y.kd, x0 = BOAT_Y.x, y0 = BOAT_Y.y, side = Math.abs(bc) <= .45, inb = bc > 0;
   for (let pass = 0; pass < 4; pass++) {
     c.fillStyle = shipTn(pass === 0 ? BTM_SLOPS : pass === 1 ? WSM_RED : pass === 2 ? BTM_SKIN : BTM_HAT); c.beginPath();
     for (let k = 0; k < crew.length; k++) {
       if (!BOAT_CREW_ON[k]) continue;
       const m = crew[k], row = m.role === 'row', farRow = row && m.v * near < 0, stand = m.role === 'cox' || m.role === 'lt' || m.role === 'mid';
+      const back = !side && inb === row;   // seen from behind
       if (farRow && pass < 2) continue;
-      if (pass === 3 && (V.hats >> k) & 1) continue;
+      if ((pass === 2 && back) || (pass === 3 && (V.hats >> k) & 1 && !back)) continue;
       if ((pass === 0 && m.role === 'mar') || (pass === 1 && m.role !== 'mar')) continue;
       const duck = scared && (m.role === 'mar' || (row && k % 3 === 0)), lean = row && V.row > 0 ? -Math.cos(V.phase * Math.PI * 2) * .014 : 0;
       const top = stand ? .155 : duck ? .07 : .1, hw = .015 * L, u = m.u, v = m.v, ua = u + lean;
       // boatPt written out (no numbers passed in calls): the seat (u, v, .035) and the head (u + lean, v, top)
       const sx = Math.fround(x0 + (u * bs - v * bc) * L), sy = Math.fround(y0 + ((u * bc + v * bs) * kd - .035) * L), hx = Math.fround(x0 + (ua * bs - v * bc) * L);
       if (pass < 2) { const hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - top) * L); c.moveTo(sx - hw, sy); c.lineTo(hx - hw * .8, hy + hw * .4); c.quadraticCurveTo(hx, hy - hw * .3, hx + hw * .8, hy + hw * .4); c.lineTo(sx + hw, sy); c.closePath(); }
-      else { const r = (pass === 2 ? .0125 : .014) * L, hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - (top + .017)) * L) - (pass === 3 ? .009 * L : 0); c.moveTo(hx + r, hy); if (pass === 2) c.arc(hx, hy, r, 0, Math.PI * 2); else c.ellipse(hx, hy, r, r * .5, 0, Math.PI, Math.PI * 2); }
+      else {
+        const r = (pass === 2 ? .0125 : .014) * L, hy0 = Math.fround(y0 + ((ua * bc + v * bs) * kd - (top + .017)) * L), hy = hy0 - (pass === 3 ? .009 * L : 0);
+        if (pass === 3 && back) { const rr = .0125 * L; c.moveTo(hx + rr, hy0); c.arc(hx, hy0, rr, 0, Math.PI * 2); if ((V.hats >> k) & 1) continue; }
+        c.moveTo(hx + r, hy); if (pass === 2) c.arc(hx, hy, r, 0, Math.PI * 2); else c.ellipse(hx, hy, r, r * .5, 0, Math.PI, Math.PI * 2);
+      }
     }
     c.fill();
   }
@@ -1424,10 +1430,20 @@ function boatCrew(c, P, t, K, V, L, px, near, devL, fleeView, sideView) {
     boatPt(0, m.u, m.v, 0); BOAT_CREW_D[n] = (m.u * BOAT_Y.c + m.v * BOAT_Y.s); BOAT_CREW_ORDER[n++] = k;
   }
   for (let i = 1; i < n; i++) { const o = BOAT_CREW_ORDER[i], d = BOAT_CREW_D[i]; let j = i - 1; while (j >= 0 && BOAT_CREW_D[j] > d) { BOAT_CREW_ORDER[j + 1] = BOAT_CREW_ORDER[j]; BOAT_CREW_D[j + 1] = BOAT_CREW_D[j]; j--; } BOAT_CREW_ORDER[j + 1] = o; BOAT_CREW_D[j + 1] = d; }
-  // heads of the far-side rowers, in one pass
-  c.fillStyle = shipTn(BTM_SKIN); c.beginPath();
-  for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; boatPt(0, m.u, m.v, .12); const r = .015 * L; c.moveTo(BOAT_P[0] + r, BOAT_P[1]); c.arc(BOAT_P[0], BOAT_P[1], r, 0, Math.PI * 2); }
+  // heads of the far-side rowers, in one pass. Rowers face the stern, so with the near row's rule (rowBack: she rows
+  // toward us, the near row seen from behind) they show the backs of their heads, hair under the hat; heading away
+  // (fleeing), their faces. Side-on a second pass adds the other color as a sliver on the stern side or the bow side,
+  // so that the head reads in profile, the face toward the stern.
+  const rowBack = BOAT_Y.c > 0, rh = .015 * L;
+  c.fillStyle = shipTn(rowBack ? BTM_HAIR : BTM_SKIN); c.beginPath();
+  for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; boatPt(0, m.u, m.v, .12); c.moveTo(BOAT_P[0] + rh, BOAT_P[1]); c.arc(BOAT_P[0], BOAT_P[1], rh, 0, Math.PI * 2); }
   c.fill();
+  if (sideView) {
+    const sx = (BOAT_Y.s >= 0 ? -1 : 1) * (rowBack ? .48 : -.48) * rh, rs = .6 * rh;   // toward the stern (face) or the bow (hair)
+    c.fillStyle = shipTn(rowBack ? BTM_SKIN : BTM_HAIR); c.beginPath();
+    for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; boatPt(0, m.u, m.v, .12); const x = BOAT_P[0] + sx, y = BOAT_P[1] + .18 * rh; c.moveTo(x + rs, y); c.arc(x, y, rs, 0, Math.PI * 2); }
+    c.fill();
+  }
   c.fillStyle = shipTn(BTM_HAT); c.beginPath();
   for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; if ((V.hats >> BOAT_CREW_ORDER[i]) & 1) continue; boatPt(0, m.u, m.v, .131); const r = .017 * L; c.moveTo(BOAT_P[0] + r, BOAT_P[1]); c.ellipse(BOAT_P[0], BOAT_P[1], r, r * .5, 0, Math.PI, Math.PI * 2); }
   c.fill();
