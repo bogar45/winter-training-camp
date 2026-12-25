@@ -5,13 +5,16 @@ const S = {
   mode: 'title', clock: 0, round: 0, mix: 0, score: 0, combo: 0, maxCombo: 0, meter: 0,
   lane: 1, sisX: LANES[1], running: 0, notes: [], ni: 0, boats: [], spawns: [], parts: [], rings: [], pops: [],
   schooners: [], shake: 0, origin: 0, e8: .3, schedK: 0, endT: -1, stats: null, animF: 0, animD: 0,
-  countIn: [], nextCannon: 6, militiaA: new Array(16).fill(0), best: 0, diff: store.get('armyoftwo.diff', 'recruit'), paused: false,
+  countIn: [], militiaA: new Array(16).fill(0), best: 0, diff: store.get('armyoftwo.diff', 'recruit'), paused: false,
   cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, huzzahT: 0, fog: 0, flash: 0, P: PALETTES[0],
   // contract: scene state that story acts change and the art draws (defaults draw today's scene)
   warship: newWarship(), lamp: newLamp(false), house: newHouse(), moon: newMoon(), stars: null, wind: {x: 1, speed: .4},
   sisters: newSisters(),
   // contract: controls state (C4), the pre-warm blend target (R5) and the last frame's camera (written by render)
-  sisV: 0, lean: 0, runPhase: 0, lastLane: 1, arriveT: 9, mixTarget: null, camView: null
+  sisV: 0, lean: 0, runPhase: 0, lastLane: 1, arriveT: 9, mixTarget: null, camView: null,
+  // the song clock (C2): AudioContext time heard at chart time S.origin (null = not running), and the chart time up
+  // to which notes that slipped by during a stall are forgiven
+  songCtx0: null, graceUntil: -1
 };
 // The warship (narrative N3; art-spec 1.8 and 4.3). Gameplay keeps her at anchor: sails furled, cable out. x, y: world
 // position of the waterline amidships; scale .62 in play; alpha; visible; sail 0 furled, (0, .6] loosed, (.6, 1] sheeted
@@ -28,16 +31,17 @@ function newLamp(lit) { return lit ? {flames: 5, halo: 1} : {flames: 0, halo: 0}
 // The keeper's house (art-spec 4.2): smoke 0..1 chimney smoke; windows 0..1 warm lamplight; door 0 shut .. 1 open;
 // extras: the yard things (bench, woodpile).
 function newHouse() { return {smoke: .5, windows: 0, door: 0, extras: true}; }
-// The moon (N12): x, y its centre in world units (clipped at HORIZON); a 0..1 how far it shows. S.stars: null = the
+// The moon (N12): x, y its center in world units (clipped at HORIZON); a 0..1 how far it shows. S.stars: null = the
 // LIGHT table's amount for S.mix, or 0..1 set by a scene. S.wind: x the direction (+1 = blowing to screen right, the
 // wind of art-spec 1.6) and speed 0..1, for smoke, flags and cloud drift.
 function newMoon() { return {x: 680, y: 262, a: 0}; }
 // The gameplay sisters (layer 16): alpha 0..1; lower 0 playing .. 1 instruments lowered (the defeat scene).
 function newSisters() { return {alpha: 1, lower: 0}; }
 // burn 0..1: fire intensity (W4 derives it from burnT, seconds since ignition); burnt: set when a barge lands (B.1, B.3).
-function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnT: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: GEO.VESSELS[i].kind})); }
+function newSchooners() { return GEO.VESSELS.map((v, i) => ({x: v.x, y: 482, burn: 0, burnT: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: v.kind})); }
 S.schooners = newSchooners();
-function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0, closeCalls: 0, closest: 0, huzzahs: 0, boss: false, panic: 0, maxMen: 0}; }
+// errs: the signed timing errors (s, + = late) of the player's hits this round, for Settings.autoTune (C3)
+function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0, closeCalls: 0, closest: 0, huzzahs: 0, boss: false, panic: 0, maxMen: 0, errs: []}; }
 
 function totalBoats(r) { let n = ROUNDS[r].boats; if (r >= 1) for (let i = 0; i < ROUNDS[r].boats - 1; i++) if (i % 3 === 2) n++; return n; }
 function buildChart(r) {
@@ -72,14 +76,21 @@ function resetGame() {
   S.schooners = newSchooners(); S.boats = []; S.parts = []; S.pops = [];
   S.warship = newWarship(); S.lamp = newLamp(false); S.house = newHouse(); S.moon = newMoon(); S.stars = null; S.sisters = newSisters();
   S.mixTarget = null; S.shake = 0; S.flash = 0;
+  S.sisV = 0; S.lean = 0; S.lastLane = S.lane;          // C4: no dust puff for a lane chosen before the game
+  S.songCtx0 = null; S.graceUntil = -1; fled = 0; resetClockState();
 }
 
 function startRound(r) {
   const R = ROUNDS[r];
   S.round = r; S.e8 = 60 / R.bpm / 2;
   const beat = S.e8 * 2;
-  S.origin = S.clock + beat * 4 + .5;
-  S.notes = buildChart(r); S.ni = 0; S.schedK = 0; S.endT = -1;
+  // the lead-in is longer than the player's audio offset, so the first count-in click is never in the past (C3)
+  S.origin = S.clock + beat * 4 + .5 + Math.max(0, Settings.audioOffset());
+  S.notes = buildChart(r); S.ni = 0; S.schedK = 0; S.endT = -1; S.graceUntil = -1;
+  // the song clock (C2): a fresh band bus, and the chart pinned to the music heard when this frame is seen (unless the
+  // player's settings ask for the old frame clock: clock 'legacy')
+  S.songCtx0 = null; resetClockState(); legacyClock = Settings.get('clock') === 'legacy';
+  if (A) { newBandBus(); Sync.sample(performance.now()); if (Sync.ok && frameTrust && !legacyClock) anchorSong(lastFrameTs); }
   S.boats = S.boats.filter(b => b.st === 'landed');
   S.spawns = [];
   const order = r === 0 ? [1, 0, 2, 1] : [];
@@ -95,9 +106,8 @@ function startRound(r) {
   for (let i = 0; i < 4; i++) {
     const t = S.origin - beat * (4 - i);
     S.countIn.push(t);
-    if (A) stick(atClock(t));
+    if (A) stick(atClock(t), bandBus);
   }
-  if (r === 0) S.fog = Math.max(S.fog, .8);
   S.lamp = newLamp(r === 2); S.sisters = newSisters(); S.mixTarget = null;
   S.mode = 'play';
 }
