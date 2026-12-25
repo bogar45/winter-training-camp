@@ -1165,7 +1165,11 @@ const LandArt = {
     g.strokeStyle = p.dnTop; g.lineWidth = 1.4; g.globalAlpha = .8; g.stroke(); g.globalAlpha = 1;
     // dry beachgrass tufts on the dune face; shrubs: bayberry (grey-green, waxy grey berries) and beach plum (dusky
     // purple fruit); goldenrod clumps
-    if (this.yin(505, 580)) { this.tufts(g, p, this.DTB, 1, p.gb3, p.gb5, p.seedD); this.shrubs(g, p, this.SHB); this.golds(g, p, this.GCB, 0, 0, this.live); }
+    if (this.yin(505, 580)) {
+      this.tufts(g, p, this.DTB, 1, p.gb3, p.gb5, p.seedD);
+      if (this.live && this.z < 2.85) this.shrubSprites(g, p); else this.shrubs(g, p, this.SHB);
+      this.golds(g, p, this.GCB, 0, 0, this.live);
+    }
     // a bleached driftwood log half sunk in the dune's face, between the stations and below the sisters' hands (AP10:
     // more than 80 px from every LANES[i]): seated on a contact shadow, rounded and tapering to the left, a sawn end
     // to the right, a broken stub, its underside and the cracks of its grain in the dark tone
@@ -1182,6 +1186,19 @@ const LandArt = {
       g.fillStyle = p.dnHD; g.globalAlpha = .5; g.beginPath(); g.ellipse(796.8, 546.15, .75, 1.7, 0, 0, 6.283); g.fill(); g.globalAlpha = 1;
     }
   },
+  // The shrubs painted live between z 1.15 and 2.85 cost more than all the rest of the dune's small things (some 1500
+  // small lumps), so there they come from 2.6x sprites of their own, one per group of overlapping shrubs (EG, SHG);
+  // over the handover (z 2.55-2.85) the live shrubs go under the fading sprites, as in put(). this.live is off while
+  // the sprites draw, so a sprite built here holds all of its group's shrubs, not just those in view.
+  shrubSprites(g, p) {
+    const z = this.z, u = this.xf(z), E = this.EG, ga = g.globalAlpha;
+    if (u > 0) this.shrubs(g, p, this.SHB);
+    if (u >= 1) return;
+    this.live = false; g.globalAlpha = ga * (1 - u);
+    for (let i = 0; i < E.length; i++) { const e = E[i]; if (this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) this.sprite(g, e, z); }
+    g.globalAlpha = ga; this.live = true;
+  },
+  paintShrubs(g, p, i) { this.shrubs(g, p, this.SHG[i]); },
   // the shrubs, batched by layer across all of them (8 fills): SH = [x, y, w, h, kind]; kind > .62 is beach plum.
   // Each is a low rounded mound: a dome with lumps along its crown, its body turned to the light, lit lumps up top.
   shrubs(g, p, SH) {
@@ -1687,9 +1704,27 @@ LandArt.EBh = LandArt.el('beachH', 0, 488, 1280, 57, 'paintBeach', 3, true);
 LandArt.EBDs = LandArt.el('backduneS', 0, 496, 1280, 108, 'paintBackDune', 1, true);
 LandArt.EFDs = LandArt.el('frontduneS', 0, 556, 1280, 54, 'paintFrontDune', 1, true);
 LandArt.EC = CEDARS.map(cd => LandArt.el('cedar' + cd.i, cd.x - cd.cw - 5, cd.y - cd.h - 4, cd.cw * 2 + 10, cd.h + 6, 'paintCedar', cd));
+// the back dune's shrubs in groups for their 2.6x sprites (shrubSprites): shrubs whose boxes (the reach of their domes,
+// lumps and berries, with a 2 px margin) overlap across x share a group, so their layers still interleave as shrubs()
+// paints them; SHG[i] the group's shrubs, EG[i] its element
+(A => {
+  const SH = A.SHB, bx = [], G = [];
+  for (let k = 0; k < SH.length; k += 5) {
+    const x = SH[k], y = SH[k + 1], w = SH[k + 2], h = SH[k + 3];
+    bx.push([x - .5 * w - .65 * h - 2, y - 1.35 * h - 2, x + .5 * w + .65 * h + 2, y + .6 * h + 2, k]);
+  }
+  bx.sort((a, b) => a[0] - b[0]);
+  for (const q of bx) {
+    const g = G[G.length - 1];
+    if (g && q[0] <= g[2]) { g[1] = Math.min(g[1], q[1]); g[2] = Math.max(g[2], q[2]); g[3] = Math.max(g[3], q[3]); g[4].push(q[4]); }
+    else G.push([q[0], q[1], q[2], q[3], [q[4]]]);
+  }
+  A.SHG = G.map(g => { const a = []; for (const k of g[4]) for (let j = 0; j < 5; j++) a.push(SH[k + j]); return Float32Array.from(a); });
+  A.EG = G.map((g, i) => A.el('shrubs' + i, g[0], g[1], g[2] - g[0], g[3] - g[1], 'paintShrubs', i));
+})(LandArt);
 // what prewarm() builds for the 1x sprites and for the zooms above 1.15 (the soft strip parts stay 1x there)
 LandArt.PW = [[LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, LandArt.EB, LandArt.EBD, LandArt.EFD],
-  [LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, LandArt.EBs, LandArt.EBh, LandArt.EBDs, LandArt.EFDs]];
+  [LandArt.ECL, LandArt.EP, LandArt.ET, LandArt.EH, LandArt.EY, ...LandArt.EC, ...LandArt.EG, LandArt.EBs, LandArt.EBh, LandArt.EBDs, LandArt.EFDs]];
 
 // ---- the contracted draw functions (contracts.md B.3) ----
 
