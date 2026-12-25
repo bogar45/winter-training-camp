@@ -218,8 +218,8 @@ const Art = {
        ceil of the higher of S.mix and S.mixTarget.
        0. a light state below lo (the families crossfade() draws are keyed by the light state, contracts.md B.7): the
           light has passed it, so only a new game draws it again;
-       1. an entry of a close-up bucket (2.6, or 0 above z 2.7) that is not this shot's: of another bucket than the
-          camera's, or of the camera's but last drawn in an earlier shot (a shot: below);
+       1. an entry of a close-up bucket (2.6, or 0 above z 2.7) that is not this shot's: first those of another bucket
+          than the camera's, then those of the camera's last drawn in an earlier shot (a shot: below);
        2. a light state above hi + 1, the furthest first (hi + 1, the next state, is what the card prewarm builds for
           the next scene: it ranks with tier 4);
        3. under a close-up, an entry of the camera's bucket not drawn in the last OFF_N frames: zoomed or panned off
@@ -249,7 +249,8 @@ const Art = {
     rank(lk, k, z, seg, u) {
       const R = this.rk;
       if (lk && k < R.lo) return 4;
-      if (z !== 1 && (z !== R.cb || seg !== R.seg)) return 12;
+      if (z !== 1 && z !== R.cb) return 12;
+      if (z !== 1 && seg !== R.seg) return 13;
       if (lk && k > R.hi + 1) return 20 - k;
       if (u >= R.off) return 44;
       return (z === R.cb && R.cb !== 1 ? 28 : 36) + (lk && k === R.hi && R.hi > R.lo ? 1 : 0);
