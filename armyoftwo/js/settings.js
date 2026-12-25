@@ -203,7 +203,7 @@ const Settings = {
     const k = this.split(c.pass, m), keep = () => { this.set('inputOffsetMs', clamp(k.io, -250, 250)); this.set('audioOffsetMs', k.ao); back(); };
     if (c.pass === 'sound') {
       const more = k.both ? `<p class="small">With your sight tuning, the sound reaches you ${late(k.ao)}.</p>`
-        : k.moved ? `<p class="small">That is far from your last tuning (other headphones, or a speaker?), so the drummer will set the Sound timing to ${this.ms(k.ao)} as well. Tune by sight too, to be sure.</p>`
+        : k.moved ? `<p class="small">${k.ao > this.get('audioOffsetMs') ? 'That is more than a tap\'s own delay: the sound must be reaching you late (wireless headphones?)' : 'That is far from your last tuning (a speaker now, not headphones?)'}, so the drummer will set the Sound timing to ${this.ms(k.ao)} as well. Tune by sight too, to be sure.</p>`
         : '<p class="small">You can also tune by sight: the drum flashes without a sound, and the difference shows how late the sound reaches you (wireless headphones).</p>';
       show(`<h2>Well Struck!</h2><div class="rule set-rule"></div><p>Your taps came ${when(m, 'sticks')}. Keep it, and the game will allow for that from now on.</p>${more}
         <button class="btn" data-act="keep">Keep It</button>${k.both ? '' : '<button class="btn alt" data-act="sight">Tune by Sight Too</button>'}

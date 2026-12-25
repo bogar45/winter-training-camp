@@ -131,18 +131,19 @@ addEventListener('keydown', e => {
   // a playing scene takes every key (B.10); once it has ended (S.mode is never left at 'story'), keys reach the cards
   if (S.mode === 'story' && Story.active) { e.preventDefault(); Story.skip(e.key); return; }
   if (S.mode === 'calibrate') { Settings.calKey(e); return; }
-  const tg = e.target;
+  const tg = e.target, a = document.activeElement, shown = !overlay.classList.contains('hide');
+  if (shown && e.code === 'Escape') {                          // Escape presses the card's way back (data-esc), if any
+    const b = card.querySelector('[data-esc]'); if (b) { e.preventDefault(); b.click(); return; }
+  }
   if (tg && tg.tagName === 'INPUT') return;                    // a settings slider keeps its keys
-  const a = document.activeElement;
-  if (!overlay.classList.contains('hide')) {
+  if (shown) {
     // B.10: Enter or Space presses the control the player has focused (Tab), by the browser's own activation, or else
-    // the card's first button; Escape presses the card's way back (data-esc), if it has one
+    // the card's first button
     const focused = a && a !== document.body && card.contains(a) && /^(BUTTON|A|SELECT|TEXTAREA)$/.test(a.tagName);
     if (e.code === 'Enter' || e.code === 'Space') {
       if (focused) return;
       const b = card.querySelector('.btn'); if (b) { e.preventDefault(); b.click(); } return;
     }
-    if (e.code === 'Escape') { const b = card.querySelector('[data-esc]'); if (b) { e.preventDefault(); b.click(); return; } }
   } else if (a && a !== document.body && card.contains(a)) a.blur();   // a hidden card's button never takes a key
   if ((e.code === 'Escape' || e.code === 'KeyP') && S.mode === 'play') { togglePause(); return; }
   const f = KEYMAP[e.code]; if (f) { e.preventDefault(); f(e); }
