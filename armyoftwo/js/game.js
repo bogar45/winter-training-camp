@@ -47,6 +47,9 @@ function flee(b) {
     if (o.fear >= 1) { S.stats.panic++; flee(o); }
   }
 }
+// The militia meter loses x points (a miss, a stray press). Once full (99: the Grand Huzzah is ready) it stays ready
+// until the player spends it, so a loss stops at 99 and the 'ready' call never flickers while the player plays on (CT3).
+function meterLoss(x) { S.meter = S.meter >= 99 ? Math.max(99, S.meter - x) : clamp(S.meter - x, 0, 100); }
 function grandHuzzah() {
   if (S.mode !== 'play' || S.paused || S.meter < 99) return;
   S.meter = 0; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
@@ -261,14 +264,14 @@ function update(dt) {
       if (n.t > t - late) break;
       if (n.st !== 0) continue;
       if (n.t - GOOD >= graceFrom && n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
-      n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; S.meter = clamp(S.meter - 3.5, 0, 100);
+      n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; meterLoss(3.5);
       pop('Miss', S.sisX, 470, '#d9c7a6', 22, true);
       if (A) sour(A.currentTime);
     }
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
     // spawns
     for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane, s.boss); }
-    if (!hold) S.meter = Math.max(0, S.meter - dt * 2);
+    if (!hold && S.meter < 99) S.meter = Math.max(0, S.meter - dt * 2);       // a full meter holds (meterLoss)
     S.stats.maxMen = Math.max(S.stats.maxMen, Math.round(S.meter * 9.5));
   } else {
     // out of a round (its end, a quit from the pause card, a card): silence what the band had queued

@@ -72,7 +72,7 @@ function press(lane, e) {
     if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {
     if (A) { if (lane === 0) fifeTone(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
-    if (!(resumeLeft() > 0)) S.meter = clamp(S.meter - 1, 0, 100);     // drumming along with a resume count-in is free
+    if (!(resumeLeft() > 0)) meterLoss(1);                       // drumming along with a resume count-in is free
   }
 }
 
