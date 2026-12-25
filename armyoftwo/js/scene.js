@@ -1074,6 +1074,25 @@ const Scene2D = (() => {
     for (let i = 0; i < MPN; i++) { a[i * 4] = (i + .3 + .4 * r()) / MPN; a[i * 4 + 1] = r() * 2 - 1; a[i * 4 + 2] = .7 + .6 * r(); a[i * 4 + 3] = r() * TAU; }
     return a;
   })();
+  // Each stroke of the path is broken into 1-3 dashes (at least 2 below y 300) whose lengths and gaps are hashed and
+  // scaled to the stroke's extent: MDASH[i * 12] the count, [+1] the brightness level, [+2..+7] start and end of each
+  // dash as fractions of the stroke, [+8..+10] each dash's rise or fall in units of the stroke's thickness (a fleck on
+  // its own wave). Levels: 0 in the dim pass (alpha .5), 1 in the bright one (.67), 2 in both (.83, still two fills);
+  // neighbouring strokes never share a level.
+  const MDASH = (() => {
+    const a = new Float32Array(MPN * 12), y1 = BEACH - 40, q = [0, 0, 0, 0, 0];
+    for (let i = 0, prev = -1; i < MPN; i++) {
+      const o = i * 12, py = HZ + 2.5 + Math.pow(MPATH[i * 4], 1.5) * (y1 - 6 - HZ);
+      let n = 1 + Math.floor(ih(i, 951) * 3), lv = Math.floor(ih(i, 952) * 3), tot = 0;
+      if (py > 300 && n < 2) n = 2;
+      if (lv === prev) lv = (lv + 1) % 3;
+      prev = lv; a[o] = n; a[o + 1] = lv;
+      for (let j = 0; j < 2 * n - 1; j++) { q[j] = j & 1 ? .15 + .15 * ih(i * 8 + j, 953) : .3 + .25 * ih(i * 8 + j, 954); tot += q[j]; }
+      for (let j = 0, f = 0; j < 2 * n - 1; j++) { if (!(j & 1)) a[o + 2 + j] = f; f += q[j] / tot; if (!(j & 1)) a[o + 3 + j] = f; }
+      for (let j = 0; j < n; j++) a[o + 8 + j] = (ih(i * 8 + j, 955) - .5) * 1.6;
+    }
+    return a;
+  })();
   function moon(c, P, t, m) {
     if (!m || !(m.a > 0)) return;
     moonSprites();
@@ -1098,17 +1117,27 @@ const Scene2D = (() => {
     const tt = mclock(t), y1 = BEACH - 40;
     c.globalAlpha = ga * a * up * .2; c.drawImage(MOON.column, x - 20, HZ + 1, 40, y1 - HZ);
     c.fillStyle = MOON.cols[Math.round((.5 + .5 * k) * 32)];
+    const sh = a * up * (1 + .06 * Math.sin(tt * 1.3));   // the whole path breathes; its levels keep apart
+    c.save(); c.scale(1 / SQ, 1 / SQ);                        // integer path coordinates, as the surf's (PF11)
     for (let g = 0; g < 2; g++) {
-      c.globalAlpha = ga * a * up * (.5 + .2 * Math.sin(tt * 1.3 + g * Math.PI));
+      c.globalAlpha = ga * sh * (g ? .67 : .5);
       c.beginPath();
-      for (let i = g; i < MPN; i += 2) {
+      for (let i = 0; i < MPN; i++) {
+        const o = i * 12, lv = MDASH[o + 1];
+        if (lv !== 2 && lv !== g) continue;
         const u = MPATH[i * 4], py = HZ + 2.5 + Math.pow(u, 1.5) * (y1 - 6 - HZ), d = py - HZ;
         const px = x + MPATH[i * 4 + 1] * (1.5 + d * .06) + Math.sin(tt * .9 + MPATH[i * 4 + 3]) * (.6 + d * .012);
-        const l = (3.5 + d * .17) * MPATH[i * 4 + 2], th = .55 + d * .011;
-        c.moveTo(px - l, py); c.quadraticCurveTo(px, py - th * 2, px + l, py); c.quadraticCurveTo(px, py + th, px - l, py);
+        const l = (3.5 + d * .17) * MPATH[i * 4 + 2], th = .55 + d * .011, x0 = px - l;
+        for (let j = 0, n = MDASH[o]; j < n; j++) {     // a short fleck is thinner than a long one
+          const fa = MDASH[o + 2 + 2 * j], fb = MDASH[o + 3 + 2 * j], xa = x0 + 2 * l * fa, xb = x0 + 2 * l * fb, xm = (xa + xb) / 2;
+          const tj = th * (.6 + .4 * Math.min(1, (fb - fa) * 2.5)), yj = py + MDASH[o + 8 + j] * th;
+          const ia = xa * SQ | 0, ib = xb * SQ | 0, im = xm * SQ | 0, iy = yj * SQ | 0;
+          c.moveTo(ia, iy); c.quadraticCurveTo(im, (yj - tj * 2) * SQ | 0, ib, iy); c.quadraticCurveTo(im, (yj + tj) * SQ | 0, ia, iy);
+        }
       }
       c.fill();
     }
+    c.restore();
     c.globalAlpha = ga;
   }
 
