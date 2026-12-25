@@ -89,7 +89,10 @@ const LandArt = {
     p.door = P('#5a4632', 'L'); p.doorD = P('#3a2c1e', 'L'); p.hinge = P('#2b2520', 'L'); p.step = hz(T(G, F.roof[s]), .08);
     p.ironL = P('#232323', 'L'); p.ironF = P('#2b2b2b', 'F'); p.ironR = P('#353331', 'R');
     p.glass = ['#2a2f35', '#2a2f35', '#252832', '#13151c'][s];
-    p.glassR = ['#4a5560', '#565866', '#3a3c50', '#1b1f2e'][s]; p.glassR2 = mix(p.glassR, p.glass, .5);
+    // the lantern glazing: painted bluer than #2A2F35 so that after the paper grain, the grade and the vignette the
+    // panes read #2A2F35 (+-8) on screen by day (art-spec 1.3, H3; measured with the artcheck box at z 1 and z 3.4)
+    p.lglass = ['#293444', '#233244', '#252832', '#13151c'][s];
+    p.glassR = ['#4a5560', '#565866', '#3a3c50', '#1b1f2e'][s]; p.glassR2 = mix(p.glassR, p.glass, .5); p.lglassR2 = mix(p.glassR, p.lglass, .5);
     p.dome = P('#5a3a26', 'roof'); p.domeLit = P('#7a5236', 'R'); p.domeD = P('#3e281a', 'L'); p.ball = P('#3a2a20', 'F');
     // the house: weathered shingle walls, silver-grey roof, brick chimney, plank door, small-paned sash
     p.wall = P('#a79c8b', 'F'); p.wallShade = P('#8c8274', 'shade'); p.wall0 = day ? p.wallShade : p.wall;
@@ -323,8 +326,8 @@ const LandArt = {
     // the lantern (art-spec 1.3): iron parapet, three glazed faces of 2 x 3 panes, copper dome, vent ball, finial
     g.fillStyle = p.ironL; g.fillRect(1179.5, 384.5, 4.98, 1.6); g.fillStyle = p.ironF; g.fillRect(1184.48, 384.5, 7.04, 1.6);
     g.fillStyle = p.ironR; g.fillRect(1191.52, 384.5, 4.98, 1.6);
-    g.fillStyle = p.glass; g.fillRect(1179.5, 373.5, 17, 11);
-    g.fillStyle = p.glassR; g.fillRect(1179.5, 373.6, 17, 1.7); g.fillStyle = p.glassR2; g.fillRect(1179.5, 375.3, 17, 2);
+    g.fillStyle = p.lglass; g.fillRect(1179.5, 373.5, 17, 11);
+    g.fillStyle = p.glassR; g.fillRect(1179.5, 373.6, 17, 1.7); g.fillStyle = p.lglassR2; g.fillRect(1179.5, 375.3, 17, 2);
     this.bars(g, p, d);
     g.fillStyle = p.domeD; g.fillRect(1178.8, 372.8, 18.4, 1.1);
     g.fillStyle = p.dome; g.beginPath(); g.ellipse(1188, 373.2, 8.9, 3.9, 0, Math.PI, 2 * Math.PI); g.fill();
