@@ -1334,7 +1334,8 @@ function styMapDraw(g, w, h) {
   // a compass rose at (1160, 500), radius 40, north up
   styCompass(g, 1160, 500, 40, INK);
   g.fillStyle = '#3b2a1a'; g.textBaseline = 'alphabetic';
-  g.font = STY.F.small; g.textAlign = 'right'; g.fillText('Not to scale', 1240, 585);
+  // the note sits left of the rose and above the wave line, inside the frame for all of P1 and P2's push-in (AC19)
+  g.font = STY.F.small; g.textAlign = 'right'; g.fillText('Not to scale', 1100, 548);
   // fibers, vignette and the border rules
   g.strokeStyle = 'rgba(60,40,20,.06)'; g.lineWidth = 1; g.stroke(G.fib);
   const vg = g.createRadialGradient(640, 305, 300, 640, 305, 760);
