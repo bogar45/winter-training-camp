@@ -10,9 +10,9 @@
      (the point with First Cliff, its boulders and the cast shadows of the tower and house; the tower; the house; the
      yard; each tree; the back dune's shrubs, in groups) use the two zoom buckets of B.7, 1x for z <= 1.15 and 2.6x
      above, built only when in view. The long strips (the beach and both dunes) are one 1x sprite each up to z 1.15;
-     above it only their soft sand, dune shading and tree shadows stay a 1x sprite, and the small sharp things on
-     them (wrack, shells, tufts, the posts) are painted live, culled to the view, the shrubs, goldenrod and log of
-     the back dune from 2.6x sprites of their own.
+     above it only their soft sand, dune shading and tree shadows stay a 1x sprite (at three quarters of the device
+     scale on a dense screen, res()), and the small sharp things on them (wrack, shells, tufts, the posts) are
+     painted live, culled to the view, the shrubs, goldenrod and log of the back dune from 2.6x sprites of their own.
    - The handover (xf): from z 2.45 to 2.75 (XF0, XF1) the sprites fade out over the same painters run live, culled
      to the view, from the two neighbouring states' palettes blended in sRGB at S.mix (memoized at 1/64 of mix),
      which is how the crossfade blends the sprites; from z 2.75 (the cutscenes' close shots) the land is all live
@@ -247,9 +247,14 @@ const LandArt = {
     if (bb !== 0 && !(bb & (1 << a)) && this.mode !== 'play' && this.fb < fbm) { Art.cache.invalidate(e.n[b]); e.bits[b] = bb = 0; }
     if (bb === 0) this.fb++;
     const o = b ? this.O2 : e.soft ? this.OS : this.O1;
-    o.res = this.ds * (b ? 2.6 : 1);
+    o.res = this.res(e, b, this.ds);
     Art.cache.crossfade(c, e.n[b], m, e.x, e.y, e.w, e.h, e.mk[b], o);
   },
+  // The scale of element e's sprite in bucket b at device scale ds. The strips' soft parts (sand, dune shading, tree
+  // shadows) are only drawn above z 1.15, always magnified, so on a dense screen they keep SRS of its scale (never
+  // less than one pixel per world unit): at DPR 2, 56% of the memory of the full scale for a barely softer hatching.
+  SRS: .75,
+  res(e, b, ds) { return b ? ds * 2.6 : e.soft ? Math.max(Math.min(ds, 1), ds * this.SRS) : ds; },
   el(name, x, y, w, h, paint, arg, soft) {
     const x0 = Math.floor(x), y0 = Math.floor(y), e = {n: ['land:' + name + '@1', 'land:' + name + '@3'], x: x0, y: y0,
       w: Math.ceil(x + w) - x0, h: Math.ceil(y + h) - y0, soft: !!soft, paint, arg, bits: [0, 0], mk: [null, null], bt: [0, 0], sl: 1};
@@ -289,7 +294,7 @@ const LandArt = {
     for (let i = 0; i < E.length; i++) {
       const e = E[i], k = e.soft ? 0 : b ? 1 : 0;
       if (e.x > r.x1 || e.x + e.w < r.x0 || e.y > r.y1 || e.y + e.h < r.y0) continue;
-      const res = ds * (k ? 2.6 : 1), w = e.w * res, h = e.h * res;
+      const res = this.res(e, k, ds), w = e.w * res, h = e.h * res;
       if (Art.cache.has(e.n[k], s, w, h)) continue;
       const o = k ? this.O2 : e.soft ? this.OS : this.O1;
       o.res = res;
