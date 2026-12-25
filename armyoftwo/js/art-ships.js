@@ -532,22 +532,29 @@ function wsLayer(c, layer, det, mx, res) {
 // Live square sails (0 < sail <= 1): loosed, they hang in folds below the yards, deeper as sail grows; sheeted home
 // (.6, 1], topsails first, then courses and topgallants, they drop to their feet. Under way she stands out to the left
 // and away, close-hauled into the north wind that streams her flags to the right (art-spec 1.6, the master wind rule):
-// the yards are braced sharp up, so they show shorter, and the canvas fills with a belly aft (to screen right).
+// the yards are braced sharp up, so they show shorter, and the canvas fills with a belly toward the bow (to screen
+// left, art-spec 1.8): a drawing square sail always bellies forward of its yard, both leeches and the middle bowed
+// forward of the line between the yardarms, while the flags stream aft in her apparent wind.
 const WS_SAILS = [];   // [mast, yard index, foot y, foot half-length, order (0 topsail, 1 course/topgallant)]
 for (const [mi, yi, fy, fh, o] of [[0, 0, -50, 35, 1], [0, 1, -112, 32, 0], [0, 2, -167, 23, 1], [1, 0, -54, 39, 1], [1, 1, -122, 36, 0], [1, 2, -184, 26.5, 1], [2, 1, -92, 24.5, 0], [2, 2, -142, 19, 1]]) WS_SAILS.push({m: WS_MASTS[mi], yi, fy, fh, o});
 // One square sail's shape for the current sail state into WS_SG: head x, head y, head half-length, foot y, foot
-// half-length, belly (aft), f (0 hanging in folds .. 1 sheeted home). kb: the yards' brace factor (1 square).
+// half-length, belly (ship units toward the bow, -x, at the sail's fullest column at mid height: 5.5 for a course,
+// 4.75 a topsail, 4 a topgallant when sheeted home), f (0 hanging in folds .. 1 sheeted home). kb: the yards' brace
+// factor (1 square).
 const WS_SG = new Float32Array(7);
 function wsSailGeom(q, set, hang, kb) {
   const m = q.m, x = m.x - WS_YX[q.yi], y = m.yd[q.yi * 2] + .8, hl = (m.yd[q.yi * 2 + 1] - .6) * kb;
   const f = q.o === 0 ? shipSmooth01(set / .55) : shipSmooth01((set - .35) / .65), full = q.fy - y;
-  WS_SG[0] = x; WS_SG[1] = y; WS_SG[2] = hl; WS_SG[3] = y + lerp(full * .42 * hang, full, f); WS_SG[4] = lerp(hl * .82, q.fh * kb, f); WS_SG[5] = f * (2.4 + q.yi * .4); WS_SG[6] = f;
+  WS_SG[0] = x; WS_SG[1] = y; WS_SG[2] = hl; WS_SG[3] = y + lerp(full * .42 * hang, full, f); WS_SG[4] = lerp(hl * .82, q.fh * kb, f); WS_SG[5] = f * (5.5 - q.yi * .75); WS_SG[6] = f;
 }
 // A point on the sail's column u (0 = the forward edge .. 1 = the after edge) at tt (0 head .. 1 foot), into WS_SP.
+// Each column is a quadratic from the head (on the yard) to the foot (the clews sheeted to the yardarms below); its
+// control point lies 2 * belly * k(u) toward the bow, so the column bows forward by belly * k(u) at mid height, k
+// .55 at the weather leech (held taut by its bowline), about 1 just aft of the middle and .9 at the after leech.
 const WS_SP = {x: 0, y: 0};
 function wsSailPt(u, tt) {
   const x = WS_SG[0], y = WS_SG[1], hl = WS_SG[2], yb = WS_SG[3], fh = WS_SG[4], b = WS_SG[5];
-  const xt = x - hl + 2 * hl * u, xb = x + b * .25 - fh + 2 * fh * u, xc = (xt + xb) / 2 + b * (.3 + .8 * u) - (1 - WS_SG[6]) * (u - .5) * 1.5;
+  const xt = x - hl + 2 * hl * u, xb = x - fh + 2 * fh * u, xc = (xt + xb) / 2 - 2 * b * (.55 + u * (1.25 - .9 * u)) - (1 - WS_SG[6]) * (u - .5) * 1.5;
   const a = (1 - tt) * (1 - tt), m = 2 * (1 - tt) * tt, e = tt * tt;
   WS_SP.x = a * xt + m * xc + e * xb; WS_SP.y = a * y + m * (y + yb) / 2 + e * yb; return WS_SP;
 }
