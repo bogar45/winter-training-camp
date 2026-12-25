@@ -277,9 +277,9 @@ function render(t) {
     if (X0 > 0) cx.fillRect(0, Y0, X0, HH);
     if (X0 + WW < cv.width) cx.fillRect(X0 + WW, Y0, cv.width - X0 - WW, HH);
   }
-  // the 2D sea fallback leaves a seam at the shoreline (the sea rect ends at BEACH + 4, under semi-transparent foam), so
-  // without the GL sky and sea the picture is cleared as before
-  if (!shaking) { if (sv !== 'world' || S.cam.z < 1 || !R.glSea) cx.fillRect(X0, Y0, WW, HH); else if (noStrip) cx.fillRect(X0, Y0 + Math.floor(HW_Y * k), WW, HH - Math.floor(HW_Y * k)); }
+  // the world (GL or 2D sky and sea, then the land) paints every pixel of the picture at zoom 1 and above, the strip
+  // the rest; a card view, a zoom below 1, or a shot without the strip leaves pixels the clear must cover
+  if (!shaking) { if (sv !== 'world' || S.cam.z < 1) cx.fillRect(X0, Y0, WW, HH); else if (noStrip) cx.fillRect(X0, Y0 + Math.floor(HW_Y * k), WW, HH - Math.floor(HW_Y * k)); }
   R.lbDirty = false; R.shook = shaking;
   // the camera: zoom 1 within .002 is exactly 1 (R6), where the clamp pins it to the rest position
   let z = S.cam.z; if (Math.abs(z - 1) < .002) z = 1;
@@ -391,7 +391,7 @@ function worldLayer(c, P, t, i, boats) {
       return;
     }
     case 1: drawMoon(c, P, t); return;                                                   // 2a: moon (N12)
-    case 2: if (!Story.hides('birds')) drawSkyExtras(c, P, t); return;                   // 2b: gulls, far headland
+    case 2: if (!Story.hides('birds')) drawSkyExtras(c, P, t); return;                   // 2b: birds over the sea and the swash
     case 3: if (!Story.hides('warship')) drawWarshipReflection(c, P, t); return;         // 3
     case 4: if (!Story.hides('warship')) drawWarship(c, P, t); return;                   // 4
     case 5: Story.drawLayer(c, P, t, 'sea'); return;                                     // 4s
@@ -443,7 +443,8 @@ function nearBehind(boats) {
   }
   return bh;
 }
-// 14m: the gameplay ghost militia. drawBackDune calls it between its cedar rows (contracts.md B.5.1; stub: after them).
+// 14m: the gameplay ghost militia. drawBackDune calls it between its cedar rows, before the hiding cedar (contracts.md
+// B.5.1), so the ghosts stand among the trees.
 function drawMilitiaLayer(c, P, t) { if (!Story.hides('militia')) drawMilitia(c, P, t); }
 
 // The tower, the house and the story actors standing at the house (layers 7b, 7c, 7d), wherever LAND_EARLY puts them.
