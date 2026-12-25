@@ -56,25 +56,38 @@ function fgHex(r, g, b) { return '#' + FIG_HX[fgEnc(r)] + FIG_HX[fgEnc(g)] + FIG
 const FIG_NF = [[.76, .2], [.93, .5], [.62, .36], [.12, .1]];
 // The width of the shaded band (fraction of a part) and the ghost silhouette colours [dark, light] per state.
 const FIG_BW = [.42, .3, .26, 0];
-// (dark slate cores that read against the sand and the cedars by day; by moonlight a paler blue-grey against the dark dune)
-const FIG_GHOSTC = ['#121826', '#2c3446', '#16152a', '#2e2c44', '#0f1124', '#252a42', '#28324e', '#47567a'];
+// (near-black slate cores that read against the sand and the cedars by day, K30's contrast; by moonlight a paler
+// blue-grey against the dark dune)
+const FIG_GHOSTC = ['#0a0e18', '#2c3446', '#0d0c1c', '#2e2c44', '#090a18', '#252a42', '#28324e', '#47567a'];
 const FIG_GL = new Float32Array(24); for (let i = 0; i < 8; i++) fgLinInto(FIG_GHOSTC[i], FIG_GL, i * 3);
 const FIG_TMP = new Float32Array(6);
 // A tone set: the lit, shaded and deep tone of every material for one light (and sepia or ghost amount), computed
 // lazily per material and kept until the light changes. Nothing is computed per frame once a light is steady.
-function fgNewTS() {
+function fgNewTS(hero) {
   return {key: -1, ver: 0, mv: new Int32Array(FIG_NM).fill(-1), lit: new Array(FIG_NM).fill('#000000'), sh: new Array(FIG_NM).fill('#000000'),
     dp: new Array(FIG_NM).fill('#000000'), E: 1, sk: .6, fr: 1, fg: 1, fb: 1, kr: 1, kg: 1, kb: 1, hi: .8, lo: .2, bw: .4, sep: 0, gh: 0,
-    g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', mulH: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0};
+    g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', mulH: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0,
+    hero: hero ? 1 : 0, krim: 'rgba(255,255,255,0)', krimA: 0, kglow: 0, lift: 1, kcon: 'rgba(0,0,0,0)', kconA: 0, hairK: 1};
 }
-const FIG_TSL = fgNewTS(), FIG_TSG = [], FIG_TSS = [], FIG_TSA = [], FIG_TSAG = [];
-for (let i = 0; i < 4; i++) { FIG_TSA.push(fgNewTS()); FIG_TSAG.push(fgNewTS()); }
+const FIG_TSL = fgNewTS(), FIG_TSG = [], FIG_TSS = [], FIG_TSA = [], FIG_TSAG = [], FIG_TSHL = fgNewTS(1), FIG_TSHA = [];
+for (let i = 0; i < 4; i++) { FIG_TSA.push(fgNewTS()); FIG_TSAG.push(fgNewTS()); FIG_TSHA.push(fgNewTS(1)); }
 for (let i = 0; i <= 8; i++) { FIG_TSG.push(fgNewTS()); FIG_TSS.push(fgNewTS()); }   // per eighth of ghost / sepia
 let FIG_TS = FIG_TSL;
-// The ghosts' rim per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk): a tone set that
-// paints every material flat in it, for the copy of the phantom laid one device px toward the light under it.
-const FIG_GRIM = ['#f8e4b4', '#ffd9a0', '#e8e8f6', '#e8f0ff'], FIG_TSR = [];
-for (let i = 0; i < 4; i++) { const t = fgNewTS(); t.ver = 1; t.mv.fill(1); t.lit.fill(FIG_GRIM[i]); t.sh.fill(FIG_GRIM[i]); t.dp.fill(FIG_GRIM[i]); t.bw = 0; t.rimA = 0; t.key = -2; FIG_TSR.push(t); }
+// The playing pair's own light (the heroes' focal weight): up to mix 1.5 a rim of the key light along their lit
+// edges (krimA, the rim's alpha, .7 in afternoon and golden light, gone by mix 1.5); from mix 1.5 no rim, but a faint
+// warm glow behind the pair and faces and hands lifted about 10% in value (kglow 0..1; lift, the skin's multiplier in
+// linear light), easing back toward night, when the figures are silhouettes. m: the light's mix (fractions blend).
+// With the dusk light low behind us the lifted faces and the dusk sand are still close in value, so two more things
+// keep the heads apart at dusk (kglow too): the hair a little deeper (hairK; the crown faces the darkening sky, not
+// the afterglow), and a fine dark umber contour around each head (kcon, FIG_KCON at FIG_KCONA; fgKContour), a
+// painter's edge, not a light: 1.15 px of the world outside the head at zoom 1 (at least 1.5 device px), so that the
+// head's outline stands at 3:1 or more against the dusk sand.
+function fgRimK(m) { const u = clamp((1.5 - m) / .35, 0, 1); return u * u * (3 - 2 * u); }
+function fgGlowK(m) { const a = clamp((m - 1.5) / .4, 0, 1), b = clamp((3 - m) / .5, 0, 1); return a * a * (3 - 2 * a) * b * b * (3 - 2 * b); }
+const FIG_KCON = '#1c0f08', FIG_KCONA = 1, FIG_KHAIR = .3;
+// The ghosts' rim tone per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk; by day near
+// white, as only a rim lighter than the sand reads on it), for the rim inside the phantom's outline (fgGhostPaint).
+const FIG_GRIM = ['#fff6e0', '#ffe6c0', '#f2f0fa', '#e8f0ff'];
 // Point tone set ts at light L (a LIGHT row or Art.light()), state st blended by f toward st + 1.
 function fgLight(ts, L, st, f, sep, gh, key) {
   if (ts.key === key) return ts;
@@ -111,6 +124,11 @@ function fgLight(ts, L, st, f, sep, gh, key) {
   const ra = Math.min(.9, (L.rimK || 0) * (1 - sep) + gh * .55);
   ts.rimA = ra; ts.rim = rgba(L.rim, +ra.toFixed(3));
   ts.glint = mix(L.key, '#ffffff', .5); ts.shad = rgba(L.shadow, L.shadowA);
+  if (ts.hero) {                                        // the playing pair's key rim and dusk lift (fgRimK, fgGlowK)
+    const q = st + f, ka = .7 * fgRimK(q) * (1 - sep);
+    ts.krimA = ka; ts.krim = rgba(L.key, +ka.toFixed(3)); ts.kglow = sep > 0 ? 0 : fgGlowK(q); ts.lift = 1 + .233 * ts.kglow;
+    const kc = FIG_KCONA * ts.kglow; ts.kconA = kc; ts.kcon = rgba(FIG_KCON, +kc.toFixed(3)); ts.hairK = 1 - FIG_KHAIR * ts.kglow;
+  }
   return ts;
 }
 // The tone set for live drawing now (Art.light() is memoized at 1/64 of mix, so this recomputes only when that steps).
@@ -122,12 +140,21 @@ function fgLiveTS(sep, gh) {
 }
 // The tone set of integer light state s (0..3) for cached sprites; gh 1 = the ghost treatment.
 function fgStateTS(s, gh) { return fgLight(gh ? FIG_TSAG[s] : FIG_TSA[s], LIGHT[s], Math.min(2, s), s === 3 ? 1 : 0, 0, gh ? 1 : 0, s + (gh ? 16 : 0)); }
+// The playing pair's tone sets (drawSister): the same lights, with their key rim and dusk lift; sepia has neither.
+function fgHeroLiveTS(sep) {
+  if (sep > 0) return fgLiveTS(sep, 0);
+  const L = Art.light(), q = L.mix, st = Math.min(2, Math.floor(q)), f0 = q - st, f = f0 * f0 * (3 - 2 * f0);
+  return fgLight(FIG_TSHL, L, st, f, 0, 0, q);
+}
+function fgHeroStateTS(s) { return fgLight(FIG_TSHA[s], LIGHT[s], Math.min(2, s), s === 3 ? 1 : 0, 0, 0, s + 32); }
 function fgCalc(ts, m) {
   const i = m * 3, br = FIG_LIN[i], bgc = FIG_LIN[i + 1], bb = FIG_LIN[i + 2];
   for (let k = 0; k < 3; k++) {
     const n = k === 0 ? ts.hi : k === 1 ? ts.lo : ts.lo * .4, a = ts.sk * (1 - n);
     let r = ts.E * br * (ts.fr * a + ts.kr * n), g = ts.E * bgc * (ts.fg * a + ts.kg * n), b = ts.E * bb * (ts.fb * a + ts.kb * n);
     if (ts.night > 0) { const q = ts.night * .34; r += (.009 - r) * q; g += (.011 - g) * q; b += (.024 - b) * q; }   // toward a moonlit silhouette
+    if (ts.lift !== 1 && ((m >= FM.skin && m <= FM.skinD) || m === FM.lips || m === FM.cheek)) { r *= ts.lift; g *= ts.lift; b *= ts.lift; }
+    if (ts.hairK !== 1 && (m === FM.hairReb || m === FM.hairAbi)) { r *= ts.hairK; g *= ts.hairK; b *= ts.hairK; }
     if (ts.gh > 0) {
       const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y)) * (k === 0 ? .38 : k === 1 ? .2 : .08);
       r += (ts.g0r + (ts.g1r - ts.g0r) * w - r) * ts.gh; g += (ts.g0g + (ts.g1g - ts.g0g) * w - g) * ts.gh; b += (ts.g0b + (ts.g1b - ts.g0b) * w - b) * ts.gh;
@@ -160,6 +187,19 @@ function rbL(x, y) { if (FIG_RN < 2980) { FIG_RB[FIG_RN++] = 2; FIG_RB[FIG_RN++]
 function rbQ(cx, cy, x, y) { if (FIG_RN < 2980) { FIG_RB[FIG_RN++] = 3; FIG_RB[FIG_RN++] = cx; FIG_RB[FIG_RN++] = cy; FIG_RB[FIG_RN++] = x; FIG_RB[FIG_RN++] = y; } }
 function rbE(cx, cy, rx, ry, rot, a0, a1, ccw) {
   if (FIG_RN < 2980 && rx > 0 && ry > 0) { const B = FIG_RB; let n = FIG_RN; B[n++] = 4; B[n++] = cx; B[n++] = cy; B[n++] = rx; B[n++] = ry; B[n++] = rot; B[n++] = a0; B[n++] = a1; B[n++] = ccw ? 1 : 0; FIG_RN = n; }
+}
+// The playing pair's key rim (FG.kr): their lit edges, recorded just inside the outline, one stroke per rimmed part.
+const FIG_KB = new Float32Array(400);
+let FIG_KN = 0;
+function kbM(x, y) { if (FIG_KN < 390) { FIG_KB[FIG_KN++] = 1; FIG_KB[FIG_KN++] = x; FIG_KB[FIG_KN++] = y; } }
+function kbL(x, y) { if (FIG_KN < 390) { FIG_KB[FIG_KN++] = 2; FIG_KB[FIG_KN++] = x; FIG_KB[FIG_KN++] = y; } }
+function kbQ(cx, cy, x, y) { if (FIG_KN < 390) { FIG_KB[FIG_KN++] = 3; FIG_KB[FIG_KN++] = cx; FIG_KB[FIG_KN++] = cy; FIG_KB[FIG_KN++] = x; FIG_KB[FIG_KN++] = y; } }
+function kbE(cx, cy, rx, ry, rot, a0, a1) {                         // an arc, from its own (rotated) first point
+  if (FIG_KN < 385 && rx > 0 && ry > 0) {
+    const B = FIG_KB, c = Math.cos(rot), s = Math.sin(rot), x = rx * Math.cos(a0), y = ry * Math.sin(a0);
+    let n = FIG_KN; B[n++] = 1; B[n++] = cx + x * c - y * s; B[n++] = cy + x * s + y * c;
+    B[n++] = 6; B[n++] = cx; B[n++] = cy; B[n++] = rx; B[n++] = ry; B[n++] = rot; B[n++] = a0; B[n++] = a1; B[n++] = 0; FIG_KN = n;
+  }
 }
 function fgReplay(g, B, n) {
   g.beginPath();
@@ -515,14 +555,16 @@ function fgOutfit(type, seed) {
 /* ---------------- The painter ---------------- */
 // FG: the drawing context of the figure being painted: lod 0 (a few px) .. 3 (close-up), headPx the head in device px.
 // mask: the part kinds to paint (bit per kind); lay: the hero layers' live pass (fgLayerBlit draws the cached parts);
-// flat: bands flushed as the shade tone of flatM (the material being drawn).
-const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0};
+// flat: bands flushed as the shade tone of flatM (the material being drawn). kr: the key rim of the playing pair (only
+// drawSister sets it), krW its width in rig units; kcW, the width of their dusk contour's stroke (fgKContour). gcell: a
+// ghost's atlas cell is being painted (fgGhostPaint).
+const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25, kcW: 3, gcell: 0};
 const FIG_PK = new Int8Array(16), FIG_PD = new Float32Array(16);
 let FIG_PN = 0;
 function fgPart(kind, d) { if (FIG_PN < 16) { FIG_PK[FIG_PN] = kind; FIG_PD[FIG_PN] = d; FIG_PN++; } }
 const FIG_TAU = Math.PI * 2;
 function fgPaint(g, R, O) {
-  FIG_SN = 0; FIG_RN = 0; FIG_PN = 0;
+  FIG_SN = 0; FIG_RN = 0; FIG_PN = 0; FIG_KN = 0;
   g.lineCap = 'round'; g.lineJoin = 'round';
   const woman = O.kind === 1, cy = Math.cos(R.yaw), backD = -(R.chD + 2) * cy;
   // parts and their depth (+ = nearer); legs sit behind the coat unless the knees come forward
@@ -554,35 +596,92 @@ function fgPaint(g, R, O) {
   if (lay) {                                    // the cached body parts must be contiguous in depth, else draw it all live
     let a = -1, b = -1;
     for (let i = 0; i < FIG_PN; i++) { const k = FIG_PK[i]; if (k === 1 || k === 2 || k === 3 || k === 9) { if (a < 0) a = i; b = i; } }
-    for (let i = a + 1; i < b; i++) { const k = FIG_PK[i]; if (k !== 1 && k !== 2 && k !== 3 && k !== 9) { lay = 0; FG.flat = 0; FIG_TS = fgLiveTS(0, 0); break; } }
+    for (let i = a + 1; i < b; i++) { const k = FIG_PK[i]; if (k !== 1 && k !== 2 && k !== 3 && k !== 9) { lay = 0; FG.flat = 0; FIG_TS = fgHeroLiveTS(0); break; } }
   }
+  const kr = FG.kr;
   for (let i = 0; i < FIG_PN; i++) {
     const k = FIG_PK[i];
     if (!(mask & (1 << k))) continue;
     fgFlushShade(g);                            // each part's shade on its own: a hand's is the warm skin shade
+    if (kr) fgKRFlush(g);                       // and its key rim, under the parts in front of it
     if (lay) {
-      if (k === 1 || k === 2 || k === 3 || k === 9) { if (!bodyDone) { fgLayerBlit(g, 0); bodyDone = 1; } continue; }
-      if (k === 6) { fgLayerBlit(g, 1); continue; }
-      if (k === 8) { fgLayerBlit(g, 2); continue; }
+      if (k === 1 || k === 2 || k === 3 || k === 9) { if (!bodyDone) { fgLayerBlit(g, 0); bodyDone = 1; if (kr) fgKRBody(R, O); } continue; }
+      if (k === 6) { fgLayerBlit(g, 1); if (kr) fgKRHead(R, O); continue; }
+      if (k === 8) { fgLayerBlit(g, 2); if (kr) fgKRDrum(R); continue; }
     }
     switch (k) {
       case 1: fgLeg(g, R, O, FJ_HPR, FJ_KNR, FJ_FTR); break;
       case 2: fgLeg(g, R, O, FJ_HPL, FJ_KNL, FJ_FTL); break;
-      case 3: if (woman) fgTorsoWoman(g, R, O); else fgTorsoMan(g, R, O); break;
+      case 3: if (woman) { fgTorsoWoman(g, R, O); if (kr) fgKRBody(R, O); } else fgTorsoMan(g, R, O); break;
       case 4: fgArm(g, R, O, FJ_SHR, FJ_ELR, FJ_HAR, 1); break;
       case 5: fgArm(g, R, O, FJ_SHL, FJ_ELL, FJ_HAL, -1); break;
-      case 6: fgHead(g, R, O); break;
+      case 6: fgHead(g, R, O); if (kr) fgKRHead(R, O); break;
       case 7: fgItem(g, R, O); break;
-      case 8: fgDrumPart(g, R); break;
+      case 8: fgDrumPart(g, R); if (kr) fgKRDrum(R); break;
       case 9: fgBack(g, R, O); break;
       case 10: fgHand(g, R, O, FJ_HAR, FJ_ELR, 1); break;
       case 11: fgHand(g, R, O, FJ_HAL, FJ_ELL, -1); break;
     }
   }
   fgFlushShade(g);
-  if (FG.lod >= 1 && FIG_RN > 0 && FIG_TS.rimA > .02) {
+  if (FG.lod >= 1 && FIG_RN > 0 && FIG_TS.rimA > .02 && !FG.gcell) {
     g.strokeStyle = FIG_TS.rim; g.lineWidth = FG.ghost > 0 ? Math.max(FG.rimW, 100 / FG.dp) : FG.rimW; fgReplay(g, FIG_RB, FIG_RN); g.stroke();
   }
+  if (kr) fgKRFlush(g);
+}
+// Stroke the key rim recorded for the part just painted (one stroke per rimmed part).
+function fgKRFlush(g) {
+  if (FIG_KN > 0) { g.strokeStyle = FIG_TS.krim; g.lineWidth = FG.krW; fgReplay(g, FIG_KB, FIG_KN); g.stroke(); FIG_KN = 0; }
+}
+// The key rim's recorders (FG.kr; R1 and R2 light the pair from screen right and above, art-spec 2.4): each lays its
+// line half its width inside the outline it follows. The upper right of the hair (and Rebecca's knot):
+function fgKRHead(R, O) {
+  const hx = FX[FJ_HEAD], hy = FY[FJ_HEAD], hh = R.hh, ry = hh * .5, sp = Math.sin(R.hyaw), cp = Math.cos(R.hyaw);
+  const rx = hh * (.41 + .07 * Math.abs(sp)), h = FG.krW * .5;
+  if (cp < -.3) { kbE(hx, hy - ry * .06, rx * 1.04 - h, ry - h, 0, -1.4, .3); return; }
+  const o = -sp * rx * .1;
+  kbE(hx + o, hy - ry * .08, rx * 1.05 - h, ry * 1.02 - h, 0, -1.3, .1);
+  if (O.hairSt === 2) { const kx = hx - sp * rx * .88, ky = hy - ry * (.6 + .42 * (1 - Math.abs(sp))); kbE(kx, ky, ry * .42 - h, ry * .36 - h, 0, -1.75, -.2); }
+}
+// The lit shoulder, the bodice's (behind Abigail's braid only outward of it) or the evening shawl's, and on down the
+// bodice's side while the lit arm is raised across the body (fgKRLitArmIn), else the arm's own edge is the outline.
+function fgKRBody(R, O) {
+  if (R.item === FIG_IT.drum && R.pose !== 'lower') return;        // the drum worn high hides that shoulder
+  fgFrame();
+  const L = FF.L, aW = L * (R.hero ? .42 : .38), wS = fgHalfW(R.shW + .6, R.chD * 1.05), wW = fgHalfW(R.shW * .76, R.chD * .95), h = FG.krW * .5;
+  if (O.wrap === 1) {
+    kbM(ffx(L + 1.2 - h, wS * .5), ffy(L + 1.2 - h, wS * .5));
+    kbQ(ffx(L + .5 - h, wS + 1.2 - h), ffy(L + .5 - h, wS + 1.2 - h), ffx(L - 5, wS + .85 - h), ffy(L - 5, wS + .85 - h));
+  } else {
+    const b0 = O.hairSt === 3 ? .74 : .42;
+    kbM(ffx(L - h, wS * b0), ffy(L - h, wS * b0));
+    kbQ(ffx(L - h, wS - h), ffy(L - h, wS - h), ffx(L - 2.2, wS - h), ffy(L - 2.2, wS - h));
+  }
+  if (fgKRLitArmIn()) { const a1 = L - 2.2 + (aW - L + 2.2) * .6, b1 = wS + (wW - wS) * .6 - h; kbL(ffx(a1, b1), ffy(a1, b1)); }
+}
+// True when the arm on the lit (screen right) side reaches in across the body: its elbow left of its shoulder.
+function fgKRLitArmIn() { const r = FX[FJ_SHR] > FX[FJ_SHL]; return FX[r ? FJ_ELR : FJ_ELL] < FX[r ? FJ_SHR : FJ_SHL] - 1; }
+// The lit side's arm (shoulder a, elbow b, hand c; w the sleeve's width, as fgArm draws it) while it is held out from
+// the body, where its own edges and not the bodice's are the outline: the edge of each segment that faces the light
+// (up and to the right), short of the elbow's fold.
+function fgKRArm(ax, ay, bx, by, cx, cy, w) {
+  if (fgKRLitArmIn()) return;
+  const h = FG.krW * .5;
+  fgKRSeg(ax, ay, bx, by, w * .54 - h, w * .47 - h, 0, .82);
+  fgKRSeg(bx, by, cx, cy, w * .47 - h, w * .4 - h, .14, .8);
+}
+// The light-facing edge of the segment p-q (half-widths wp at p, wq at q) from fraction f0 to f1 along it.
+function fgKRSeg(px, py, qx, qy, wp, wq, f0, f1) {
+  const dx = qx - px, dy = qy - py, d = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / d, ny = dx / d, k = nx * .77 - ny * .64;
+  if (Math.abs(k) < .3 || wp <= 0 || wq <= 0) return;
+  const s = k > 0 ? 1 : -1, a = wp + (wq - wp) * f0, b = wp + (wq - wp) * f1;
+  kbM(px + dx * f0 + s * nx * a, py + dy * f0 + s * ny * a); kbL(px + dx * f1 + s * nx * b, py + dy * f1 + s * ny * b);
+}
+// The upper right of the drum's top hoop (outside its batter head).
+function fgKRDrum(R) {
+  fgDrumGeo(R);
+  const h = FG.krW * .5;
+  kbE(FD.tx, FD.ty, FD.rD + 1 - h, FD.minor + 1 - h, FD.rot, -1.25, .5);
 }
 // Helpers that use the torso frame: u (up the spine) and v (screen right of it), set by fgFrame.
 const FF = {px: 0, py: 0, nx: 0, ny: 0, ux: 0, uy: -1, vx: 1, vy: 0, L: 30};
@@ -662,6 +761,7 @@ function fgArm(g, R, O, sh, el, ha, sgn) {
     }
   }
   if (FG.lod >= 1) { sbLimb(ax, ay, bx, by, w); sbLimb(bx, by, wx, wy, w); }
+  if (FG.kr && FX[sh] > FX[sgn > 0 ? FJ_SHL : FJ_SHR]) fgKRArm(ax, ay, bx, by, cx, cy, w);
   if (O.epaul && sgn > 0 && FG.lod >= 1 && FZ[FJ_SHR] > -R.shW * .7) {   // one plain gold epaulette, on the RIGHT shoulder only
     const ex = ax + (bx - ax) * .06, ey = ay - .5, rot = Math.atan2(FY[FJ_SHR] - FY[FJ_NECK], FX[FJ_SHR] - FX[FJ_NECK]);
     g.fillStyle = fgL(FM.gold); g.beginPath(); g.ellipse(ex, ey, 3, 1.5, rot, 0, FIG_TAU); g.fill();
@@ -934,10 +1034,12 @@ function fgHead(g, R, O) {
   const hx = FX[FJ_HEAD], hy = FY[FJ_HEAD], hh = R.hh, ry = hh * .5, psi = R.hyaw, sp = Math.sin(psi), cp = Math.cos(psi);
   const rx = hh * (.41 + .07 * Math.abs(sp)), lod = FG.lod, woman = O.kind === 1, faceOK = FG.headPx >= 8 && lod >= 1;
   const skin = O.skin, hat = R.hatInHand ? FH_NONE : O.hat, hm = O.hair, back = cp < -.3;
-  // neck
-  g.strokeStyle = fgL(skin); g.lineWidth = hh * (woman ? .26 : .33); g.beginPath(); g.moveTo(FX[FJ_NECK], FY[FJ_NECK] + 1.2); g.lineTo(hx + sp * hh * .06, hy + ry * .62); g.stroke();
   // Rebecca's knot, high at the back of the crown (in front of the hair when seen from behind)
   const kx = hx - sp * rx * .88, ky = hy - ry * (.6 + .42 * (1 - Math.abs(sp))) - (back ? ry * .02 : 0);
+  // the playing pair's dusk contour, under everything the head draws
+  if (FIG_TS.kconA > .02 && lod >= 1 && (hat !== FH_CLOSE || cp > -.2)) fgKContour(g, R, O, hx, hy, rx, ry, sp, cp, back, kx, ky);
+  // neck
+  g.strokeStyle = fgL(skin); g.lineWidth = hh * (woman ? .26 : .33); g.beginPath(); g.moveTo(FX[FJ_NECK], FY[FJ_NECK] + 1.2); g.lineTo(hx + sp * hh * .06, hy + ry * .62); g.stroke();
   if (O.hairSt === 2 && !back) { g.fillStyle = fgL(hm); g.beginPath(); g.ellipse(kx, ky, ry * .42, ry * .36, 0, 0, FIG_TAU); g.fill(); }
   // Abigail's braid: over the front of her left shoulder while that shoulder faces us, else down her back (fgBack)
   if (O.hairSt === 3 && cp > -.2 && sp < .35) {
@@ -952,12 +1054,7 @@ function fgHead(g, R, O) {
     g.fill();
   }
   // skull and face
-  g.fillStyle = fgL(skin); g.beginPath(); g.ellipse(hx, hy, rx, ry, R.htilt, 0, FIG_TAU);
-  if (Math.abs(sp) > .55 && cp > -.3) {                               // nose and chin in profile
-    const s = sp > 0 ? 1 : -1, nx0 = hx + s * rx * .97;
-    g.moveTo(nx0, hy - ry * .05); g.lineTo(nx0 + s * hh * .085, hy + ry * .26); g.lineTo(nx0 - s * .2, hy + ry * .36); g.closePath();
-  }
-  g.fill();
+  g.fillStyle = fgL(skin); g.beginPath(); fgSkullPath(g, R, hx, hy, rx, ry, sp, cp); g.fill();
   // the face's shade (art-spec 1.12's skin pair): a narrow crescent along the contour on the side away from the key
   // light, in two soft steps, under the hair, never in as far as the nearer eye; none on small heads (a smudge there)
   if (lod >= 1 && FIG_TS.bw > 0 && FG.headPx >= 30 && !back) {
@@ -972,18 +1069,7 @@ function fgHead(g, R, O) {
   }
   // hair: drawn back from a centre parting over the tops of the ears (women), short (men)
   if (hat !== FH_CLOSE || cp > -.2) {
-    g.fillStyle = fgL(hm); g.beginPath();
-    if (back) {                                                       // from behind: the whole head
-      g.ellipse(hx, hy - ry * .06, rx * 1.04, ry * 1.0, 0, 0, FIG_TAU);
-    } else {
-      const hd = woman ? .12 : .3, hc = woman ? -.5 : -.58, o = -sp * rx * .1;
-      g.ellipse(hx + o, hy - ry * .08, rx * 1.05, ry * 1.02, 0, Math.PI * .97, Math.PI * 2.03);
-      g.lineTo(hx + rx * 1.03 + o, hy + ry * hd * (1 - Math.max(0, sp) * .6));
-      g.quadraticCurveTo(hx + sp * rx * .42 + rx * .62, hy - ry * .6, hx + sp * rx * .45, hy + ry * hc);
-      g.quadraticCurveTo(hx + sp * rx * .42 - rx * .62, hy - ry * .6, hx - rx * 1.03 + o, hy + ry * hd * (1 + Math.min(0, sp) * .6));
-      g.closePath();
-    }
-    g.fill();
+    g.fillStyle = fgL(hm); g.beginPath(); fgHairPath(g, hx, hy, rx, ry, sp, woman, back, 0); g.fill();
     // the hair's own shade: a band on its upper side away from the light (the whole side from behind), not on the face
     if (lod >= 1 && FIG_TS.bw > 0) {
       const a1 = back ? Math.PI * .5 : Math.PI * 1.08, kb = Math.max(.5, 1 - FIG_TS.bw * .62);
@@ -1019,6 +1105,39 @@ function fgHead(g, R, O) {
   if (hat) fgHat(g, R, O, hat, hx, hy - ry * .02, rx, ry, sp, cp);
   // rim on the crown
   if (lod >= 1) rbE(hx, hy, rx, ry, 0, Math.PI * 1.05, Math.PI * 1.45, false);
+}
+// The skull (with nose and chin in profile) and the hair, added to the current path (fgHead fills them; fgKContour
+// strokes them). mv: start the hair's arc with a moveTo (a stroke after other shapes, so no joining line).
+function fgSkullPath(g, R, hx, hy, rx, ry, sp, cp) {
+  g.ellipse(hx, hy, rx, ry, R.htilt, 0, FIG_TAU);
+  if (Math.abs(sp) > .55 && cp > -.3) {                               // nose and chin in profile
+    const s = sp > 0 ? 1 : -1, nx0 = hx + s * rx * .97;
+    g.moveTo(nx0, hy - ry * .05); g.lineTo(nx0 + s * R.hh * .085, hy + ry * .26); g.lineTo(nx0 - s * .2, hy + ry * .36); g.closePath();
+  }
+}
+function fgHairPath(g, hx, hy, rx, ry, sp, woman, back, mv) {
+  if (back) {                                                         // from behind: the whole head
+    if (mv) g.moveTo(hx + rx * 1.04, hy - ry * .06);
+    g.ellipse(hx, hy - ry * .06, rx * 1.04, ry * 1.0, 0, 0, FIG_TAU);
+    return;
+  }
+  const hd = woman ? .12 : .3, hc = woman ? -.5 : -.58, o = -sp * rx * .1;
+  if (mv) g.moveTo(hx + o + rx * 1.05 * Math.cos(Math.PI * .97), hy - ry * .08 + ry * 1.02 * Math.sin(Math.PI * .97));
+  g.ellipse(hx + o, hy - ry * .08, rx * 1.05, ry * 1.02, 0, Math.PI * .97, Math.PI * 2.03);
+  g.lineTo(hx + rx * 1.03 + o, hy + ry * hd * (1 - Math.max(0, sp) * .6));
+  g.quadraticCurveTo(hx + sp * rx * .42 + rx * .62, hy - ry * .6, hx + sp * rx * .45, hy + ry * hc);
+  g.quadraticCurveTo(hx + sp * rx * .42 - rx * .62, hy - ry * .6, hx - rx * 1.03 + o, hy + ry * hd * (1 + Math.min(0, sp) * .6));
+  g.closePath();
+}
+// The playing pair's dusk contour (FIG_TS.kcon): one stroke, FG.kcW wide, along the skull, the hair and Rebecca's
+// knot, laid before any of them is filled, so that the head's own shapes cover its inner half (and the lines where
+// they meet) and only a fine dark line outside the head's outline is left; the neck, Abigail's braid and the hands and
+// fife, drawn later, cover it where they cross it.
+function fgKContour(g, R, O, hx, hy, rx, ry, sp, cp, back, kx, ky) {
+  g.strokeStyle = FIG_TS.kcon; g.lineWidth = FG.kcW; g.beginPath();
+  fgSkullPath(g, R, hx, hy, rx, ry, sp, cp); fgHairPath(g, hx, hy, rx, ry, sp, O.kind === 1, back, 1);
+  if (O.hairSt === 2) { g.moveTo(kx + ry * .42, ky); g.ellipse(kx, ky, ry * .42, ry * .36, 0, 0, FIG_TAU); }
+  g.stroke();
 }
 // A plaited braid from (sx, sy) through (cx, cy) to (ex, ey), w wide, with a ribbon tie at the end.
 function fgBraid(g, O, sx, sy, cx, cy, ex, ey, w) {
@@ -1224,6 +1343,10 @@ function fgItem(g, R, O) {
     if (lod >= 1) {
       g.strokeStyle = fgL(FM.brassP); g.lineWidth = w + .35; g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + ux * 1.6, ay + uy * 1.6); g.moveTo(bx - ux * 1.8, by - uy * 1.8); g.lineTo(bx, by); g.stroke();
     }
+    if (FG.kr) {                                                      // the key rim: a fine line along its upper edge
+      const s = ux >= 0 ? 1 : -1, nx = uy * s, ny = -ux * s, kw = Math.min(.55, FG.krW * .45), o = (w - kw) * .5;
+      g.strokeStyle = FIG_TS.krim; g.lineWidth = kw; g.beginPath(); g.moveTo(ax + nx * o, ay + ny * o); g.lineTo(bx + nx * o, by + ny * o); g.stroke();
+    }
     if (lod >= 2) {                                                   // six finger holes and the embouchure
       g.fillStyle = fgL(FM.hole); g.beginPath();
       const k0 = d * .32, step = d * .085;
@@ -1366,7 +1489,7 @@ function drawFigure(c, P, t, f) {
   const gh = f.ghost === true ? 1 : clamp(+f.ghost || 0, 0, 1), sep = clamp(+f.sepia || 0, 0, 1);
   const hold = f.hold ? (FIG_HOLD[f.hold] || 0) : -1;
   const O = fgSetup(type, f.pose || 'stand', f.view || 'front', +f.ph || 0, (f.seed | 0) | (f.hat === 0 ? 8 : 0), f.face, hold, +f.look || 0, f.wrap || 0, f.play);
-  FIG_TS = fgLiveTS(sep, gh); FG.t = t; FG.ghost = gh;
+  FIG_TS = fgLiveTS(sep, gh); FG.t = t; FG.ghost = gh; FG.kr = 0;
   fgLod(h * (+f.k > 0 ? +f.k : f.h == null ? fgWorldK() : fgDevScale(c)));
   // a cast shadow and contact shadow on land (R1, R2)
   const kc = f.cast != null ? +f.cast : (f.h == null ? (y < 470 ? .08 : y < 505 ? .12 : y < 560 ? .25 : .45) : 0);
@@ -1416,9 +1539,14 @@ function drawSister(c, P, t, name, o) {
   if (R.pose === 'lower') { R.brow = 2; R.mouth = 0; }
   FG.t = t; FG.ghost = 0;
   const sq = clamp(+o.squash || 0, 0, 1), lean = +o.lean || 0;
+  // the dusk contour's stroke, of which the outer half shows: 1.15 px of the world at zoom 1 but at least 1.5 device
+  // px (so that some pixel along it is wholly dark), growing as z^.25 with a cutscene's zoom; set before the layers,
+  // which may paint it
+  const ds = deviceScale(), zk = Math.max(.25, kd / ds);
+  FG.kcW = 200 * Math.max(1.5, 1.15 * ds) * Math.pow(zk, .25) / (h * kd);
   let layers = 0;
   if (lay) layers = fgLayersReady(abi ? 1 : 0, h, kd);                  // may paint layers (before FIG_TS is set below)
-  FIG_TS = fgLiveTS(+o.sepia || 0, 0);
+  FIG_TS = fgHeroLiveTS(+o.sepia || 0);
   if (o.shadow) {
     c.save();
     if (Art.shadowXform(c, y, h, .45)) { c.translate(x, y); c.scale(h / 100, h / 100); c.fillStyle = FIG_TS.shad; c.beginPath(); fgSilhouette(c); c.fill(); }
@@ -1436,8 +1564,12 @@ function drawSister(c, P, t, name, o) {
   c.save(); c.translate(x, y); if (lean) c.rotate(lean);
   if (sq > 0) c.scale(1 + sq * .07, 1 - sq * .09);
   c.scale(h / 100, h / 100);
+  // the key rim (R1, R2): about 1.25 px wide at zoom 1, widening as the square root of a cutscene's zoom
+  FG.kr = FG.lod >= 1 && FIG_TS.krimA > .02 ? 1 : 0;
+  if (FG.kr) FG.krW = 125 / (h * Math.sqrt(zk));
   if (layers) { FG.lay = 1; FG.flat = 1; FG.who = abi ? 1 : 0; fgPaint(c, R, O); FG.lay = 0; FG.flat = 0; FG.flatM = -1; }
   else fgPaint(c, R, O);
+  FG.kr = 0;
   c.restore();
 }
 
@@ -1464,7 +1596,7 @@ function fgLayerPaint(g, L, key) {
   const s = L.res, ts = FIG_TS;
   fgLayerOrigin(L);
   g.setTransform(s, 0, 0, s, 1 - (L.ox + L.x0) * s, 1 - (L.oy + L.y0) * s);
-  FIG_TS = fgStateTS(key & 3, 0); FG.mask = FIG_HL_MASK[L.layer]; FG.lay = 0; FG.flat = 0;
+  FIG_TS = fgHeroStateTS(key & 3); FG.mask = FIG_HL_MASK[L.layer]; FG.lay = 0; FG.flat = 0; FG.kr = 0;
   fgPaint(g, FR, FO);
   FG.mask = 0xFFFF; FIG_TS = ts;
 }
@@ -1510,6 +1642,13 @@ const GS_SC = 1.6, GS_DX = 28;
 const GS_R = {x: 0, y: 616, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 0, k: 1, layers: 1};
 const GS_A = {x: 0, y: 619, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 0, k: 1, layers: 1};
 const FIG_GS = {px: NaN, v: 0, rph: 0, hand: 0, prevD: 0, hitR: 0, hitL: 0, cheer: 0, rep: -1, blinkT: 2.3, blink: 0, worry: 0, look: 0, arr: 9, prevSign: 0, fadeT: 0};
+// The dusk glow (fgGlowK): one small radial sprite, its gradient made only while it is built, stretched over the pair.
+const FIG_GLOW_PX = 64, FIG_GLOW_OPT = {soft: true};
+function fgGlowPaint(g, w, h) {
+  const r = w * .5, gr = g.createRadialGradient(r, r, 0, r, r, r);
+  gr.addColorStop(0, 'rgba(255,218,172,1)'); gr.addColorStop(.5, 'rgba(255,212,166,.8)'); gr.addColorStop(.78, 'rgba(255,206,160,.32)'); gr.addColorStop(1, 'rgba(255,204,156,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}
 function drawGameSisters(c, P, t) {
   const g = S.sisters; if (!g || !(g.alpha > 0) || !Number.isFinite(S.sisX)) return;
   const G = FIG_GS, v = S.sisV || G.v, run = clamp(S.running || 0, 0, 1);
@@ -1531,6 +1670,12 @@ function drawGameSisters(c, P, t) {
   // that overlapping parts do not show through each other
   const fb = g.alpha < 1 ? fgFadeBegin(k) : null, gc = fb || c;
   if (g.alpha < 1 && !fb) { c.save(); c.globalAlpha *= g.alpha; }
+  // from mix 1.5 the key rim gives way to a faint warm glow behind the pair, which keeps them apart from the dusk sand
+  const kg = fgHeroLiveTS(0).kglow;
+  if (kg > .01) {
+    const cv = Art.cache.get('hero:glow', 0, FIG_GLOW_PX, FIG_GLOW_PX, fgGlowPaint, FIG_GLOW_OPT);
+    if (cv && cv.width > 0) { const ga = gc.globalAlpha; gc.globalAlpha = ga * .12 * kg; gc.drawImage(cv, S.sisX - 62, 476, 124, 96); gc.globalAlpha = ga; }
+  }
   drawSister(gc, P, t, 'rebecca', GS_R); fgAnchorSet(0, GS_R);
   drawSister(gc, P, t + .3, 'abigail', GS_A); fgAnchorSet(1, GS_A);
   if (fb) fgFadeEnd(c, g.alpha, k); else if (g.alpha < 1) c.restore();
@@ -1679,6 +1824,9 @@ let FIG_CN = 0;
 const FIG_PAGES = [];                // {name, lv, shelfY, shelfH, x, n, build, cv: [4], st: [4]}
 const FIG_CVI = new WeakMap();       // page canvas -> {p, s, f: Uint8Array} (which cells are painted in it)
 const FIG_AT = {stamp: -1, t: -1, left: 0, painted: 0, drawn: 0, forced: 0, ci: -1, frame: 0};
+// The phantom cell painted last per facing and size (facing * 5 + size; -1: none): a stand-in for another phantom
+// whose own cell waits for the paint budget (drawFigureSprite), drawn as a cell is, so it looks as cells do.
+const FIG_GLAST = new Int16Array(10).fill(-1);
 function figureSprite(type, pose, frame, seed, view, hBucket) {
   const ti = FIG_TYPES.indexOf(type), pi = FIG_POSES.indexOf(pose), v = view === 'back' ? 1 : view === 'side' ? 2 : 0, hb = hBucket > 1.5 ? 1 : 0;
   const key = (((((ti + 1) * 32 + pi + 1) * 8 + (frame & 7)) * 16 + (seed & 15)) * 3 + v) * 2 + hb;
@@ -1708,7 +1856,7 @@ function fgAtTick() {
 // All cells taken (a very long session): start the atlas afresh; cells are painted again on demand.
 function fgAtlasReset() {
   for (const s of FIG_SPR.values()) { s.cells.fill(-1); s.cv = null; }
-  FIG_CN = 0; FIG_PAGES.length = 0; FC_SPR.fill(null);
+  FIG_CN = 0; FIG_PAGES.length = 0; FC_SPR.fill(null); FIG_GLAST.fill(-1);
   Art.cache.invalidate('crew:');
 }
 // The page used longest ago (not this frame), emptied for reuse: its cells are forgotten and painted again when next
@@ -1725,14 +1873,11 @@ function fgRecyclePage() {
   const pg = FIG_PAGES[best]; Art.cache.invalidate(pg.name); pg.cv.fill(null); pg.stamp.fill(-1);
   return best;
 }
-// The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages);
-// -2 when the figure is too big for a page at that size, -3 when all 16 pages are in use this frame.
-function fgCellFor(s, fi, lv) {
-  const slot = fi * 5 + lv; let ci = s.cells[slot];
-  if (ci !== -1) return ci;
-  if (FIG_CN >= FIG_CMAX) fgAtlasReset();
-  fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, fi ? -1 : 1, -1, 0, 0);
-  // bounds of everything drawn, in rig units
+// The bounds of everything the figure set up last (fgSetup) draws, in rig units, with a margin (wider for a ghost, for
+// its rim, at H device px tall): FIG_BB = x0, y0, x1, y1, and where its bayonet glints (gx, gy; 0, 0 without one).
+const FIG_BB = new Float64Array(6);
+function fgRigBounds(ghost, H) {
+  const B = FIG_BB;
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (let i = 0; i < 22; i++) {
     if ((i === FJ_IA || i === FJ_IB || i === FJ_IC) && !FR.item) continue;
@@ -1753,8 +1898,18 @@ function fgCellFor(s, fi, lv) {
     gx = FX[FJ_IB] + dx / d * (FR.item === FIG_IT.musket ? 18 : 0); gy = FY[FJ_IB] + dy / d * (FR.item === FIG_IT.musket ? 18 : 0);
   }
   if (FR.item === FIG_IT.drum) { x0 = Math.min(x0, FX[FJ_DRM] - hh); x1 = Math.max(x1, FX[FJ_DRM] + hh); y1 = Math.max(y1, FY[FJ_DRM] + hh); }
-  const mg = s.ghost ? 3 + 4.5 / Math.max(.17, FIG_LV[lv] / 100) : 3;
-  x0 -= mg; x1 += mg; y0 -= mg; y1 = Math.max(y1, 4) + mg - 1;
+  const mg = ghost ? 3 + 4.5 / Math.max(.17, H / 100) : 3;
+  B[0] = x0 - mg; B[1] = y0 - mg; B[2] = x1 + mg; B[3] = Math.max(y1, 4) + mg - 1; B[4] = gx; B[5] = gy;
+}
+// The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages);
+// -2 when the figure is too big for a page at that size, -3 when all 16 pages are in use this frame.
+function fgCellFor(s, fi, lv) {
+  const slot = fi * 5 + lv; let ci = s.cells[slot];
+  if (ci !== -1) return ci;
+  if (FIG_CN >= FIG_CMAX) fgAtlasReset();
+  fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, fi ? -1 : 1, -1, 0, 0);
+  fgRigBounds(s.ghost, FIG_LV[lv]);
+  const x0 = FIG_BB[0], y0 = FIG_BB[1], x1 = FIG_BB[2], y1 = FIG_BB[3], gx = FIG_BB[4], gy = FIG_BB[5];
   const H = FIG_LV[lv], k = H / 100, w = Math.ceil((x1 - x0) * k) + 2, h = Math.ceil((y1 - y0) * k) + 2;
   if (w > FIG_PW || h > FIG_PH) { s.cells[slot] = -2; return -2; }   // too big for a page at this size (never clipped)
   // shelf packing among this size's pages
@@ -1782,12 +1937,16 @@ function fgNewPage(lv, h) {
   pg.build = (g, w, hh, key) => { FIG_CVI.set(g.canvas, {p, s: key | 0, f: new Uint8Array(1024)}); };
   FIG_PAGES.push(pg);
 }
-// The canvas of page p for light state st (once per page and state per frame), or null.
+// The canvas of page p for light state st (once per page and state per frame), or null. The pages are soft entries
+// (FIG_PG_OPT): their cells are painted for a size in device px, so a new device scale picks other cells (fgLevel) and
+// the painted pages stay; Art.cache.invalidate('sharp') on a governor step leaves them alone. fgAtlasReset and
+// fgRecyclePage free them by name.
+const FIG_PG_OPT = {soft: true};
 function fgPageCanvas(p, st) {
   const pg = FIG_PAGES[p]; if (!pg) return null;
   let cv = pg.cv[st];
   if (pg.stamp[st] !== FIG_AT.stamp || !cv || cv.width === 0) {
-    cv = Art.cache.get(pg.name, st, FIG_PW, FIG_PH, pg.build); pg.cv[st] = cv; pg.stamp[st] = FIG_AT.stamp;
+    cv = Art.cache.get(pg.name, st, FIG_PW, FIG_PH, pg.build, FIG_PG_OPT); pg.cv[st] = cv; pg.stamp[st] = FIG_AT.stamp;
   }
   return cv && cv.width > 0 ? cv : null;
 }
@@ -1800,14 +1959,67 @@ function fgPaintCell(ci, cv, st) {
   const O = fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, FC_FACE[ci], -1, 0, 0);
   FIG_TS = fgStateTS(st, s.ghost); FG.t = 1.1 + s.seed; FG.ghost = s.ghost; FG.atlas = 1;
   fgLod(FIG_LV[FC_LV[ci]]);
-  if (s.ghost) {                                     // the key light's rim on the lit side (screen right): a flat copy under it
-    const ts = FIG_TS; FIG_TS = FIG_TSR[st];
-    g.save(); g.translate(1.2 / k, -.75 / k); fgPaint(g, FR, O); g.restore();
-    FIG_TS = ts;
-  }
-  fgPaint(g, FR, O); FG.atlas = 0;
+  if (s.ghost) { fgGhostPaint(g, O, st, k, sx, sy, FC_SW[ci], FC_SH[ci], FC_AX[ci], FC_AY[ci], 1); FIG_GLAST[(FC_FACE[ci] === -1 ? 5 : 0) + FC_LV[ci]] = ci; }
+  else fgPaint(g, FR, O);
+  FG.atlas = 0;
   g.restore();
   FIG_AT.painted++; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
+}
+// A phantom's cell (art-spec 1.12; AP11: modelled, not a cut-out). The figure in its ghost tones; a lit/shade split
+// across it, one source-atop fill of a gradient in rig units: the shaded side (screen left) toward the dark end of the
+// ghost ramp, the silhouette's darkest value (K30's contrast), the key side toward its light end (about 8 L* lighter
+// by day; by moonlight toward the moon's rim tone, as the night sand is about as light as the ghost ramp); then the
+// phantom's veil, the body's own alpha (FIG_GVEIL, destination-in), so that the key light's rim over it, along its lit
+// edge and inside the outline, in every light, stays at full strength (fgMilitiaman draws the cell at the ghost's alpha
+// over FIG_GVEIL, so the body keeps art-spec's .66-.7); and its lowest fifth faded out (destination-out), so it stands
+// in the grass with no hard foot line. The rim is made in a scratch canvas (FIG_GSCR, one, grown as needed) from the
+// painted body before its split, in three calls whatever the figure: its silhouette, filled with the rim tone
+// (source-in), less the silhouette moved a rim's width toward the shade and FIG_GRY of it down, which leaves the lit
+// edge; so a ghost cell costs 7 draw calls more than a plain one, once. The rim tone (FIG_GRIMG) is full on the hat and
+// the head, FIG_GRIMM by the chest and gone by FIG_GRIMB (rig units): by day by the waist (a long pale rim on the day
+// sand would only thin the dark shape), by moonlight by the knees, the edge that shows the phantom on the dark sand.
+// Its width is FIG_GRX device px per light or FIG_GRU rig units, the larger (about 1.4 px in play, wider on the bigger
+// cells of DPR 2 and the close shots). The gradients are made at the first cell (per light) and kept: in rig units, the
+// same for every cell and page. FIG_GSPA: the key side's strength per light. fgGhostPaint paints the phantom set up
+// last (fgSetup) into the w x h rectangle at (sx, sy) of g's canvas, g's transform already in rig units at k device px
+// a unit with the rig's origin at (sx + ax, sy + ay); full 0: its silhouette, one fill in its coat's tone, stands in
+// for the painted figure (fgGhostLive, while its cell waits for the paint budget).
+const FIG_GVEIL = .7, FIG_GVEILS = 'rgba(0,0,0,' + FIG_GVEIL + ')', FIG_GRX = [1.4, 1.4, 1.4, 1.5], FIG_GRU = 2.6, FIG_GRY = .45;
+const FIG_GRIMB = [-52, -52, -52, -10], FIG_GRIMM = [.45, .45, .45, .55], FIG_GSPA = [.6, .6, .6, .45];
+const FIG_GRIMG = [null, null, null, null], FIG_GSPL = [null, null, null, null], FIG_GSCR = {cv: null, g: null};
+let FIG_GFADE = null;
+function fgGhostPaint(g, O, st, k, sx, sy, w, h, ax, ay, full) {
+  const R = FIG_GSCR, x0 = -ax / k, y0 = -ay / k, rw = Math.max(FIG_GRX[st], FIG_GRU * k);
+  if (!FIG_GRIMG[st]) {
+    const gr = FIG_GRIMG[st] = g.createLinearGradient(0, -78, 0, FIG_GRIMB[st]), lt = st === 3 ? FIG_GRIM[3] : FIG_GHOSTC[st * 2 + 1], dk = FIG_GHOSTC[st * 2], sp = FIG_GSPL[st] = g.createLinearGradient(-13, 0, 13, 0);
+    gr.addColorStop(0, FIG_GRIM[st]); gr.addColorStop(.5, rgba(FIG_GRIM[st], FIG_GRIMM[st])); gr.addColorStop(1, rgba(FIG_GRIM[st], 0));
+    const a = FIG_GSPA[st]; sp.addColorStop(0, rgba(dk, .85)); sp.addColorStop(.36, rgba(dk, .5)); sp.addColorStop(.46, rgba(dk, 0)); sp.addColorStop(.5, rgba(lt, 0));
+    sp.addColorStop(.72, rgba(lt, a * .6)); sp.addColorStop(1, rgba(lt, a));
+  }
+  if (!R.cv) { R.cv = document.createElement('canvas'); R.g = R.cv.getContext('2d'); }
+  if (R.cv.width < w || R.cv.height < h) { R.cv.width = Math.max(R.cv.width, w); R.cv.height = Math.max(R.cv.height, h); }
+  if (full) { FG.gcell = 1; fgPaint(g, FR, O); FG.gcell = 0; }
+  else {                                                              // the stand-in: its silhouette, limbs fattened by a stroke
+    g.fillStyle = g.strokeStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); g.lineWidth = 3.2; g.lineJoin = 'round';
+    fgSilhouette(g); g.fill(); g.stroke();
+  }
+  const r = R.g, src = g.canvas;
+  r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'source-over'; r.clearRect(0, 0, w, h);
+  r.drawImage(src, sx, sy, w, h, 0, 0, w, h);
+  r.setTransform(k, 0, 0, k, ax, ay); r.globalCompositeOperation = 'source-in'; r.fillStyle = FIG_GRIMG[st]; r.fillRect(x0, y0, w / k, h / k);
+  r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'destination-out'; r.drawImage(src, sx, sy, w, h, -rw, rw * FIG_GRY, w, h);
+  r.globalCompositeOperation = 'source-over';
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = FIG_GSPL[st]; g.fillRect(x0, y0, w / k, h / k);
+  g.globalCompositeOperation = 'destination-in'; g.fillStyle = FIG_GVEILS; g.fillRect(x0, y0, w / k, h / k);
+  g.globalCompositeOperation = 'source-over';
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(R.cv, 0, 0, w, h, sx, sy, w, h); g.restore();
+  if (!FIG_GFADE) {
+    FIG_GFADE = g.createLinearGradient(0, -21, 0, 1);
+    FIG_GFADE.addColorStop(0, 'rgba(0,0,0,0)'); FIG_GFADE.addColorStop(.45, 'rgba(0,0,0,.06)'); FIG_GFADE.addColorStop(.7, 'rgba(0,0,0,.3)');
+    FIG_GFADE.addColorStop(.88, 'rgba(0,0,0,.7)'); FIG_GFADE.addColorStop(1, 'rgba(0,0,0,1)');
+  }
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = FIG_GFADE; g.fillRect(x0, -21, w / k, 21 + h / k);
+  g.globalCompositeOperation = 'source-over';
 }
 // The canvas holding cell ci painted at state st, painting it now if the budget allows; else null.
 function fgCellCanvas(ci, st, force) {
@@ -1841,7 +2053,9 @@ function fgCellAny(ci, st) { return fgCellPeek(ci, st) || fgCellStale(ci); }
 // units. Extra, optional: k, the device px per unit of the current transform (default: this frame's camera, right in
 // world space; pass it inside a scaled ship or boat transform). A cell not painted yet is drawn from what is: the same
 // cell in another light, a neighbouring size, another frame of the same pose, the standing frame; at most two are
-// painted at once each frame; past that a flat silhouette stands in for a frame or two. Too big for a page: drawn live.
+// painted at once each frame; past that a flat silhouette stands in for a frame or two (a phantom: another phantom's
+// cell of its facing and size, else its silhouette in its cell's light, rim and veil). No cell (too big for a page, or
+// every page in use this frame): drawn live (a phantom as its cell would show it).
 function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
   if (!spr || !spr.cells || !(alpha > 0) || !(h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   fgAtTick();
@@ -1865,7 +2079,11 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
       const c2 = s2.cells[fi * 5 + lv]; if (c2 >= 0) { const cv = fgCellAny(c2, st); if (cv) { ci = c2; cvA = cv; } }
     }
     if (!cvA && FIG_AT.forced < 2) { FIG_AT.forced++; ci = spr.cells[fi * 5 + lv]; cvA = fgCellCanvas(ci, st, true); }
-    if (!cvA) { fgSilSprite(c, spr, x, y, h, alpha, face); return; }
+    for (let d = 0; d <= 2 && !cvA && spr.ghost; d++) {               // a phantom: another phantom's cell, this facing and size
+      const l2 = d === 0 ? lv : d === 1 ? lv - 1 : lv + 1; if (l2 < 0 || l2 > maxLv) continue;
+      const c2 = FIG_GLAST[fi * 5 + l2]; if (c2 >= 0 && FC_SPR[c2] && FC_SPR[c2].ghost) { const cv = fgCellAny(c2, st); if (cv) { ci = c2; cvA = cv; } }
+    }
+    if (!cvA) { fgSilSprite(c, spr, x, y, h, alpha, face, k); return; }
   }
   fgSprFields(spr, ci, cvA); FIG_AT.ci = ci; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
   const ga = c.globalAlpha;
@@ -1877,20 +2095,45 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
   c.globalAlpha = ga;
   FIG_AT.drawn++;
 }
-// The live drawing of a handle too big for a page: the same figure, painted in place.
+// The live drawing of a handle with no cell (too big for a page, or every page in use this frame): the same figure,
+// painted in place; a phantom as its cell would show it (fgGhostLive).
 function fgLiveSprite(c, spr, x, y, h, alpha, face, k) {
   const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
-  FIG_TS = fgLiveTS(0, spr.ghost); FG.t = 1.1 + spr.seed; FG.ghost = spr.ghost; fgLod(h * k);
+  FG.t = 1.1 + spr.seed; FG.ghost = spr.ghost; fgLod(h * k); FIG_AT.ci = -1;
+  if (spr.ghost) { fgGhostLive(c, O, x, y, h, alpha, k, 1); return; }
+  FIG_TS = fgLiveTS(0, 0);
   c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha; fgPaint(c, FR, O); c.restore();
-  FIG_AT.ci = -1;
 }
-// A flat silhouette in the figure's coat tone, while its cell waits for the paint budget (one fill).
-function fgSilSprite(c, spr, x, y, h, alpha, face) {
+// A flat silhouette in the figure's coat tone, while its cell waits for the paint budget (one fill); a phantom's in its
+// cell's light, rim, veil and faded feet (fgGhostLive, 12 calls), when no other phantom's cell can stand in.
+function fgSilSprite(c, spr, x, y, h, alpha, face, k) {
   const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
-  FIG_TS = fgLiveTS(0, spr.ghost);
+  FIG_AT.ci = -1;
+  if (spr.ghost) { FG.t = 1.1 + spr.seed; FG.ghost = 1; fgLod(h * k); fgGhostLive(c, O, x, y, h, alpha, k, 0); return; }
+  FIG_TS = fgLiveTS(0, 0);
   c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha;
   c.fillStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); c.beginPath(); fgSilhouette(c); c.fill(); c.restore();
-  FIG_AT.ci = -1;
+}
+// A phantom set up last (fgSetup, outfit O) with its feet at (x, y), h tall, at k device px a unit of c's transform,
+// painted as its atlas cell would be (fgGhostPaint; full 0: its silhouette for its body) into a scratch canvas
+// (FIG_GLV, one, grown as needed) at the light state its cell would show (the nearer one in a blend), then drawn at
+// alpha, as drawFigureSprite draws a cell. At most FIG_GLVM device px tall (larger, it is painted smaller and scaled).
+const FIG_GLV = {cv: null, g: null}, FIG_GLVM = 1024;
+function fgGhostLive(c, O, x, y, h, alpha, k, full) {
+  const q = Art.light().mix, a = Math.min(3, Math.floor(q)), st = q - a >= .5 && a < 3 ? a + 1 : a;
+  fgRigBounds(1, h * k);
+  const B = FIG_BB, x0 = B[0], y0 = B[1], dk = Math.min(h * k / 100, FIG_GLVM / (B[3] - y0));
+  const W = Math.ceil((B[2] - x0) * dk) + 2, H = Math.ceil((B[3] - y0) * dk) + 2, ax = 1 - x0 * dk, ay = 1 - y0 * dk, L = FIG_GLV;
+  if (!L.cv) { L.cv = document.createElement('canvas'); L.g = L.cv.getContext('2d'); }
+  if (L.cv.width < W || L.cv.height < H) { L.cv.width = Math.max(L.cv.width, W); L.cv.height = Math.max(L.cv.height, H); }
+  const g = L.g;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+  g.setTransform(dk, 0, 0, dk, ax, ay);
+  FIG_TS = fgStateTS(st, 1); FG.atlas = 1;
+  fgGhostPaint(g, O, st, dk, 0, 0, W, H, ax, ay, full);
+  FG.atlas = 0; g.setTransform(1, 0, 0, 1, 0, 0);
+  const u = h / (100 * dk), ga = c.globalAlpha;
+  c.globalAlpha = ga * alpha; c.drawImage(L.cv, 0, 0, W, H, x - ax * u, y - ay * u, W * u, H * u); c.globalAlpha = ga;
 }
 // figurePrewarm(spr, dp, face, st): paint ahead (within the frame's budget) the cell of handle spr for a standing height
 // of dp device px, facing face, at light state st (default the current one), without drawing it. True once painted.
@@ -1906,6 +2149,12 @@ function figurePrewarm(spr, dp, face, st) {
 // with a fowling piece (12, seed 7). A scene's ghosts at the same x are the same men as in play (drawMilitia o.xs).
 const FIG_MIL_TYPE = [], FIG_MIL_SEED = [];
 for (let i = 0; i < 16; i++) { FIG_MIL_TYPE.push(i === 7 ? 'militiaOfficer' : i === 2 || i === 4 ? 'militiaCap' : 'militia'); FIG_MIL_SEED.push(i === 4 ? 1 : (i * 5 + 3) & 7); }
+// In play a few stand a little off their MILITIA places (world px; MILITIA itself is unchanged): half behind the edge of
+// a front cedar's crown (1, 3, 7 the officer, 9), a step back or forward (the rest), so that they are glimpsed among the
+// trees, not lined up. (The bayberry clumps are painted under the ghosts, so none can stand behind one; a ghost moved
+// onto one only loses contrast.) Scenes draw theirs on top of the trees (band 'ridge'), at the scene's own places.
+const FIG_MIL_DX = new Int8Array([0, -7, 0, 4, 0, 0, 0, 4, 0, -10, 0, 0, 0, 0, 0, 0]);
+const FIG_MIL_DY = new Int8Array([-2, 0, 2, -1, 1, -2, 1, 0, 2, 0, -1, 3, -1, 5, 5, 3]);
 const FIG_GLINT = new Float32Array(48);
 let FIG_GN = 0;
 // drawMilitiaman(c, x, y, a, i, t): ghost number i (0..15) with its feet at world (x, y), alpha a.
@@ -1919,7 +2168,7 @@ function fgMilitiaman(c, x, y, a, i, t, k, hb, bp) {
   const n = i & 15, type = FIG_MIL_TYPE[n], seed = FIG_MIL_SEED[n], h = Art.figH(type, y);
   const wave = S.huzzahT > 0, fr = wave ? (Math.floor(t * 7 + n) & 3) * 2 : 0;
   const spr = figureSprite(type, wave ? 'wave' : 'stand', fr, seed, 'front', hb);
-  const face = n & 1 ? -1 : 1, ga = a * (.66 + .02 * (n % 3));
+  const face = n & 1 ? -1 : 1, ga = a * (.94 + .03 * (n % 3));        // x the cell's veil (.7): the body at .66-.7
   FIG_AT.ci = -1;
   drawFigureSprite(c, spr, x, y, h, ga, face, k);
   // the glint on the bayonet of the cell drawn, collected for one fill: about one man in four at a time, on the beat
@@ -1965,14 +2214,14 @@ function drawMilitia(c, P, t, o) {
   // (in play about one small cell a frame, the rest of the budget kept for what must be drawn)
   const st = Math.min(3, Math.floor(Art.light().mix)), soon = S.meter > 70 || S.huzzahT > 0, keep = S.mode === 'play' ? 7 : 4;
   for (let i = 0; i < MILITIA.length && FIG_AT.left > keep; i++) {
-    const ty = FIG_MIL_TYPE[i], sd = FIG_MIL_SEED[i], face = i & 1 ? -1 : 1, dp = Art.figH(ty, backDuneY(MILITIA[i])) * k;
+    const ty = FIG_MIL_TYPE[i], sd = FIG_MIL_SEED[i], face = i & 1 ? -1 : 1, mx = MILITIA[i] + FIG_MIL_DX[i], dp = Art.figH(ty, backDuneY(mx) + 6 + FIG_MIL_DY[i]) * k;
     if (A[i] < .02) fgPrefetch(ty, 'stand', 0, sd, face, dp, st, hb);
     if (soon) for (let fr = 0; fr < 8 && FIG_AT.left > keep; fr += 2) fgPrefetch(ty, 'wave', fr, sd, face, dp, st, hb);
     if (S.mode !== 'play' && st < 3 && FIG_AT.left > keep) fgPrefetch(ty, 'stand', 0, sd, face, dp, st + 1, hb);
   }
   for (let i = 0; i < MILITIA.length; i++) {
     const a = A[i]; if (a < .02) continue;
-    const mx = MILITIA[i], my = backDuneY(mx) + 6 + (1 - a) * 7 - bp * (i % 2 ? 1.6 : 1);
+    const mx = MILITIA[i] + FIG_MIL_DX[i], my = backDuneY(mx) + 6 + FIG_MIL_DY[i] + (1 - a) * 7 - bp * (i % 2 ? 1.6 : 1);
     fgMilitiaman(c, mx, my, a, i, t, k, hb, bp);
   }
   fgGlints(c);
