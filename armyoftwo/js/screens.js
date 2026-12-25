@@ -79,8 +79,8 @@ const Screens = {
     Screens.more();
   },
   // The view is resized by main.js's own listener, after this file's (it may wait up to a quarter second for a frame):
-  // fit at once, and again once the view has surely changed.
-  refit() { setTimeout(Screens.fit, 0); clearTimeout(Screens.fitTimer); Screens.fitTimer = setTimeout(Screens.fit, 400); },
+  // fit at once, and again once the view has surely changed (a turned phone may report its new size late).
+  refit() { setTimeout(Screens.reflow, 0); clearTimeout(Screens.fitTimer); Screens.fitTimer = setTimeout(Screens.reflow, 400); },
   // The element that scrolls the card's text: .bd, or the gazette's column in the wide victory and defeat spread.
   scroller() {
     for (const el of card.querySelectorAll('.bd, .rp')) {
@@ -122,6 +122,48 @@ const Screens = {
     card.querySelectorAll('.pill').forEach(b => { const on = b.dataset.act === 'd_' + k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const bl = card.querySelector('.best'); if (bl) bl.textContent = Screens.bestLine();
   },
+
+  // The rotate prompt (index.html #rotate). A touch screen held upright (taller than 1.15 times its width) shrinks the
+  // game to a thin band, so a small card asks the player to turn it sideways, over the title and every card. A round in
+  // play pauses first, and its pause card waits under the prompt. A playing scene cannot pause, so the prompt waits for
+  // the scene's next card (show() checks again). Turning the screen sideways hides it; "Play anyway" hides it for the
+  // rest of the visit (sessionStorage, so a new visit asks again). While it shows, the card under it is inert, and
+  // keys never reach the game or the card: Enter, Space and Escape mean "Play anyway".
+  ROT_KEY: 'armyoftwo.rotateOk',
+  ROT_PHONE: 'Turn your phone sideways to play',
+  ROT_TABLET: 'Turn your tablet sideways to play',
+  rotOn: false, rotMem: false,
+  rotOk() { if (Screens.rotMem) return true; try { return !!sessionStorage.getItem(Screens.ROT_KEY); } catch (e) { return false; } },
+  rotWant: () => touchUI() && innerHeight > innerWidth * 1.15 && !Screens.rotOk(),
+  rotCheck() {
+    const want = Screens.rotWant();
+    if (want && !Screens.rotOn) {
+      if (S.mode === 'story' && Story.active) return;
+      Screens.rotShow(true);
+    } else if (!want && Screens.rotOn) Screens.rotShow(false);
+    if (want && S.mode === 'play' && !S.paused) togglePause();
+  },
+  rotShow(on) {
+    const el = document.getElementById('rotate'); if (!el) return;
+    Screens.rotOn = on;
+    el.classList.toggle('hide', !on); el.setAttribute('aria-hidden', on ? 'false' : 'true');
+    overlay.inert = on;
+    if (on) {
+      const h = el.querySelector('h2'); if (h) h.textContent = innerWidth >= 600 ? Screens.ROT_TABLET : Screens.ROT_PHONE;
+      document.documentElement.classList.toggle('rm', Screens.reduced());
+      const b = el.querySelector('button'); if (b) b.focus({preventScroll: true});
+      return;
+    }
+    const a = document.activeElement; if (a && el.contains(a)) a.blur();
+    const h = !overlay.classList.contains('hide') && card.querySelector('#card-h'); if (h) h.focus({preventScroll: true});
+  },
+  rotDismiss() {
+    Screens.rotMem = true;
+    try { sessionStorage.setItem(Screens.ROT_KEY, '1'); } catch (e) {}
+    Screens.rotShow(false);
+  },
+  // A resize or a turn of the device: the prompt first (it may pause play and open the pause card), then the card.
+  reflow() { Screens.rotCheck(); Screens.fit(); },
 };
 
 // Shows a card. actions maps each data-act to its function (called with no arguments). kind (optional, this file's
@@ -152,6 +194,7 @@ function show(html, actions, kind, focus) {
   Screens.fit();
   const f = (focus && card.querySelector(focus)) || h;
   if (f) f.focus({preventScroll: true});
+  Screens.rotCheck();                                     // an upright phone: the rotate prompt goes over the card
 }
 function hide() {
   overlay.classList.add('hide');
@@ -187,6 +230,14 @@ document.addEventListener('keydown', e => {
 });
 card.addEventListener('scroll', () => Screens.more(), {capture: true, passive: true});   // scroll events do not bubble
 addEventListener('resize', Screens.refit); addEventListener('orientationchange', Screens.refit);
+// The rotate prompt's own button, and its keys: while it shows, no key reaches the game or the card under it (this
+// runs in the capture phase, before input.js and the listeners above); Tab still moves the focus.
+{ const b = document.getElementById('rotate-ok'); if (b) b.addEventListener('click', () => Screens.rotDismiss()); }
+document.addEventListener('keydown', e => {
+  if (!Screens.rotOn || e.key === 'Tab') return;
+  e.stopPropagation();
+  if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') { e.preventDefault(); if (!e.repeat) Screens.rotDismiss(); }
+}, true);
 
 function howTo() {
   return touchUI()
