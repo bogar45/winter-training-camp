@@ -71,14 +71,20 @@ const WSM_HULL = shipMat('#313030', SHIP_N_SIDE, .12), WSM_HULL_D = shipMat('#2c
   WSM_BLACK_L = shipMat('#4a4a4a', SHIP_N_ROOF, .12), WSM_RIG = shipMat('#2a2622', SHIP_N_SIDE, .12),
   WSM_CAN = shipMat('#e3d9c0', SHIP_N_ROOF, .12), WSM_CAN_M = shipMat('#d8ceb4', SHIP_N_SIDE, .12), WSM_CAN_D = shipMat('#cfc2a3', .18, .12),
   WSM_CAN_F = shipMat('#c9bc9c', .35, .12), WSM_GASK = shipMat('#5a5040', SHIP_N_SIDE, .12),
-  WSM_RED = shipMat('#b3261e', SHIP_N_SIDE, .08), WSM_RED_D = shipMat('#b3261e', .25, .08), WSM_WHITE = shipMat('#f2eee4', SHIP_N_SIDE, .08),
-  WSM_WHITE_D = shipMat('#f2eee4', .3, .08), WSM_BLUE = shipMat('#1d2a5a', SHIP_N_SIDE, .08), WSM_GEORGE = shipMat('#b8282e', SHIP_N_SIDE, .08),
+  WSM_RED = shipMat('#b3261e', SHIP_N_SIDE, .08), WSM_WHITE = shipMat('#f2eee4', SHIP_N_SIDE, .08),
+  WSM_BLUE = shipMat('#1d2a5a', SHIP_N_SIDE, .08), WSM_GEORGE = shipMat('#b8282e', SHIP_N_SIDE, .08),
   WSM_GILT = shipMat('#e0b44a', SHIP_N_RIGHT, .12), WSM_PORT_RED = shipMat('#8e2a22', SHIP_N_SIDE, .12), WSM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF, .12),
-  WSM_WOOD = shipMat('#8a6a48', SHIP_N_SIDE, .12), WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12),
+  WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12),
   WSM_HEMP = shipMat('#cbb88e', SHIP_N_SIDE, .12), WSM_IRON = shipMat('#3c3a38', SHIP_N_RIGHT, .12), WSM_HOLE = shipMat('#0b0b0b', .2, .12),
-  WSM_PORT_IN = shipMat('#0d0d0d', .2, .12), WSM_MUZZLE = shipMat('#111111', SHIP_N_SIDE, .12), WSM_SMOKE = shipMat('#ece8de', SHIP_N_ROOF, .25),
+  WSM_PORT_IN = shipMat('#0d0d0d', .2, .12), WSM_MUZZLE = shipMat('#111111', SHIP_N_SIDE, .12),
   WSM_FLASH = shipMat('#ffe27a', 1, 0, ['#ffe27a', '#ffe27a', '#ffe27a', '#ffe27a']), WSM_FLASH_C = shipMat('#fff8dc', 1, 0, ['#fff8dc', '#fff8dc', '#fff8dc', '#fff8dc']),
   WSM_GLOW = shipMat('#ffc861', 1, 0, ['#ffc861', '#ffc861', '#ffc861', '#ffc861']), WSM_PINK = shipMat('#f0b0a0', 1, 0, ['#f0b0a0', '#f0b0a0', '#f0b0a0', '#f0b0a0']);
+// The recall gun's powder smoke (N10; HI1, ST5): pale in every light. Its own color per state is #ece8de pulled at most
+// 35% toward the state's haze, never lit by the warm key (which made it a dull rose at dusk), and its underside is that
+// color 30% toward the state's shadow color. Four fixed colors, mixed once here at load.
+const WS_SMOKE_HZ = [.15, .2, .35, .35];
+const WSM_GUNSMOKE = shipMat('#ece8de', 1, 0, LIGHT.map((L, st) => mix('#ece8de', L.haze, WS_SMOKE_HZ[st]))),
+  WSM_GUNSMOKE_D = shipMat('#ece8de', 1, 0, LIGHT.map((L, st) => mix(mix('#ece8de', L.haze, WS_SMOKE_HZ[st]), L.shadow, .3)));
 // A tone plus k of the state's rim light (the bright sky, or the moon at night, caught on a top edge).
 function shipRim(hex, n, st, k) {
   const a = hexToRgb(shipTone(hex, n, st, 0)), r = hexToRgb(LIGHT[st].rim);
@@ -89,8 +95,8 @@ const SHIP_RIMK = [0, .08, .3, .4];
 // Q5's 3:1 contrast against the sea at dusk and night), ash oars.
 const BTM_SLOPS = shipMat('#1f2a44', SHIP_N_SIDE), BTM_TOP = shipMat('#2b2622', SHIP_N_SIDE), BTM_TOP_D = shipMat('#231f1c', .12), BTM_STRAKE = shipMat('#d8d2c2', SHIP_N_SIDE, 0, SHIP_RIMK.map((k, st) => shipRim('#d8d2c2', SHIP_N_SIDE[st], st, k))),
   BTM_GUNW = shipMat('#5a4632', SHIP_N_ROOF), BTM_IN = shipMat('#8e7656', .35), BTM_FLOOR = shipMat('#5e4c36', .2), BTM_THW = shipMat('#a8916a', SHIP_N_ROOF),
-  BTM_OAR = shipMat('#c8b48a', SHIP_N_RIGHT), BTM_OAR_D = shipMat('#a8946c', SHIP_N_LEFT), BTM_GRIP = shipMat('#2a2622', SHIP_N_SIDE), BTM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF), BTM_SWIRL = shipMat('#cfdde2', .5),
-  BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE), BTM_STRAW = shipMat('#cdb574', SHIP_N_SIDE),
+  BTM_OAR = shipMat('#c8b48a', SHIP_N_RIGHT), BTM_OAR_D = shipMat('#a8946c', SHIP_N_LEFT), BTM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF), BTM_SWIRL = shipMat('#cfdde2', .5),
+  BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAIR = shipMat('#3a2c20', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE),
   BTM_GUN = shipMat('#1a1a1a', SHIP_N_SIDE), BTM_GUN_L = shipMat('#5a5a5a', SHIP_N_ROOF), BTM_SLIDE = shipMat('#6a4a2e', SHIP_N_SIDE),
   BTM_MUSK = shipMat('#5a3a24', SHIP_N_SIDE), BTM_STEEL = shipMat('#a8aeb4', SHIP_N_ROOF), BTM_SHADOW = shipMat('#0c1420', 0, 0, ['#0c1626', '#101624', '#0e1020', '#04060e']),
   BTM_RIG = shipMat('#2a2622', SHIP_N_SIDE), BTM_BILGE = shipMat('#1b1816', .1);
@@ -101,25 +107,40 @@ const HVM_HULL = shipMat('#262626', SHIP_N_SIDE, .04), HVM_HULL_D = shipMat('#1c
   HVM_MAST = shipMat('#9a7c54', SHIP_N_RIGHT, .04), HVM_MAST_D = shipMat('#6a5238', SHIP_N_LEFT, .04), HVM_RIG = shipMat('#2a2622', SHIP_N_SIDE, .04),
   HVM_CHAR = shipMat('#171210', SHIP_N_SIDE, .04), HVM_CHAR_L = shipMat('#3a302a', SHIP_N_ROOF, .04), HVM_WOOD = shipMat('#7a6248', SHIP_N_ROOF, .04),
   HVM_USRED = shipMat('#b22234', SHIP_N_SIDE, .04), HVM_USWHITE = shipMat('#f2eee4', SHIP_N_SIDE, .04), HVM_USBLUE = shipMat('#2b3a78', SHIP_N_SIDE, .04);
-// Fire's own light, the same in every state (art-spec 1.10): glowing seams, the bed and tongues of flame, sparks, and
-// the smoke over it.
+// Her reflection under the waterline (AP14): the hull's own tone (black, or charred) half way to the color of the
+// shallows she rides in, per light state, mixed once here at load.
+const HVM_REFL = shipMat('#262626', 1, 0, LIGHT.map((L, st) => mix(shipTone('#262626', SHIP_N_SIDE[st], st, .04), PALETTES[st].shallow, .5))),
+  HVM_REFL_C = shipMat('#171210', 1, 0, LIGHT.map((L, st) => mix(shipTone('#171210', SHIP_N_SIDE[st], st, .04), PALETTES[st].shallow, .5)));
+// Fire's own light, the same in every state (art-spec 1.10): glowing seams, the bed and tongues of flame, and sparks.
 const shipFixed = hex => shipMat(hex, 1, 0, [hex, hex, hex, hex]);
 const HVM_GLOW = shipFixed('#ff8a3a'), HVM_FIRE = shipFixed('#f0602c'), HVM_FIRE_M = shipFixed('#ffb347'), HVM_FIRE_C = shipFixed('#ffe08a'),
-  HVM_SPARK = shipFixed('#ffd27a'), HVM_SMOKE_D = shipFixed('#3a3028'), HVM_SMOKE_L = shipFixed('#6e655c');
+  HVM_SPARK = shipFixed('#ffd27a');
 
-// Device pixels per world unit at zoom 1, and the zoom of the context c (the main canvas reads the frame's camera;
-// any other canvas is measured from its transform).
+// Whether c is the canvas the frame's camera was applied to (S.camView.ctx, contract note 13; the main canvas before
+// render publishes it), or the ship's group pass drawing for it (wsGroup: the same mapping, whole pixels off).
+function shipCamCtx(c, v) { const k = v.ctx || cx; return c === k || (c === wsGrpCx && WS_GRP.c === k); }
+// The zoom of the context c: the camera's canvas reads the frame's camera; any other canvas is measured from its
+// transform.
 function shipZoom(c) {
-  if ((c === cx || (c === wsGrpCx && WS_GRP.c === cx)) && S.camView) return S.camView.z;
+  const v = S.camView; if (v && shipCamCtx(c, v)) return v.z;
   const m = c.getTransform(); return Math.hypot(m.a, m.b) / deviceScale();
 }
-// The world-to-device mapping of the main canvas this frame (render.js: device = ox + ds·(CX + z·(world − fx))), used
-// to put a cached sprite on whole device pixels at zoom 1. Returns false when it cannot be known (shake, other canvas).
+// The offset (world units, into SHIP_SNAP) that puts the world point (wx, wy) on a whole device pixel of c, so that a
+// cached sprite drawn from there lands 1:1 at zoom 1. From the mapping S.camView publishes (render.js: device =
+// ox + ds·(CX + z·(world − fx)), likewise y). Before render publishes ds, ox and oy (ds not a number), the same
+// mapping with deviceScale() and the origin left out: resize() puts the picture's origin on a whole device pixel, so
+// it never changes which pixel is whole. That reads no transform and allocates nothing. Only on the camera's canvas
+// (and the group pass), and never while the picture shakes (the offset is not whole pixels): false then, with no
+// offset.
 const SHIP_SNAP = {x: 0, y: 0};
 function shipSnap(c, wx, wy) {
   SHIP_SNAP.x = 0; SHIP_SNAP.y = 0;
-  if ((c !== cx && (c !== wsGrpCx || WS_GRP.c !== cx)) || !S.camView || S.shake > 0) return false;   // the group pass sits whole pixels off
-  const k = deviceScale() * S.camView.z, dx = view.ox + deviceScale() * CX + k * (wx - S.camView.fx), dy = view.oy + deviceScale() * CY + k * (wy - S.camView.fy);
+  const v = S.camView; if (!v || !shipCamCtx(c, v)) return false;
+  const pub = typeof v.ds === 'number';
+  if (pub ? v.shake : S.shake > 0) return false;
+  const ds = pub ? v.ds : deviceScale(), k = ds * v.z;
+  const dx = (pub ? v.ox : 0) + ds * CX + k * (wx - v.fx), dy = (pub ? v.oy : 0) + ds * CY + k * (wy - v.fy);
+  if (!(k > 0 && Number.isFinite(dx) && Number.isFinite(dy))) return false;
   SHIP_SNAP.x = (Math.round(dx) - dx) / k; SHIP_SNAP.y = (Math.round(dy) - dy) / k; return true;
 }
 
@@ -458,19 +479,23 @@ function wsBundles(g, part) {
   g.moveTo(-214, -79.2); g.lineTo(-252, -94.8 + dy); g.lineTo(-252.5, -93); g.lineTo(-214, -77.6 + dy * .5); g.closePath();
   g.moveTo(74.2, -97); g.lineTo(77.6 + dy * .4, -96); g.lineTo(78.2 + dy * .4, -47); g.lineTo(74.2, -45); g.closePath();
 }
-// Sprites. Art.cache builds at most perFrame canvases a frame and otherwise hands back the newest canvas of the same
-// name, which after a change of light can be another state, and its LRU may free any entry. So before drawing, a layer
-// asks the cache itself (Art.cache.has, no allocation) whether (name, state) exists at the size it needs;
-// a layer whose state is neither built nor buildable this frame is drawn live for that frame instead. A sprite is
-// painted at exactly res device px per unit on a canvas rounded up to whole pixels, and drawn at its own pixel size, so
-// at its bucket's zoom it lands 1:1 on the device pixels (art-spec 5.3 rule 5).
+// Sprites. Art.cache builds at most perFrame canvases a frame and otherwise hands back an older canvas: the entry's
+// own at its old size, else the newest of the same name, which after a change of light can be another state; its LRU
+// may free any entry. So before drawing, a layer asks the cache itself (Art.cache.has and hasKey, no allocation)
+// whether (name, state) exists: at the size it needs, or, when this frame's build budget is spent, at any size (after
+// a resolution step the old canvas is drawn into the same logical rect until the new one is built; contract note 4).
+// A layer whose state has no canvas at all and cannot be built this frame falls back: up to WS_PLAYZ to the bucket-1
+// sprite, else it is drawn live for that frame. A sprite is painted at exactly res device px per unit on a canvas
+// rounded up to whole pixels, and drawn at its own pixel size, so at its bucket's zoom it lands 1:1 on the device
+// pixels (art-spec 5.3 rule 5).
 const SHIP_CF_OPT = {res: 1};   // the crossfade options, one object reused (no allocation a frame)
-function shipIds(name) { return [name + '|0', name + '|1', name + '|2', name + '|3']; }
 function shipSprHave(name, st, W, H) { return Art.cache.has(name, st, W, H); }
-// Make sure (name, state) exists at W x H device px: true if it is built (now or before), false if it must wait.
-function shipSprEnsure(name, ids, st, W, H, draw) {
+// Make sure (name, state) can be drawn at W x H device px: true if it is built at that size (now or before), or if the
+// budget is spent and the state has a canvas at another size; false if it must wait. The budget test stays explicit:
+// a bare get() would build a family's first entry past it.
+function shipSprEnsure(name, st, W, H, draw) {
   if (shipSprHave(name, st, W, H)) return true;
-  if (Art.cache.stats().rebuildsThisFrame >= Art.cache.perFrame) return false;
+  if (Art.cache.rebuilt >= Art.cache.perFrame) return typeof Art.cache.hasKey === 'function' ? Art.cache.hasKey(name, st) : false;
   Art.cache.get(name, st, W, H, draw); return shipSprHave(name, st, W, H);
 }
 // The states that mix mx draws with: SPR_ST[0..n-1]. Between golden hour and dusk both 1 and 2 (the climbing line).
@@ -481,7 +506,6 @@ function shipSprStates(mx) {
 }
 // The cached layers: name per (layer, detail), key = light state. Draw functions are made once, never per frame.
 const WS_NAMES = {hull: ['ws:hull:1', 'ws:hull:2.6'], rigF: ['ws:rigF:1', 'ws:rigF:2.6'], rigB: ['ws:rigB:1', 'ws:rigB:2.6']};
-const WS_IDS = {hull: WS_NAMES.hull.map(shipIds), rigF: WS_NAMES.rigF.map(shipIds), rigB: WS_NAMES.rigB.map(shipIds)};
 const WS_DRAW = {}, WS_ZB = [1, 2.6];
 function wsDrawFn(layer, det) {
   const k = layer + det;
@@ -496,18 +520,18 @@ function wsDrawFn(layer, det) {
 // golden hour and dusk the light climbs instead of fading (art-spec 2.6): the golden state until mix 1.3, then the
 // dusk state from the waterline up to a line that reaches the trucks at 1.6.
 function wsLayer(c, layer, det, mx, res) {
-  const box = layer === 'hull' ? WS_HBOX : WS_RBOX, name = WS_NAMES[layer][det], ids = WS_IDS[layer][det], draw = wsDrawFn(layer, det);
+  const box = layer === 'hull' ? WS_HBOX : WS_RBOX, name = WS_NAMES[layer][det], draw = wsDrawFn(layer, det);
   const W = Math.max(1, Math.ceil(box.w * res - 1e-6)), H = Math.max(1, Math.ceil(box.h * res - 1e-6)), bw = (W - .001) / res, bh = (H - .001) / res;
   const n = shipSprStates(mx);
-  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, ids, SHIP_SPR_ST[i], W, H, draw)) return false;
+  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, SHIP_SPR_ST[i], W, H, draw)) return false;
   SHIP_CF_OPT.res = res;
   if (mx >= 1 && mx < 2) {
     if (mx < 1.6) Art.cache.crossfade(c, name, 1, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
     if (mx >= 1.6) Art.cache.crossfade(c, name, 2, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
     else if (mx > 1.3) {
-      const B = Art.cache.get(name, 2, W, H, draw);
-      const yl = lerp(6, -262, (mx - 1.3) / .3), sy = Math.max(0, Math.min(H - 1, Math.floor((yl - box.y) * res)));
-      c.drawImage(B, 0, sy, W, H - sy, box.x, box.y + sy / res, bw, bh - sy / res);
+      const B = Art.cache.get(name, 2, W, H, draw);   // at its old size while a resolution step waits: ky scales the rows
+      const yl = lerp(6, -262, (mx - 1.3) / .3), sy = Math.max(0, Math.min(H - 1, Math.floor((yl - box.y) * res))), ky = B.height / H;
+      c.drawImage(B, 0, sy * ky, B.width, (H - sy) * ky, box.x, box.y + sy / res, bw, bh - sy / res);
     }
     return true;
   }
@@ -517,22 +541,29 @@ function wsLayer(c, layer, det, mx, res) {
 // Live square sails (0 < sail <= 1): loosed, they hang in folds below the yards, deeper as sail grows; sheeted home
 // (.6, 1], topsails first, then courses and topgallants, they drop to their feet. Under way she stands out to the left
 // and away, close-hauled into the north wind that streams her flags to the right (art-spec 1.6, the master wind rule):
-// the yards are braced sharp up, so they show shorter, and the canvas fills with a belly aft (to screen right).
+// the yards are braced sharp up, so they show shorter, and the canvas fills with a belly toward the bow (to screen
+// left, art-spec 1.8): a drawing square sail always bellies forward of its yard, both leeches and the middle bowed
+// forward of the line between the yardarms, while the flags stream aft in her apparent wind.
 const WS_SAILS = [];   // [mast, yard index, foot y, foot half-length, order (0 topsail, 1 course/topgallant)]
 for (const [mi, yi, fy, fh, o] of [[0, 0, -50, 35, 1], [0, 1, -112, 32, 0], [0, 2, -167, 23, 1], [1, 0, -54, 39, 1], [1, 1, -122, 36, 0], [1, 2, -184, 26.5, 1], [2, 1, -92, 24.5, 0], [2, 2, -142, 19, 1]]) WS_SAILS.push({m: WS_MASTS[mi], yi, fy, fh, o});
 // One square sail's shape for the current sail state into WS_SG: head x, head y, head half-length, foot y, foot
-// half-length, belly (aft), f (0 hanging in folds .. 1 sheeted home). kb: the yards' brace factor (1 square).
+// half-length, belly (ship units toward the bow, -x, at the sail's fullest column at mid height: 5.5 for a course,
+// 4.75 a topsail, 4 a topgallant when sheeted home), f (0 hanging in folds .. 1 sheeted home). kb: the yards' brace
+// factor (1 square).
 const WS_SG = new Float32Array(7);
 function wsSailGeom(q, set, hang, kb) {
   const m = q.m, x = m.x - WS_YX[q.yi], y = m.yd[q.yi * 2] + .8, hl = (m.yd[q.yi * 2 + 1] - .6) * kb;
   const f = q.o === 0 ? shipSmooth01(set / .55) : shipSmooth01((set - .35) / .65), full = q.fy - y;
-  WS_SG[0] = x; WS_SG[1] = y; WS_SG[2] = hl; WS_SG[3] = y + lerp(full * .42 * hang, full, f); WS_SG[4] = lerp(hl * .82, q.fh * kb, f); WS_SG[5] = f * (2.4 + q.yi * .4); WS_SG[6] = f;
+  WS_SG[0] = x; WS_SG[1] = y; WS_SG[2] = hl; WS_SG[3] = y + lerp(full * .42 * hang, full, f); WS_SG[4] = lerp(hl * .82, q.fh * kb, f); WS_SG[5] = f * (5.5 - q.yi * .75); WS_SG[6] = f;
 }
 // A point on the sail's column u (0 = the forward edge .. 1 = the after edge) at tt (0 head .. 1 foot), into WS_SP.
+// Each column is a quadratic from the head (on the yard) to the foot (the clews sheeted to the yardarms below); its
+// control point lies 2 * belly * k(u) toward the bow, so the column bows forward by belly * k(u) at mid height, k
+// .55 at the weather leech (held taut by its bowline), about 1 just aft of the middle and .9 at the after leech.
 const WS_SP = {x: 0, y: 0};
 function wsSailPt(u, tt) {
   const x = WS_SG[0], y = WS_SG[1], hl = WS_SG[2], yb = WS_SG[3], fh = WS_SG[4], b = WS_SG[5];
-  const xt = x - hl + 2 * hl * u, xb = x + b * .25 - fh + 2 * fh * u, xc = (xt + xb) / 2 + b * (.3 + .8 * u) - (1 - WS_SG[6]) * (u - .5) * 1.5;
+  const xt = x - hl + 2 * hl * u, xb = x - fh + 2 * fh * u, xc = (xt + xb) / 2 - 2 * b * (.55 + u * (1.25 - .9 * u)) - (1 - WS_SG[6]) * (u - .5) * 1.5;
   const a = (1 - tt) * (1 - tt), m = 2 * (1 - tt) * tt, e = tt * tt;
   WS_SP.x = a * xt + m * xc + e * xb; WS_SP.y = a * y + m * (y + yb) / 2 + e * yb; return WS_SP;
 }
@@ -734,21 +765,74 @@ function wsCable(c, w, px) {
   c.lineWidth = Math.max(1.2, px * 1.3); c.beginPath(); c.moveTo(-149.2, -41.6); c.lineTo(-142, -41.6); c.stroke();
   c.fillStyle = shipTn(WSM_BLACK); c.beginPath(); c.moveTo(-149.8, -27.6); c.lineTo(-150.4, -29.6); c.lineTo(-148.4, -28.2); c.moveTo(-140.6, -28.9); c.lineTo(-140.4, -31); c.lineTo(-142, -29.2); c.fill();
 }
-// The recall gun (N10): the port opens for 2 s (the inside of the raised lid red, the muzzle out) and a 6 px flash
-// shows for 80 ms. Its smoke is five particles made by shipsUpdate. A W without a gun (a card's own W) shows none.
-function wsGun(c, w) {
-  const g = w.gun ? w.gun.t : -1; if (!(g >= 0) || g >= 2) return;
-  const G = GEO.SHIP_PTS.GUN, y0 = -25.5 + wsOff(G.x), op = shipSmooth01(g / .12) * (1 - shipSmooth01((g - 1.7) / .3)), ga = c.globalAlpha;
-  c.fillStyle = shipTn(WSM_PORT_IN); c.fillRect(G.x - 2.5, y0, 5, 4.5);
-  c.fillStyle = shipTn(WSM_PORT_RED); c.beginPath(); c.moveTo(G.x - 2.5, y0); c.lineTo(G.x + 2.5, y0); c.lineTo(G.x + 2.5 + op * .8, y0 - 4.4 * op); c.lineTo(G.x - 2.5 + op * .8, y0 - 4.4 * op); c.fill();
-  c.fillStyle = shipTn(WSM_MUZZLE); c.fillRect(G.x - 1.4, y0 + 1.1, 2.8, 2.4);
-  if (g < .08) {
-    const a = 1 - g / .08 * .6, r = 5;
+// The recall gun (N10; HI1, ST5): the port opens for 2 s (the inside of the raised lid red, the muzzle out); a flash
+// of radius 8 shows for 140 ms, over a warm glow for its first 100 ms; and the ship itself draws the smoke, for 8 s, so
+// that it still hangs there when the boom arrives 5 s later (HI9 d). No particles: in ship space the puff scales and
+// moves with her. smoke: false in the reflection pass, whose cached source would freeze the puff. A W without a gun (a
+// card's own W) shows none.
+function wsGun(c, w, smoke) {
+  const g = w.gun ? w.gun.t : -1; if (!(g >= 0) || g >= 8) return;
+  const G = GEO.SHIP_PTS.GUN, y0 = -25.5 + wsOff(G.x), my = y0 + 2.2, ga = c.globalAlpha;
+  if (g < 2) {
+    const op = shipSmooth01(g / .12) * (1 - shipSmooth01((g - 1.7) / .3));
+    c.fillStyle = shipTn(WSM_PORT_IN); c.fillRect(G.x - 2.5, y0, 5, 4.5);
+    c.fillStyle = shipTn(WSM_PORT_RED); c.beginPath(); c.moveTo(G.x - 2.5, y0); c.lineTo(G.x + 2.5, y0); c.lineTo(G.x + 2.5 + op * .8, y0 - 4.4 * op); c.lineTo(G.x - 2.5 + op * .8, y0 - 4.4 * op); c.fill();
+    c.fillStyle = shipTn(WSM_MUZZLE); c.fillRect(G.x - 1.4, y0 + 1.1, 2.8, 2.4);
+  }
+  if (smoke) wsGunSmoke(c, w, g, G.x, my);
+  if (g < .14) {
+    if (g < .1) { c.globalAlpha = ga * .45 * (1 - g / .1); c.drawImage(Art.cache.get('ws:gunglow', 0, 64, 64, wsGlowDraw, WS_FX_OPT), G.x - 18, my - 18, 36, 36); }
+    const a = 1 - g / .14 * .6, r = 8;
     c.globalAlpha = ga * a; c.fillStyle = shipTn(WSM_FLASH); c.beginPath();
-    for (let i = 0; i < 10; i++) { const an = i / 10 * Math.PI * 2, rr2 = i % 2 ? r * .45 : r * (1 + hash(i) * .4); c.lineTo(G.x + Math.cos(an) * rr2, y0 + 2.2 + Math.sin(an) * rr2 * .8); }
-    c.fill(); c.fillStyle = shipTn(WSM_FLASH_C); c.beginPath(); c.arc(G.x, y0 + 2.2, r * .42, 0, Math.PI * 2); c.fill();
+    for (let i = 0; i < 10; i++) { const an = i / 10 * Math.PI * 2, rr2 = i % 2 ? r * .45 : r * (1 + hash(i) * .4); c.lineTo(G.x + Math.cos(an) * rr2, my + Math.sin(an) * rr2 * .8); }
+    c.fill(); c.fillStyle = shipTn(WSM_FLASH_C); c.beginPath(); c.arc(G.x, my, r * .42, 0, Math.PI * 2); c.fill();
     c.globalAlpha = ga;
   }
+}
+// The smoke: five overlapping soft discs (billows) from one cached sprite, at x offsets (i − 2)·1.6 units plus a
+// cumulus-like spread in units of the radius (WS_SMK_OX, WS_SMK_OY: a big middle billow, two smaller ones up on its
+// shoulders and two low at its flanks). The radius grows from 3 to 20 world px over the 8 s, fast at first as the blast
+// spreads and then slowly (as √g, so the puff is already a cloud when the camera settles 0.6 s after the shot). Each
+// center drifts 6 px/s downwind (S.wind's side: screen right; the downwind billows a little faster, so the cloud draws
+// out along the wind) and rises 2 px/s (the upper billows a little faster), at alpha .9 fading to 0. The upper billows
+// are drawn first, so that the lit tops of the lower ones lie over their shaded undersides, as in a cumulus. World px
+// are divided by the ship's scale here, in ship space.
+const WS_SMK_K = [.7, .8, 1, .84, .72], WS_SMK_OX = [-.62, -.26, 0, .32, .66], WS_SMK_OY = [.24, -.5, 0, -.4, .28];
+const WS_SMK_VY = [.8, 1.25, 1, 1.2, .9], WS_SMK_ORD = [1, 3, 2, 0, 4], WS_SMK_PX = 128, WS_FX_OPT = {soft: true};
+function wsGunSmoke(c, w, g, x0, y0) {
+  const sc = w.scale || .62, dir = S.wind && S.wind.x < 0 ? -1 : 1, f = g / 8, ga = c.globalAlpha;
+  const spr = Art.cache.get('ws:gunsmoke', Math.round(clamp(S.mix, 0, 3)) || 0, WS_SMK_PX, WS_SMK_PX, wsSmokeDraw, WS_FX_OPT);
+  const r = (3 + 17 * Math.sqrt(f)) / sc, rd = r * 1.24;   // 1.24: the sprite's half-alpha contour is at .81 of its radius
+  c.globalAlpha = ga * .9 * (1 - f);
+  for (let j = 0; j < 5; j++) {
+    const i = WS_SMK_ORD[j], R = rd * WS_SMK_K[i];
+    const x = x0 + (i - 2) * 1.6 + WS_SMK_OX[i] * dir * r + dir * 6 * g * (.8 + .1 * i) / sc, y = y0 + WS_SMK_OY[i] * r - 2 * g * WS_SMK_VY[i] / sc;
+    c.drawImage(spr, x - R, y - R, 2 * R, 2 * R);
+  }
+  c.globalAlpha = ga;
+}
+// The smoke's soft disc in light state st: a billow, dense in the middle with a soft but defined rim, lit a little
+// paler at the top and turning darker and cooler underneath (its own shade). Built once per state; soft, so a
+// resolution step keeps it.
+function wsSmokeDraw(g, w, h, st) {
+  const q = shipQ; shipQ = st * 32; const col = shipTn(WSM_GUNSMOKE), lo = shipTn(WSM_GUNSMOKE_D); shipQ = q;
+  const R = w / 2, gr = g.createRadialGradient(R, R, 0, R, R, R);
+  gr.addColorStop(0, rgba(col, 1)); gr.addColorStop(.55, rgba(col, .97)); gr.addColorStop(.72, rgba(col, .8)); gr.addColorStop(.84, rgba(col, .38)); gr.addColorStop(.94, rgba(col, .08)); gr.addColorStop(1, rgba(col, 0));
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-atop';
+  const lg = g.createLinearGradient(0, R * .3, 0, h);
+  lg.addColorStop(0, rgba(lo, 0)); lg.addColorStop(.5, rgba(lo, .5)); lg.addColorStop(1, rgba(lo, .9));
+  g.fillStyle = lg; g.fillRect(0, 0, w, h);
+  const hg = g.createRadialGradient(R * .82, R * .62, 0, R * .82, R * .62, R * .62);
+  hg.addColorStop(0, rgba('#ffffff', .22)); hg.addColorStop(1, rgba('#ffffff', 0));
+  g.fillStyle = hg; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-over';
+}
+// The flash's warm glow, the same in every light.
+function wsGlowDraw(g, w, h) {
+  const R = w / 2, gr = g.createRadialGradient(R, R, 0, R, R, R);
+  gr.addColorStop(0, rgba(shipTn(WSM_FLASH_C), 1)); gr.addColorStop(.3, rgba(shipTn(WSM_FLASH), .72)); gr.addColorStop(.62, rgba(shipTn(WSM_GLOW), .26)); gr.addColorStop(1, rgba(shipTn(WSM_GLOW), 0));
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
 }
 // Deck figures (z >= 2): seamen along the rail and marines on the quarterdeck, shown head and shoulders above the
 // nettings; they haul while boats are hoisted out. Through the crew atlas (contracts B.4.2), 9.4 ship units tall.
@@ -880,9 +964,11 @@ function wsFall(c, x0, y0, x1, y1) {
 // and put down with one blit (wsGroup), so that parts drawn over each other (sails over spars, the hull's bands) fade
 // as one picture; past WS_GRP_MAX device pixels each part takes the alpha instead. grp: that inner pass.
 // Sharp layers use the nearest zoom bucket at or above the zoom, downscaled (art-spec 5.3): bucket 1 at zoom 1, the
-// 2.6 bucket above WS_B26 (a hair above 1, so that float noise at zoom 1 keeps the 1:1 sprite); a downscaled blit asks
-// for mipmapped smoothing so the thin rigging stays continuous.
-const WS_B26 = 1.02;
+// 2.6 bucket above WS_B26. WS_B26 sits above the play focus zoom (1.09, game.js), so play never switches buckets in
+// the middle of a zoom (AP21): up to 1.12 the bucket-1 sprite is drawn a little enlarged, as soft as the land around
+// her, and float noise at zoom 1 keeps the 1:1 sprite. A downscaled blit asks for mipmapped smoothing so the thin
+// rigging stays continuous. drawHarborVessel uses the same two constants.
+const WS_B26 = 1.12, WS_PLAYZ = 1.15;   // WS_PLAYZ: up to here a missing 2.6 sprite shows bucket 1 meanwhile
 function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   const wa = reflect || grp ? 1 : w.alpha;
   if (!w.visible || wa <= 0) return;
@@ -903,18 +989,19 @@ function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   }
   c.translate(ox, oy); if (heel) c.transform(1, 0, -Math.tan(heel * Math.PI / 180), 1, 0, 0); c.scale(sc, sc);
   // the rig: cached furled (both buckets) or with sail set (bucket 1 only: she sets sail in the departure, near zoom 1);
-  // closer than 1.6 with sail set, and above 2.7, it is drawn live
-  const rigLive = live || (!furled && ze > 1.6), rd = live ? 2 : rigLive ? 1 : furled ? det : 0;
-  if (rigLive || !wsLayer(c, furled ? 'rigF' : 'rigB', rd, mx, deviceScale() * WS_ZB[rd] * .62)) { c.save(); wsPaintRig(c, rd, 1 / px, furled); c.restore(); }
+  // closer than 1.6 with sail set, and above 2.7, it is drawn live. Up to WS_PLAYZ a 2.6-bucket layer that has no
+  // canvas yet shows the bucket-1 one meanwhile, never a live paint; at closer cutscene zooms it paints live.
+  const rigLive = live || (!furled && ze > 1.6), rd = live ? 2 : rigLive ? 1 : furled ? det : 0, rl = furled ? 'rigF' : 'rigB';
+  if (rigLive || !(wsLayer(c, rl, rd, mx, deviceScale() * WS_ZB[rd] * .62) || (rd === 1 && ze <= WS_PLAYZ && wsLayer(c, rl, 0, mx, deviceScale() * .62)))) { c.save(); wsPaintRig(c, rd, 1 / px, furled); c.restore(); }
   if (!furled) wsSails(c, w, t, det, px);
   if (w.hoist && w.hoist.length) wsHoist(c, P, t, w, true, hb, px);
   if (!reflect && ze >= 2) wsDeck(c, w, t, hb, ze >= 2.6 ? 14 : 11);
   if (!reflect) wsOfficer(c, P, t, w, live, hb);
   if (hdy) c.translate(0, hdy);
-  if (live || !wsLayer(c, 'hull', det, mx, res)) { c.save(); wsPaintHull(c, live ? 2 : det, 1 / px); c.restore(); }
+  if (live || !(wsLayer(c, 'hull', det, mx, res) || (det === 1 && ze <= WS_PLAYZ && wsLayer(c, 'hull', 0, mx, deviceScale() * .62)))) { c.save(); wsPaintHull(c, live ? 2 : det, 1 / px); c.restore(); }
   if (hdy) c.translate(0, -hdy);
   wsCable(c, w, px);
-  wsGun(c, w);
+  wsGun(c, w, !reflect);
   if (!reflect && w.aloft > 0) wsAloft(c, w, t, hb);
   if (!reflect) wsFlags(c, w, t, 1 / px, set);
   if (w.hoist && w.hoist.length) wsHoist(c, P, t, w, false, hb, px);
@@ -949,7 +1036,7 @@ function wsGroup(c, P, t, w, sc, wa) {
 // Whether the world rect (x0, y0)-(x1, y1) may show on the main canvas this frame (false only when it surely cannot:
 // the camera of render.js shows x within CX/z and y within CY/z above and H - CY below of its focus).
 function shipOnScreen(c, x0, y0, x1, y1) {
-  const v = S.camView; if (c !== cx || !v || !(v.z > 0)) return true;
+  const v = S.camView; if (!v || c !== (v.ctx || cx) || !(v.z > 0)) return true;
   const m = (12 + (S.shake > 0 ? S.shake : 0)) / v.z;
   return x1 >= v.fx - CX / v.z - m && x0 <= v.fx + CX / v.z + m && y1 >= v.fy - CY / v.z - m && y0 <= v.fy + (H - CY) / v.z + m;
 }
@@ -1018,25 +1105,13 @@ function drawWarshipReflection(c, P, t, w = S.warship) {
   c.globalAlpha = ga;
 }
 
-// Per-step hook (contract B.2), every mode: the recall gun's clock and its smoke, and the boats' own animation clocks
-// (the drawn yaw, swung through side-on within .8 s, and the stroke phase). Never moves the ship or touches S.boats.
-const WS_GUNSEEN = {o: null, t: -1}, WS_PT = {x: 0, y: 0};
+// Per-step hook (contract B.2), every mode: the recall gun's clock (drawWarship draws its smoke from it: no particles),
+// and the boats' own animation clocks (the drawn yaw, swung through side-on within .8 s, and the stroke phase). Never
+// moves the ship or touches S.boats.
 function shipsUpdate(dt) {
-  const w = S.warship, g = w && w.gun;
-  if (g && g.t >= 0) {
-    if ((g !== WS_GUNSEEN.o || g.t < WS_GUNSEEN.t) && g.t < .5) wsGunSmoke(w);
-    WS_GUNSEEN.o = g; g.t += dt; WS_GUNSEEN.t = g.t;
-  }
+  const g = S.warship && S.warship.gun;
+  if (g && g.t >= 0) g.t += dt;
   for (const b of S.boats) boatTick(b, dt);
-}
-// Five overlapping puffs at the open port, drifting right with the wind and up (N10; art-spec 1.13, H14, H16), in
-// the light of the moment (white powder smoke by day, a gray-mauve at dusk, blue-gray at night). grow: N10's 3 -> 14 px
-// over their 4 s, for the particle step to honor.
-function wsGunSmoke(w) {
-  const G = GEO.SHIP_PTS.GUN, dir = S.wind && S.wind.x < 0 ? -1 : 1, sp = S.wind ? .5 + S.wind.speed * 1.25 : 1, k = (w.scale || .62) / .62;
-  const q = shipQ; shipSetMix(clamp(S.mix, 0, 3) || 0); const col = shipTn(WSM_SMOKE); shipQ = q;
-  shipToWorld(w, G.x, G.y - 2, WS_PT);
-  for (let i = 0; i < 5; i++) S.parts.push({type: 'smoke', x: WS_PT.x + (i - 2) * 1.6 * k, y: WS_PT.y + (hash(i + 3) - .5) * 2, vx: dir * (6 * sp + i * .5), vy: -2 - hash(i + 9) * 1.2, life: 4, max: 4, size: 3 + i * .45, grow: 2.75, c: col});
 }
 
 // ------------------------------------------------------------------------------------------------------ the boats
@@ -1267,25 +1342,31 @@ function boatCrewMask(V) {
     BOAT_CREW_ON[k] = on;
   }
 }
-// The crew of a small boat in four fills: blue jackets, scarlet coats, faces, hats. Rowers sway with the stroke; a
-// man whose hat has blown off (bit k of V.hats) shows his hair.
+// The crew of a small boat in four fills: blue jackets, scarlet coats, faces, hats. Rowers sway with the stroke. A man
+// seen from behind (rowers while she rows toward us, everyone else while she heads away; not side-on) shows no face:
+// the hat fill gives him a dark head of hair, under his hat unless it has blown off (bit k of V.hats).
 function boatMiniCrew(c, t, K, V, L, near) {
   const crew = BOAT_CREW[V.kind] || BOAT_CREW.barge, scared = V.fear > .55 && V.shiver > .15;
-  const bs = BOAT_Y.s, bc = BOAT_Y.c, kd = BOAT_Y.kd, x0 = BOAT_Y.x, y0 = BOAT_Y.y;
+  const bs = BOAT_Y.s, bc = BOAT_Y.c, kd = BOAT_Y.kd, x0 = BOAT_Y.x, y0 = BOAT_Y.y, side = Math.abs(bc) <= .45, inb = bc > 0;
   for (let pass = 0; pass < 4; pass++) {
     c.fillStyle = shipTn(pass === 0 ? BTM_SLOPS : pass === 1 ? WSM_RED : pass === 2 ? BTM_SKIN : BTM_HAT); c.beginPath();
     for (let k = 0; k < crew.length; k++) {
       if (!BOAT_CREW_ON[k]) continue;
       const m = crew[k], row = m.role === 'row', farRow = row && m.v * near < 0, stand = m.role === 'cox' || m.role === 'lt' || m.role === 'mid';
+      const back = !side && inb === row;   // seen from behind
       if (farRow && pass < 2) continue;
-      if (pass === 3 && (V.hats >> k) & 1) continue;
+      if ((pass === 2 && back) || (pass === 3 && (V.hats >> k) & 1 && !back)) continue;
       if ((pass === 0 && m.role === 'mar') || (pass === 1 && m.role !== 'mar')) continue;
       const duck = scared && (m.role === 'mar' || (row && k % 3 === 0)), lean = row && V.row > 0 ? -Math.cos(V.phase * Math.PI * 2) * .014 : 0;
       const top = stand ? .155 : duck ? .07 : .1, hw = .015 * L, u = m.u, v = m.v, ua = u + lean;
       // boatPt written out (no numbers passed in calls): the seat (u, v, .035) and the head (u + lean, v, top)
       const sx = Math.fround(x0 + (u * bs - v * bc) * L), sy = Math.fround(y0 + ((u * bc + v * bs) * kd - .035) * L), hx = Math.fround(x0 + (ua * bs - v * bc) * L);
       if (pass < 2) { const hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - top) * L); c.moveTo(sx - hw, sy); c.lineTo(hx - hw * .8, hy + hw * .4); c.quadraticCurveTo(hx, hy - hw * .3, hx + hw * .8, hy + hw * .4); c.lineTo(sx + hw, sy); c.closePath(); }
-      else { const r = (pass === 2 ? .0125 : .014) * L, hy = Math.fround(y0 + ((ua * bc + v * bs) * kd - (top + .017)) * L) - (pass === 3 ? .009 * L : 0); c.moveTo(hx + r, hy); if (pass === 2) c.arc(hx, hy, r, 0, Math.PI * 2); else c.ellipse(hx, hy, r, r * .5, 0, Math.PI, Math.PI * 2); }
+      else {
+        const r = (pass === 2 ? .0125 : .014) * L, hy0 = Math.fround(y0 + ((ua * bc + v * bs) * kd - (top + .017)) * L), hy = hy0 - (pass === 3 ? .009 * L : 0);
+        if (pass === 3 && back) { const rb = .0125 * L; c.moveTo(hx + rb, hy0); c.arc(hx, hy0, rb, 0, Math.PI * 2); if ((V.hats >> k) & 1) continue; }
+        c.moveTo(hx + r, hy); if (pass === 2) c.arc(hx, hy, r, 0, Math.PI * 2); else c.ellipse(hx, hy, r, r * .5, 0, Math.PI, Math.PI * 2);
+      }
     }
     c.fill();
   }
@@ -1371,10 +1452,20 @@ function boatCrew(c, P, t, K, V, L, px, near, devL, fleeView, sideView) {
     boatPt(0, m.u, m.v, 0); BOAT_CREW_D[n] = (m.u * BOAT_Y.c + m.v * BOAT_Y.s); BOAT_CREW_ORDER[n++] = k;
   }
   for (let i = 1; i < n; i++) { const o = BOAT_CREW_ORDER[i], d = BOAT_CREW_D[i]; let j = i - 1; while (j >= 0 && BOAT_CREW_D[j] > d) { BOAT_CREW_ORDER[j + 1] = BOAT_CREW_ORDER[j]; BOAT_CREW_D[j + 1] = BOAT_CREW_D[j]; j--; } BOAT_CREW_ORDER[j + 1] = o; BOAT_CREW_D[j + 1] = d; }
-  // heads of the far-side rowers, in one pass
-  c.fillStyle = shipTn(BTM_SKIN); c.beginPath();
-  for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; boatPt(0, m.u, m.v, .12); const r = .015 * L; c.moveTo(BOAT_P[0] + r, BOAT_P[1]); c.arc(BOAT_P[0], BOAT_P[1], r, 0, Math.PI * 2); }
+  // heads of the far-side rowers, in one pass. Rowers face the stern, so with the near row's rule (rowBack: she rows
+  // toward us, the near row seen from behind) they show the backs of their heads, hair under the hat; heading away
+  // (fleeing), their faces. Side-on a second pass adds the other color as a sliver on the stern side or the bow side,
+  // so that the head reads in profile, the face toward the stern.
+  const rowBack = BOAT_Y.c > 0, rh = .015 * L;
+  c.fillStyle = shipTn(rowBack ? BTM_HAIR : BTM_SKIN); c.beginPath();
+  for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; boatPt(0, m.u, m.v, .12); c.moveTo(BOAT_P[0] + rh, BOAT_P[1]); c.arc(BOAT_P[0], BOAT_P[1], rh, 0, Math.PI * 2); }
   c.fill();
+  if (sideView) {
+    const sx = (BOAT_Y.s >= 0 ? -1 : 1) * (rowBack ? .48 : -.48) * rh, rs = .6 * rh;   // toward the stern (face) or the bow (hair)
+    c.fillStyle = shipTn(rowBack ? BTM_SKIN : BTM_HAIR); c.beginPath();
+    for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; boatPt(0, m.u, m.v, .12); const x = BOAT_P[0] + sx, y = BOAT_P[1] + .18 * rh; c.moveTo(x + rs, y); c.arc(x, y, rs, 0, Math.PI * 2); }
+    c.fill();
+  }
   c.fillStyle = shipTn(BTM_HAT); c.beginPath();
   for (let i = 0; i < n; i++) { const m = crew[BOAT_CREW_ORDER[i]]; if (m.role !== 'row' || m.v * near >= 0) continue; if ((V.hats >> BOAT_CREW_ORDER[i]) & 1) continue; boatPt(0, m.u, m.v, .131); const r = .017 * L; c.moveTo(BOAT_P[0] + r, BOAT_P[1]); c.ellipse(BOAT_P[0], BOAT_P[1], r, r * .5, 0, Math.PI, Math.PI * 2); }
   c.fill();
@@ -1407,7 +1498,7 @@ function boatCrew(c, P, t, K, V, L, px, near, devL, fleeView, sideView) {
 }
 // One boat (contract B.2), gameplay or story: boatXY, boatScale and boatLen place and size it; the look comes from
 // kind, st, fear, yaw (the drawn yaw from boatTick, swung through side-on), row, sync, crew, hats, alpha. b.tow
-// draws a tow line from her stern to that world point; rowing gameplay boats show the fear bar (as before).
+// draws a tow line from her stern to that world point; rowing boats show the fear bar in play only (S.mode play).
 const BOAT_FONT = [];
 function drawBoat(c, P, t, b) {
   const al = b.alpha != null ? b.alpha : 1; if (al <= 0) return;
@@ -1432,8 +1523,8 @@ function drawBoat(c, P, t, b) {
   boatPaint(c, P, t, q.x + shx, q.y, L, yaw, kd, V, px);
   c.restore();
   shipQ = q2;
-  // the fear bar, as before, above the boat
-  if (st === 'row' && fear > .02) {
+  // the fear bar, as before, above the boat: in play only (a cutscene shows no game meters)
+  if (st === 'row' && fear > .02 && S.mode === 'play') {
     const ga0 = c.globalAlpha; if (al < 1) c.globalAlpha = ga0 * al;
     const big = b.boss || kind === 'launch', bw = 70 * Math.max(.6, s), bx = q.x - bw / 2, by = q.y - .34 * L - 12;
     c.fillStyle = 'rgba(20,16,12,.55)'; rr(c, bx - 2, by - 2, bw + 4, 9, 4); c.fill();
@@ -1467,13 +1558,15 @@ function hvHullPath(g, K) {
   g.closePath();
 }
 // One vessel into g at the origin (sprite or live). stage 0 intact, 1 charred with masts standing, 2 charred and the
-// masts down; fall 0..1 eases a falling mast (live only). det 0/1/2 adds detail.
-function hvPaint(g, K, stage, det, px, fall) {
+// masts down; fall 0..1 eases a falling mast (live only). det 0/1/2 adds detail. wet: she floats, with her lap and
+// reflection (hvWater); a vessel aground has neither.
+function hvPaint(g, K, stage, det, px, fall, wet) {
   const thin = Math.max(.45, .7 * px), charred = stage > 0, ga = g.globalAlpha;   // alphas relative to the context's own
   // water shadow under the hull (the sea darkens a little under her: art-spec 1.10 and 2.5)
   g.fillStyle = shipTn(BTM_SHADOW); g.globalAlpha = ga * .2; g.beginPath(); g.moveTo(K.stem[1] - 2, .5);
   for (let x = K.stem[1]; x <= K.stern[1] + 2; x += 6) g.lineTo(x, -hvSheer(K, x) * .45 + Math.sin(x * .5) * .6);
   g.lineTo(K.stern[1] + 3, .5); g.closePath(); g.fill(); g.globalAlpha = ga;
+  if (wet) hvWater(g, K, charred, ga);
   // masts, booms, gaffs, furled sails, rigging (behind the hull's near side)
   const masts = K.masts;
   for (let i = 0; i < masts.length; i++) {
@@ -1551,27 +1644,56 @@ function hvPaint(g, K, stage, det, px, fall) {
     g.strokeStyle = shipTn(HVM_CHAR_L); g.lineWidth = .9; g.beginPath(); g.moveTo(bx + .6, by - .6); g.lineTo(tx + .6, ty - .6); g.stroke();
   }
 }
+// The water at her waterline (AP14), painted with her (so the sprite carries it: no draw call of its own, and it rides
+// the bob with her). Under the waterline her reflection, alpha .3, in three bands (y 1.5 to 6.4) with two breaks of water
+// between them, each band as wide as the hull at that height above the water and set a little off the one above; over
+// it a lap of foam along the waterline (y 0 to 1.5, alpha .5) broken by three gaps, four on a long hull.
+const HV_RFL = [1.5, 2.9, 0, 3.8, 4.9, .9, 5.7, 6.4, -.7];   // per band: y0, y1, x shift (breaks of about 1 px)
+const HV_GAPF = [.17, .42, .69, .87], HV_GAPW = [3, 4.5, 3.5, 2.5];
+function hvBowAt(K, d) { return K.stem[1] + (K.stem[0] - K.stem[1]) * Math.min(1, d / K.bowH) * 1.15; }   // the stem's x d above the water
+function hvSternAt(K, d) { return K.stern[1] + (K.stern[0] - K.stern[1]) * Math.min(1, d / K.sternH); }
+function hvWater(g, K, charred, ga) {
+  g.fillStyle = shipTn(charred ? HVM_REFL_C : HVM_REFL); g.globalAlpha = ga * .3; g.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const a = HV_RFL[i * 3], b = HV_RFL[i * 3 + 1], sx = HV_RFL[i * 3 + 2], ti = i * .9;   // ti: the lower bands shorter
+    g.moveTo(hvBowAt(K, a) + sx + ti, a); g.lineTo(hvSternAt(K, a) + sx - ti, a); g.lineTo(hvSternAt(K, b) + sx - ti - .6, b); g.lineTo(hvBowAt(K, b) + sx + ti + .6, b); g.closePath();
+  }
+  g.fill();
+  const x0 = K.stem[1] - 1, x1 = K.stern[1] + 1, len = x1 - x0, ng = K.hl > 55 ? 4 : 3;
+  g.fillStyle = shipTn(BTM_FOAM); g.globalAlpha = ga * .5; g.beginPath();
+  for (let i = 0, s = x0; i <= ng; i++) {
+    const gw = i < ng ? HV_GAPW[i] : 0, e = i < ng ? x0 + len * (HV_GAPF[i] + (hash(K.hl + i * 3.7) - .5) * .06) - gw / 2 : x1;
+    if (e - s > 2) { const m = (s + e) / 2, tp = Math.min(1.4, (e - s) * .3); g.moveTo(s, 0); g.lineTo(e, 0); g.lineTo(e - tp, 1.1); g.quadraticCurveTo(m, 1.9, s + tp, 1.1); g.closePath(); }
+    s = e + gw;
+  }
+  g.fill(); g.globalAlpha = ga;
+}
 function hvBundle(g, x0, x1, y, th) {
   g.moveTo(x0, y); g.quadraticCurveTo(x0 - 1.2, y - th * .5, x0 + 1, y - th);
   for (let x = x0 + 5; x < x1 - 2; x += 5) g.quadraticCurveTo(x - 2.5, y - th - .7, x, y - th + .2);
   g.lineTo(x1 - 1, y - th * .8); g.quadraticCurveTo(x1 + .6, y - th * .4, x1, y); g.closePath();
 }
-// The vessel sprites: per (kind, stage, detail) a name, its cache ids per light state and a draw function, all made
-// once (HV_ID[kind][stage * 2 + det] is the key; nothing is built per frame). Painted at exactly res device px per unit.
-const HV_NAMES = {}, HV_DRAW = {}, HV_IDS = {}, HV_ID = {};
+// The vessel sprites: per (kind, afloat or aground, stage, detail) a name and a draw function (the light state is the
+// cache key), all made once (HV_ID[kind][wet * 6 + stage * 2 + det] is the key; nothing is built per frame). Painted at
+// exactly res device px per unit. A sprite is built only when first drawn, so a set nobody draws costs nothing.
+const HV_NAMES = {}, HV_DRAW = {}, HV_ID = {};
 for (const k in HV_KINDS) {
   HV_ID[k] = [];
-  for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
-    const id = k + s + d; HV_ID[k][s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1'); HV_IDS[id] = shipIds(HV_NAMES[id]);
-    HV_DRAW[id] = (g, w, h, st) => { const res = deviceScale() * (d ? 2.6 : 1), q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0); shipQ = q; };
+  for (let wt = 0; wt < 2; wt++) for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
+    const id = k + s + d + (wt ? '' : 'a'); HV_ID[k][wt * 6 + s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1') + (wt ? '' : ':aground');
+    HV_DRAW[id] = (g, w, h, st) => { const res = deviceScale() * (d ? 2.6 : 1), q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0, wt === 1); shipQ = q; };
   }
 }
 // One harbor vessel (contract B.2). v = {x, y (waterline center), kind, scale = 1, face = 1 (−1 mirrors), burn = 0,
 // flames = false, burnt, towed, furled = true, bob = 0}. Charring follows burn (and burnt): the paint goes, the
-// seams glow, the sails burn away, and the masts come down as a burnt-out fire dies (burn below .6). Flames (and their
-// smoke) only when v.flames: the gameplay vessels burn with W4's particles (contracts B.3, one fire owner).
+// seams glow, the sails burn away, and the masts come down as a burnt-out fire dies (burn below .6). Flames only when
+// v.flames: the gameplay vessels burn with W4's particles (contracts B.3, one fire owner). No smoke here in any case:
+// story.js draws the June harbor's (N17) and the game's particles the gameplay vessels' (CD15). She floats, with her
+// lap and reflection, when her waterline lies seaward of the swash (y above GEO.SURF.swash0) or she is under tow; on
+// the swash or the sand she sits aground, with neither.
 function drawHarborVessel(c, P, t, v) {
   const K = HV_KINDS[v.kind] || HV_KINDS.sloop, vs = v.scale || 1, vf = v.face === -1 ? -1 : 1, burn = clamp(v.burn || 0, 0, 1);
+  const wet = !!v.towed || v.y < GEO.SURF.swash0;
   const charring = v.burnt ? 1 : burn, stage = charring < .45 ? 0 : v.burnt && burn < .5 ? 2 : 1;
   const fall = v.burnt && burn >= .5 && burn < .6 ? (.6 - burn) / .1 : 0;
   const z = shipZoom(c), ze = z * vs, det = ze > WS_B26 ? 1 : 0, live = ze > 2.7 || fall > 0, mx = clamp(S.mix, 0, 3);
@@ -1587,7 +1709,8 @@ function drawHarborVessel(c, P, t, v) {
   } else {   // towed: a little wash at the bow
     c.fillStyle = shipTn(BTM_FOAM); c.globalAlpha = ga * .6; c.beginPath(); c.moveTo(K.stem[1] + 2, -.5); c.quadraticCurveTo(K.stem[0] - 6, -1.6, K.stem[0] - 9, .8); c.quadraticCurveTo(K.stem[0], 1.6, K.stem[1] + 8, .9); c.fill(); c.globalAlpha = ga;
   }
-  if (live || !hvSprite(c, HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'][stage * 2 + det], mx, res)) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
+  const hid = HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'], h0 = (wet ? 6 : 0) + stage * 2;   // up to WS_PLAYZ a missing 2.6 sprite shows bucket 1 meanwhile
+  if (live || !(hvSprite(c, hid[h0 + det], mx, res) || (det === 1 && ze <= WS_PLAYZ && hvSprite(c, hid[h0], mx, deviceScale())))) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall, wet); c.restore(); }
   // glowing seams while she burns or smolders
   if (charring > .3 && burn > 0) {
     const pu = .55 + .45 * Math.sin(t * 6.3 + (v.bob || 0) * 3) * Math.sin(t * 2.1 + 1);
@@ -1603,9 +1726,9 @@ function drawHarborVessel(c, P, t, v) {
 }
 // The cached vessel at mix mx (a plain crossfade of the light states); false if a state is not built yet.
 function hvSprite(c, id, mx, res) {
-  const name = HV_NAMES[id], ids = HV_IDS[id], draw = HV_DRAW[id], W = Math.max(1, Math.ceil(HV_BOX.w * res - 1e-6)), H = Math.max(1, Math.ceil(HV_BOX.h * res - 1e-6));
+  const name = HV_NAMES[id], draw = HV_DRAW[id], W = Math.max(1, Math.ceil(HV_BOX.w * res - 1e-6)), H = Math.max(1, Math.ceil(HV_BOX.h * res - 1e-6));
   const a = Math.floor(mx), n = mx > a && a < 3 ? 2 : 1;
-  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, ids, a + i, W, H, draw)) return false;
+  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, a + i, W, H, draw)) return false;
   SHIP_CF_OPT.res = res; Art.cache.crossfade(c, name, mx, HV_BOX.x, HV_BOX.y, (W - .001) / res, (H - .001) / res, draw, SHIP_CF_OPT);
   return true;
 }
@@ -1630,22 +1753,12 @@ function hvEnsign(c, K, t, px, vf) {
   }
   c.restore();
 }
-// Flames on the hull and the furled sails, sized by burn, with a dark smoke column drifting right (June harbor, N17;
-// art-spec 1.10 colors): a bed of fire along the deck, tongues licking up from it and from the sails on the booms,
-// a flame climbing each mast, sparks, and the smoke billowing up and away downwind. Deterministic from t; no particles.
+// Flames on the hull and the furled sails, sized by burn (June harbor, N17; art-spec 1.10 colors): a bed of fire
+// along the deck, tongues licking up from it and from the sails on the booms, a flame climbing each mast, and sparks.
+// No smoke: it has one owner per context (CD15), story.js's N17 columns over the June harbor and the game's particles
+// in play. Deterministic from t; no particles.
 function hvFlames(c, K, t, burn, seed, vf) {
   const dir = (S.wind && S.wind.x < 0 ? -1 : 1) * vf, ga = c.globalAlpha;
-  // smoke: dark puffs low, lighter and wider higher up, leaning downwind
-  for (let pass = 0; pass < 2; pass++) {
-    c.fillStyle = shipTn(pass ? HVM_SMOKE_L : HVM_SMOKE_D); c.globalAlpha = ga * (pass ? .34 : .5) * burn; c.beginPath();
-    for (let i = 0; i < 12; i++) {
-      const a = (t * .16 + i / 12 + seed * .13) % 1; if ((a < .45) === !!pass) continue;
-      const r = (7 + a * 24) * (.55 + .45 * burn), x = (hash(i + seed * 7) - .5) * K.hl * .5 + dir * (a * a * 72 + a * 10), y = -K.midH - 8 - a * 92;
-      c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2);
-    }
-    c.fill();
-  }
-  c.globalAlpha = ga;
   // the bed of fire along the deck
   c.fillStyle = shipTn(HVM_FIRE); c.beginPath();
   c.moveTo(-K.hl * .86, hvSheer(K, -K.hl * .86) + 2.5);
