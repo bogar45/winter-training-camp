@@ -81,7 +81,7 @@ function press(lane, e) {
       if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: sy, vx: (q.x - sx) / .6, vy: (ty - sy) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', glyph: '♪'}); }
     }
     S.rings.push({x: sx, y: sy, r: 10, life: 1, lane, big: perfect});
-    pop(perfect ? 'Huzzah!' : 'Good', S.sisX, 470, perfect ? '#ffe08a' : '#ffffff', perfect ? 30 : 24, true);
+    pop(perfect ? 'Huzzah!' : 'Good', S.sisX, JUDGE_Y, perfect ? '#ffe08a' : '#ffffff', perfect ? 30 : 24, true);
     burst(HIT_X, ROW_Y[lane], lane === 0 ? '#ffd36b' : '#ff6b5a', perfect ? 16 : 9);
     if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: sy, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {

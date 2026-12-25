@@ -282,7 +282,7 @@ function update(dt) {
       if (n.st !== 0) continue;
       if (n.t - GOOD >= graceFrom && n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
       n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; meterLoss(3.5);
-      pop('Miss', S.sisX, 470, '#d9c7a6', 22, true);
+      pop('Miss', S.sisX, JUDGE_Y, '#d9c7a6', 22, true);
       if (A) sour(A.currentTime);
     }
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
@@ -377,11 +377,13 @@ function update(dt) {
   }
 }
 
-// A text pop in world space (drawn by W5), rising 34 px/s. judge: a timing word, which replaces the previous one and
-// lasts .7 s; any other stays long enough to read (about 14 characters a second, 1.4 to 3.2 s). Long words are kept
-// inside the screen, and a word that would land on another one still showing (two barges turning back at once) moves
-// a line away: up, or down for a bark. It never moves up past y 110 + size (under the HUD panels): it goes down
-// instead. bark (optional): a story line (bark()), which rises only 8 px/s.
+// A text pop in world space (drawn by W5), rising 34 px/s. judge: a timing word, which replaces the previous one,
+// lasts .7 s and rises only 3 px/s; any other stays long enough to read (about 14 characters a second, 1.4 to 3.2 s).
+// Long words are kept inside the screen, and a word that would land on another one still showing (two barges turning
+// back at once) moves a line away: up, or down for a bark. It never moves up past y 110 + size (under the HUD panels):
+// it goes down instead. bark (optional): a story line (bark()), which rises only 8 px/s and carries p.bark (B.3).
+// The timing words show at JUDGE_Y (the text's alphabetic baseline): their letters (up to 22 px tall at size 30) fit
+// between the lowest pixels of a barge about to land (y 490 at p .93) and the sisters' heads (y 514).
 function pop(text, x, y, c, size, judge, bark) {
   if (judge) { let n = 0; for (const p of S.pops) if (!p.judge) S.pops[n++] = p; S.pops.length = n; }
   const half = text.length * size * .28;
@@ -395,12 +397,13 @@ function pop(text, x, y, c, size, judge, bark) {
     if (dir < 0 && y + dir * size < 110 + size) dir = 1.05;
     y += dir * size;
   }
-  S.pops.push({text, x, y, c, size, life: judge ? .7 : clamp(.8 + .07 * text.length, 1.4, 3.2), judge, rise: bark ? 8 : 34});
+  S.pops.push({text, x, y, c, size, life: judge ? .7 : clamp(.8 + .07 * text.length, 1.4, 3.2), judge, rise: bark ? 8 : judge ? 3 : 34, bark: bark === true});
 }
+const JUDGE_Y = 513;
 // A story bark (narrative 3.4, the words from STORY.text.pops): in the band of sky under the HUD at the moment's x, not
-// over the warship, and inked for the hour: dark by day, parchment against the dusk. BARK_Y is world y: under a focus
-// zoom (1.09, camera clamped) its line still lies between the HUD panels and the warship's hull; x within BARK_X0 ..
-// BARK_X1 stays on screen under that zoom.
+// over the warship, in dark ink at every hour (the HUD lays a parchment ribbon under p.bark pops). BARK_Y is world y:
+// under a focus zoom (1.09, camera clamped) its line still lies between the HUD panels and the warship's hull; x within
+// BARK_X0 .. BARK_X1 stays on screen under that zoom.
 const BARK_Y = 165, BARK_X0 = 110, BARK_X1 = 1170;
-function bark(text, x, size) { pop(text, x, BARK_Y, S.mix < 1.5 ? '#2b1a0c' : '#fff4d4', size, false, true); }
+function bark(text, x, size) { pop(text, x, BARK_Y, '#2b1a0c', size, false, true); }
 function burst(x, y, c, n) { for (let i = 0; i < n; i++) { const a = rand(0, Math.PI * 2), v = rand(60, 220); S.parts.push({type: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, .6), max: .6, size: rand(2, 4), c}); } }
