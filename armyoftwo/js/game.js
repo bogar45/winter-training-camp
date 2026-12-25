@@ -282,12 +282,14 @@ function update(dt) {
     // the frame's own latency all past). A note whose whole window lay in a frozen picture is forgiven (st 3: no sour
     // note, the combo stays).
     const late = GOOD + Math.max(0, Settings.inputOffset()) + VIS_LAT / 1000;
+    // what a miss costs the militia meter and how fast it drains, per difficulty (contract note 12; defaults 3.5 and 2)
+    const DF = DIFFS[S.diff] || DIFFS.recruit, missCost = DF.meterMiss != null ? DF.meterMiss : 3.5, drain = DF.meterDecay != null ? DF.meterDecay : 2;
     for (let i = S.ni; i < S.notes.length; i++) {
       const n = S.notes[i];
       if (n.t > t - late) break;
       if (n.st !== 0) continue;
       if (n.t - GOOD >= graceFrom && n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
-      n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; meterLoss(3.5);
+      n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; meterLoss(missCost);
       pop('Miss', S.sisX, JUDGE_Y, '#d9c7a6', 22, true);
       if (A) sour(A.currentTime);
     }
@@ -295,7 +297,7 @@ function update(dt) {
     // spawns
     for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane, s.boss); }
     // a full meter holds (meterLoss), and none drains while the Grand Huzzah rings (S.huzzahT)
-    if (!hold && S.meter < 99 && !(S.huzzahT > 0)) S.meter = Math.max(0, S.meter - dt * 2);
+    if (!hold && S.meter < 99 && !(S.huzzahT > 0)) S.meter = Math.max(0, S.meter - dt * drain);
     S.stats.maxMen = Math.max(S.stats.maxMen, Math.round(S.meter * 9.5));
   } else {
     // out of a round (its end, a quit from the pause card, a card): silence what the band had queued
