@@ -86,7 +86,7 @@ function fgRimK(m) { const u = clamp((1.5 - m) / .35, 0, 1); return u * u * (3 -
 function fgGlowK(m) { const a = clamp((m - 1.5) / .4, 0, 1), b = clamp((3 - m) / .5, 0, 1); return a * a * (3 - 2 * a) * b * b * (3 - 2 * b); }
 const FIG_KCON = '#1c0f08', FIG_KCONA = 1, FIG_KHAIR = .3;
 // The ghosts' rim tone per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk; by day near
-// white, as only a rim lighter than the sand reads on it), for the rim inside the phantom's outline (fgGhostCell).
+// white, as only a rim lighter than the sand reads on it), for the rim inside the phantom's outline (fgGhostPaint).
 const FIG_GRIM = ['#fff6e0', '#ffe6c0', '#f2f0fa', '#e8f0ff'];
 // Point tone set ts at light L (a LIGHT row or Art.light()), state st blended by f toward st + 1.
 function fgLight(ts, L, st, f, sep, gh, key) {
@@ -557,7 +557,7 @@ function fgOutfit(type, seed) {
 // mask: the part kinds to paint (bit per kind); lay: the hero layers' live pass (fgLayerBlit draws the cached parts);
 // flat: bands flushed as the shade tone of flatM (the material being drawn). kr: the key rim of the playing pair (only
 // drawSister sets it), krW its width in rig units; kcW, the width of their dusk contour's stroke (fgKContour). gcell: a
-// ghost's atlas cell is being painted (fgGhostCell).
+// ghost's atlas cell is being painted (fgGhostPaint).
 const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25, kcW: 3, gcell: 0};
 const FIG_PK = new Int8Array(16), FIG_PD = new Float32Array(16);
 let FIG_PN = 0;
@@ -1824,6 +1824,9 @@ let FIG_CN = 0;
 const FIG_PAGES = [];                // {name, lv, shelfY, shelfH, x, n, build, cv: [4], st: [4]}
 const FIG_CVI = new WeakMap();       // page canvas -> {p, s, f: Uint8Array} (which cells are painted in it)
 const FIG_AT = {stamp: -1, t: -1, left: 0, painted: 0, drawn: 0, forced: 0, ci: -1, frame: 0};
+// The phantom cell painted last per facing and size (facing * 5 + size; -1: none): a stand-in for another phantom
+// whose own cell waits for the paint budget (drawFigureSprite), drawn as a cell is, so it looks as cells do.
+const FIG_GLAST = new Int16Array(10).fill(-1);
 function figureSprite(type, pose, frame, seed, view, hBucket) {
   const ti = FIG_TYPES.indexOf(type), pi = FIG_POSES.indexOf(pose), v = view === 'back' ? 1 : view === 'side' ? 2 : 0, hb = hBucket > 1.5 ? 1 : 0;
   const key = (((((ti + 1) * 32 + pi + 1) * 8 + (frame & 7)) * 16 + (seed & 15)) * 3 + v) * 2 + hb;
@@ -1853,7 +1856,7 @@ function fgAtTick() {
 // All cells taken (a very long session): start the atlas afresh; cells are painted again on demand.
 function fgAtlasReset() {
   for (const s of FIG_SPR.values()) { s.cells.fill(-1); s.cv = null; }
-  FIG_CN = 0; FIG_PAGES.length = 0; FC_SPR.fill(null);
+  FIG_CN = 0; FIG_PAGES.length = 0; FC_SPR.fill(null); FIG_GLAST.fill(-1);
   Art.cache.invalidate('crew:');
 }
 // The page used longest ago (not this frame), emptied for reuse: its cells are forgotten and painted again when next
@@ -1870,14 +1873,11 @@ function fgRecyclePage() {
   const pg = FIG_PAGES[best]; Art.cache.invalidate(pg.name); pg.cv.fill(null); pg.stamp.fill(-1);
   return best;
 }
-// The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages);
-// -2 when the figure is too big for a page at that size, -3 when all 16 pages are in use this frame.
-function fgCellFor(s, fi, lv) {
-  const slot = fi * 5 + lv; let ci = s.cells[slot];
-  if (ci !== -1) return ci;
-  if (FIG_CN >= FIG_CMAX) fgAtlasReset();
-  fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, fi ? -1 : 1, -1, 0, 0);
-  // bounds of everything drawn, in rig units
+// The bounds of everything the figure set up last (fgSetup) draws, in rig units, with a margin (wider for a ghost, for
+// its rim, at H device px tall): FIG_BB = x0, y0, x1, y1, and where its bayonet glints (gx, gy; 0, 0 without one).
+const FIG_BB = new Float64Array(6);
+function fgRigBounds(ghost, H) {
+  const B = FIG_BB;
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (let i = 0; i < 22; i++) {
     if ((i === FJ_IA || i === FJ_IB || i === FJ_IC) && !FR.item) continue;
@@ -1898,8 +1898,18 @@ function fgCellFor(s, fi, lv) {
     gx = FX[FJ_IB] + dx / d * (FR.item === FIG_IT.musket ? 18 : 0); gy = FY[FJ_IB] + dy / d * (FR.item === FIG_IT.musket ? 18 : 0);
   }
   if (FR.item === FIG_IT.drum) { x0 = Math.min(x0, FX[FJ_DRM] - hh); x1 = Math.max(x1, FX[FJ_DRM] + hh); y1 = Math.max(y1, FY[FJ_DRM] + hh); }
-  const mg = s.ghost ? 3 + 4.5 / Math.max(.17, FIG_LV[lv] / 100) : 3;
-  x0 -= mg; x1 += mg; y0 -= mg; y1 = Math.max(y1, 4) + mg - 1;
+  const mg = ghost ? 3 + 4.5 / Math.max(.17, H / 100) : 3;
+  B[0] = x0 - mg; B[1] = y0 - mg; B[2] = x1 + mg; B[3] = Math.max(y1, 4) + mg - 1; B[4] = gx; B[5] = gy;
+}
+// The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages);
+// -2 when the figure is too big for a page at that size, -3 when all 16 pages are in use this frame.
+function fgCellFor(s, fi, lv) {
+  const slot = fi * 5 + lv; let ci = s.cells[slot];
+  if (ci !== -1) return ci;
+  if (FIG_CN >= FIG_CMAX) fgAtlasReset();
+  fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, fi ? -1 : 1, -1, 0, 0);
+  fgRigBounds(s.ghost, FIG_LV[lv]);
+  const x0 = FIG_BB[0], y0 = FIG_BB[1], x1 = FIG_BB[2], y1 = FIG_BB[3], gx = FIG_BB[4], gy = FIG_BB[5];
   const H = FIG_LV[lv], k = H / 100, w = Math.ceil((x1 - x0) * k) + 2, h = Math.ceil((y1 - y0) * k) + 2;
   if (w > FIG_PW || h > FIG_PH) { s.cells[slot] = -2; return -2; }   // too big for a page at this size (never clipped)
   // shelf packing among this size's pages
@@ -1949,7 +1959,8 @@ function fgPaintCell(ci, cv, st) {
   const O = fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, FC_FACE[ci], -1, 0, 0);
   FIG_TS = fgStateTS(st, s.ghost); FG.t = 1.1 + s.seed; FG.ghost = s.ghost; FG.atlas = 1;
   fgLod(FIG_LV[FC_LV[ci]]);
-  if (s.ghost) fgGhostCell(g, O, st, k, ci); else fgPaint(g, FR, O);
+  if (s.ghost) { fgGhostPaint(g, O, st, k, sx, sy, FC_SW[ci], FC_SH[ci], FC_AX[ci], FC_AY[ci], 1); FIG_GLAST[(FC_FACE[ci] === -1 ? 5 : 0) + FC_LV[ci]] = ci; }
+  else fgPaint(g, FR, O);
   FG.atlas = 0;
   g.restore();
   FIG_AT.painted++; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
@@ -1969,14 +1980,16 @@ function fgPaintCell(ci, cv, st) {
 // sand would only thin the dark shape), by moonlight by the knees, the edge that shows the phantom on the dark sand.
 // Its width is FIG_GRX device px per light or FIG_GRU rig units, the larger (about 1.4 px in play, wider on the bigger
 // cells of DPR 2 and the close shots). The gradients are made at the first cell (per light) and kept: in rig units, the
-// same for every cell and page. FIG_GSPA: the key side's strength per light.
+// same for every cell and page. FIG_GSPA: the key side's strength per light. fgGhostPaint paints the phantom set up
+// last (fgSetup) into the w x h rectangle at (sx, sy) of g's canvas, g's transform already in rig units at k device px
+// a unit with the rig's origin at (sx + ax, sy + ay); full 0: its silhouette, one fill in its coat's tone, stands in
+// for the painted figure (fgGhostLive, while its cell waits for the paint budget).
 const FIG_GVEIL = .7, FIG_GVEILS = 'rgba(0,0,0,.7)', FIG_GRX = [1.4, 1.4, 1.4, 1.5], FIG_GRU = 2.6, FIG_GRY = .45;
 const FIG_GRIMB = [-52, -52, -52, -10], FIG_GRIMM = [.45, .45, .45, .55], FIG_GSPA = [.6, .6, .6, .45];
 const FIG_GRIMG = [null, null, null, null], FIG_GSPL = [null, null, null, null], FIG_GSCR = {cv: null, g: null};
 let FIG_GFADE = null;
-function fgGhostCell(g, O, st, k, ci) {
-  const w = FC_SW[ci], h = FC_SH[ci], sx = FC_SX[ci], sy = FC_SY[ci], R = FIG_GSCR, x0 = -FC_AX[ci] / k, y0 = -FC_AY[ci] / k;
-  const rw = Math.max(FIG_GRX[st], FIG_GRU * k);
+function fgGhostPaint(g, O, st, k, sx, sy, w, h, ax, ay, full) {
+  const R = FIG_GSCR, x0 = -ax / k, y0 = -ay / k, rw = Math.max(FIG_GRX[st], FIG_GRU * k);
   if (!FIG_GRIMG[st]) {
     const gr = FIG_GRIMG[st] = g.createLinearGradient(0, -78, 0, FIG_GRIMB[st]), lt = st === 3 ? FIG_GRIM[3] : FIG_GHOSTC[st * 2 + 1], dk = FIG_GHOSTC[st * 2], sp = FIG_GSPL[st] = g.createLinearGradient(-13, 0, 13, 0);
     gr.addColorStop(0, FIG_GRIM[st]); gr.addColorStop(.5, rgba(FIG_GRIM[st], FIG_GRIMM[st])); gr.addColorStop(1, rgba(FIG_GRIM[st], 0));
@@ -1985,11 +1998,15 @@ function fgGhostCell(g, O, st, k, ci) {
   }
   if (!R.cv) { R.cv = document.createElement('canvas'); R.g = R.cv.getContext('2d'); }
   if (R.cv.width < w || R.cv.height < h) { R.cv.width = Math.max(R.cv.width, w); R.cv.height = Math.max(R.cv.height, h); }
-  FG.gcell = 1; fgPaint(g, FR, O); FG.gcell = 0;
+  if (full) { FG.gcell = 1; fgPaint(g, FR, O); FG.gcell = 0; }
+  else {                                                              // the stand-in: its silhouette, limbs fattened by a stroke
+    g.fillStyle = g.strokeStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); g.lineWidth = 3.2; g.lineJoin = 'round';
+    fgSilhouette(g); g.fill(); g.stroke();
+  }
   const r = R.g, src = g.canvas;
   r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'source-over'; r.clearRect(0, 0, w, h);
   r.drawImage(src, sx, sy, w, h, 0, 0, w, h);
-  r.setTransform(k, 0, 0, k, FC_AX[ci], FC_AY[ci]); r.globalCompositeOperation = 'source-in'; r.fillStyle = FIG_GRIMG[st]; r.fillRect(x0, y0, w / k, h / k);
+  r.setTransform(k, 0, 0, k, ax, ay); r.globalCompositeOperation = 'source-in'; r.fillStyle = FIG_GRIMG[st]; r.fillRect(x0, y0, w / k, h / k);
   r.setTransform(1, 0, 0, 1, 0, 0); r.globalCompositeOperation = 'destination-out'; r.drawImage(src, sx, sy, w, h, -rw, rw * FIG_GRY, w, h);
   r.globalCompositeOperation = 'source-over';
   g.globalCompositeOperation = 'source-atop'; g.fillStyle = FIG_GSPL[st]; g.fillRect(x0, y0, w / k, h / k);
@@ -2036,7 +2053,9 @@ function fgCellAny(ci, st) { return fgCellPeek(ci, st) || fgCellStale(ci); }
 // units. Extra, optional: k, the device px per unit of the current transform (default: this frame's camera, right in
 // world space; pass it inside a scaled ship or boat transform). A cell not painted yet is drawn from what is: the same
 // cell in another light, a neighbouring size, another frame of the same pose, the standing frame; at most two are
-// painted at once each frame; past that a flat silhouette stands in for a frame or two. Too big for a page: drawn live.
+// painted at once each frame; past that a flat silhouette stands in for a frame or two (a phantom: another phantom's
+// cell of its facing and size, else its silhouette in its cell's light, rim and veil). No cell (too big for a page, or
+// every page in use this frame): drawn live (a phantom as its cell would show it).
 function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
   if (!spr || !spr.cells || !(alpha > 0) || !(h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   fgAtTick();
@@ -2060,7 +2079,11 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
       const c2 = s2.cells[fi * 5 + lv]; if (c2 >= 0) { const cv = fgCellAny(c2, st); if (cv) { ci = c2; cvA = cv; } }
     }
     if (!cvA && FIG_AT.forced < 2) { FIG_AT.forced++; ci = spr.cells[fi * 5 + lv]; cvA = fgCellCanvas(ci, st, true); }
-    if (!cvA) { fgSilSprite(c, spr, x, y, h, alpha, face); return; }
+    for (let d = 0; d <= 2 && !cvA && spr.ghost; d++) {               // a phantom: another phantom's cell, this facing and size
+      const l2 = d === 0 ? lv : d === 1 ? lv - 1 : lv + 1; if (l2 < 0 || l2 > maxLv) continue;
+      const c2 = FIG_GLAST[fi * 5 + l2]; if (c2 >= 0 && FC_SPR[c2] && FC_SPR[c2].ghost) { const cv = fgCellAny(c2, st); if (cv) { ci = c2; cvA = cv; } }
+    }
+    if (!cvA) { fgSilSprite(c, spr, x, y, h, alpha, face, k); return; }
   }
   fgSprFields(spr, ci, cvA); FIG_AT.ci = ci; FIG_PAGES[FC_PAGE[ci]].used = FIG_AT.frame;
   const ga = c.globalAlpha;
@@ -2072,20 +2095,45 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
   c.globalAlpha = ga;
   FIG_AT.drawn++;
 }
-// The live drawing of a handle too big for a page: the same figure, painted in place.
+// The live drawing of a handle with no cell (too big for a page, or every page in use this frame): the same figure,
+// painted in place; a phantom as its cell would show it (fgGhostLive).
 function fgLiveSprite(c, spr, x, y, h, alpha, face, k) {
   const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
-  FIG_TS = fgLiveTS(0, spr.ghost); FG.t = 1.1 + spr.seed; FG.ghost = spr.ghost; fgLod(h * k);
-  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= spr.ghost ? alpha * FIG_GVEIL : alpha; fgPaint(c, FR, O); c.restore();
-  FIG_AT.ci = -1;
+  FG.t = 1.1 + spr.seed; FG.ghost = spr.ghost; fgLod(h * k); FIG_AT.ci = -1;
+  if (spr.ghost) { fgGhostLive(c, O, x, y, h, alpha, k, 1); return; }
+  FIG_TS = fgLiveTS(0, 0);
+  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha; fgPaint(c, FR, O); c.restore();
 }
-// A flat silhouette in the figure's coat tone, while its cell waits for the paint budget (one fill).
-function fgSilSprite(c, spr, x, y, h, alpha, face) {
+// A flat silhouette in the figure's coat tone, while its cell waits for the paint budget (one fill); a phantom's in its
+// cell's light, rim, veil and faded feet (fgGhostLive, 12 calls), when no other phantom's cell can stand in.
+function fgSilSprite(c, spr, x, y, h, alpha, face, k) {
   const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
-  FIG_TS = fgLiveTS(0, spr.ghost);
-  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= spr.ghost ? alpha * FIG_GVEIL : alpha;
-  c.fillStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); c.beginPath(); fgSilhouette(c); c.fill(); c.restore();
   FIG_AT.ci = -1;
+  if (spr.ghost) { FG.t = 1.1 + spr.seed; FG.ghost = 1; fgLod(h * k); fgGhostLive(c, O, x, y, h, alpha, k, 0); return; }
+  FIG_TS = fgLiveTS(0, 0);
+  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha;
+  c.fillStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); c.beginPath(); fgSilhouette(c); c.fill(); c.restore();
+}
+// A phantom set up last (fgSetup, outfit O) with its feet at (x, y), h tall, at k device px a unit of c's transform,
+// painted as its atlas cell would be (fgGhostPaint; full 0: its silhouette for its body) into a scratch canvas
+// (FIG_GLV, one, grown as needed) at the light state its cell would show (the nearer one in a blend), then drawn at
+// alpha, as drawFigureSprite draws a cell. At most FIG_GLVM device px tall (larger, it is painted smaller and scaled).
+const FIG_GLV = {cv: null, g: null}, FIG_GLVM = 1024;
+function fgGhostLive(c, O, x, y, h, alpha, k, full) {
+  const q = Art.light().mix, a = Math.min(3, Math.floor(q)), st = q - a >= .5 && a < 3 ? a + 1 : a;
+  fgRigBounds(1, h * k);
+  const B = FIG_BB, x0 = B[0], y0 = B[1], dk = Math.min(h * k / 100, FIG_GLVM / (B[3] - y0));
+  const W = Math.ceil((B[2] - x0) * dk) + 2, H = Math.ceil((B[3] - y0) * dk) + 2, ax = 1 - x0 * dk, ay = 1 - y0 * dk, L = FIG_GLV;
+  if (!L.cv) { L.cv = document.createElement('canvas'); L.g = L.cv.getContext('2d'); }
+  if (L.cv.width < W || L.cv.height < H) { L.cv.width = Math.max(L.cv.width, W); L.cv.height = Math.max(L.cv.height, H); }
+  const g = L.g;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+  g.setTransform(dk, 0, 0, dk, ax, ay);
+  FIG_TS = fgStateTS(st, 1); FG.atlas = 1;
+  fgGhostPaint(g, O, st, dk, 0, 0, W, H, ax, ay, full);
+  FG.atlas = 0; g.setTransform(1, 0, 0, 1, 0, 0);
+  const u = h / (100 * dk), ga = c.globalAlpha;
+  c.globalAlpha = ga * alpha; c.drawImage(L.cv, 0, 0, W, H, x - ax * u, y - ay * u, W * u, H * u); c.globalAlpha = ga;
 }
 // figurePrewarm(spr, dp, face, st): paint ahead (within the frame's budget) the cell of handle spr for a standing height
 // of dp device px, facing face, at light state st (default the current one), without drawing it. True once painted.
