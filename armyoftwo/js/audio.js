@@ -289,6 +289,39 @@ function gull(when, dest) {
     o.start(t0); l.start(t0); o.stop(t0 + .22); l.stop(t0 + .22);
   }
 }
+// The Grand Huzzah's cheer: a crowd of men shouting the period cry "huz-ZAY!" (bible 10.3; vowel 'ah' gives
+// "huz-ZAH"). Seven sawtooth voices at 160-260 Hz, each a little detuned and late (up to 120 ms), rise 10% in pitch
+// over .4 s and fall back a little; two band-pass formants glide from the "huz" vowel into the "ZAY" one, a little
+// of the bare voices gives them chest, and noise makes their breath, the h and the buzz of the z.
+const CHEER_F = {ay: [[620, 480, 400], [1200, 1900, 2150]], ah: [[560, 700, 760], [1450, 1250, 1150]]};
+function huzzahCheer(when, dest, vowel = 'ay', gain = .12) {
+  const out = A.createGain(); out.gain.value = 1; out.connect(dest || master);
+  const bus = A.createGain(), F = CHEER_F[vowel] || CHEER_F.ay;
+  for (let k = 0; k < 2; k++) {
+    const bp = A.createBiquadFilter(), g = A.createGain();
+    bp.type = 'bandpass'; bp.Q.value = k ? 6 : 4;
+    bp.frequency.setValueAtTime(F[k][0], when); bp.frequency.setValueAtTime(F[k][0], when + .13);
+    bp.frequency.linearRampToValueAtTime(F[k][1], when + .3); bp.frequency.linearRampToValueAtTime(F[k][2], when + 1);
+    g.gain.value = k ? 3.9 : 5.3;
+    bus.connect(bp); bp.connect(g); g.connect(out);
+  }
+  const chest = A.createBiquadFilter(), cg = A.createGain(); chest.type = 'lowpass'; chest.frequency.value = 380; cg.gain.value = .6;
+  bus.connect(chest); chest.connect(cg); cg.connect(out);
+  for (let i = 0; i < 7; i++) {
+    const t0 = when + arand() * .12, f0 = 160 + arand() * 100, v = gain / 7, o = A.createOscillator(), g = A.createGain();
+    o.type = 'sawtooth'; o.detune.value = (arand() - .5) * 30;
+    o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f0 * 1.1, t0 + .4); o.frequency.exponentialRampToValueAtTime(f0 * 1.04, t0 + 1);
+    g.gain.value = 0; g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(v * .7, t0 + .05);              // "huz"
+    g.gain.linearRampToValueAtTime(v * .35, t0 + .16);             // closing on the z
+    g.gain.linearRampToValueAtTime(v, t0 + .26);                   // "ZAY"
+    g.gain.setValueAtTime(v, t0 + .62); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.08);
+    o.connect(g); g.connect(bus); o.start(t0); o.stop(t0 + 1.12);
+  }
+  noise(when + .02, 1.05, 'lowpass', 3000, .5, gain * .2, .08, bus);       // breath through the same mouths
+  noise(when, .09, 'highpass', 1200, .7, gain * .25, .02, out);              // the h
+  noise(when + .13, .13, 'bandpass', 4800, 1.2, gain * .4, .015, out);       // the z
+}
 function sour(when, dest) {
   const o = A.createOscillator(); o.type = 'square';
   o.frequency.setValueAtTime(240, when); o.frequency.exponentialRampToValueAtTime(150, when + .12);

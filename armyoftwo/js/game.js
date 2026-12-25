@@ -70,7 +70,7 @@ function grandHuzzah() {
   // the meter keeps 15 (the men stay; the barges do not speed up at once, nor does the HUD warn, CT4)
   S.meter = 15; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
   // its own fanfare first, so the barges it routs play none of theirs
-  if (A) { gridFanfare([67, 71, 74, 79, 83, 86], .16, true); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
+  if (A) { gridFanfare([67, 71, 74, 79, 83, 86], .16, true); huzzahCheer(A.currentTime); boom(A.currentTime, .4, 60, .5); }
   for (const b of S.boats) if (b.st === 'row' && !b.story) { b.fear += .34 / b.tough; b.shiver = .8; if (b.fear >= 1) flee(b); }
   for (let i = 0; i < 4; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 60, life: 1.3, lane: 2, big: true});
   pop('Grand Huzzah!', W / 2, 280, '#ffe08a', 60);           // under the barks' line (BARK_Y), clear of the HUD
