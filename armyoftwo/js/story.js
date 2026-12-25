@@ -99,7 +99,7 @@ const STY = {
   hintT0: -99, lastPress: -99, askKey: false, seen: false,
   plateA: 0, caps: [], slate: null, slateT0: 0,
   fontGen: 0, fontSeen: -1, fellSC: false, F: {lab: [], bayX: [], bayW: 0},
-  fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null,
+  fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, paused: false, mc: null, geom: null
 };
 
@@ -304,7 +304,7 @@ function styReset() {
   STY_LAB.on = false; STY_IRIS.r = 250;
   STY.orders = []; STY.gens = []; STY.loops = []; STY.unhide = null; STY.slate = null; STY.slateT0 = 0; STY.caps = [];
   STY.plateA = 0; STY.hintT0 = STY.lastPress = -99; STY.fleeing = 0; STY.hadFlee = false; STY.fired = false;
-  STY.boomed = false; STY.gone = false; STY.door = false; STY.propsAt = null; STY.si = -1; STY.shot = null;
+  STY.boomed = false; STY.gone = false; STY.door = false; STY.propsAt = null; STY.propsTaken = false; STY.si = -1; STY.shot = null;
 }
 
 // C.2: the scene's enter options.
