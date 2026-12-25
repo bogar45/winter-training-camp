@@ -193,8 +193,11 @@ function show(html, actions, kind, focus) {
   Screens.guard = !kind ? 0 : k === 'done' ? Screens.GUARD_PLAY_MS : Screens.GUARD_MS;
   const h = card.querySelector('h1, h2');
   if (h) { h.id = 'card-h'; h.tabIndex = -1; card.setAttribute('aria-labelledby', 'card-h'); } else card.removeAttribute('aria-labelledby');
-  card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
-    b.blur();                                             // K1: a focused button must never take a later Space or Enter
+  card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', e => {
+    // K1: a focused button must never take a later Space or Enter. A difficulty pill pressed from the keyboard (Enter
+    // or Space: a click with no pointer, detail 0) keeps the focus, so Tab goes on to the next control; pressed with a
+    // mouse or a finger it lets go, so Enter still sounds the alarm.
+    if (!(e.detail === 0 && b.classList.contains('pill'))) b.blur();
     if (overlay.classList.contains('hide')) return;       // a second click while the card fades out does nothing
     if (performance.now() - Screens.shownAt < Screens.guard) return;   // a press left over from play or a scene
     if (!S.paused) initAudio();                           // a paused round's cards keep the music silent (Resume wakes it)
