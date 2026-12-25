@@ -316,11 +316,18 @@ function update(dt) {
 }
 
 // A text pop in world space (drawn by W5). judge: a timing word, which replaces the previous one. Long words are
-// kept inside the screen.
+// kept inside the screen, and a word that would land on another one still showing (two barges turning back at once)
+// goes a line higher.
 function pop(text, x, y, c, size, judge) {
   if (judge) { let n = 0; for (const p of S.pops) if (!p.judge) S.pops[n++] = p; S.pops.length = n; }
   const half = text.length * size * .28;
   if (half * 2 < W - 20) x = clamp(x, half + 10, W - half - 10);
+  if (!judge) for (let k = 0; k < 3; k++) {
+    let hit = false;
+    for (const p of S.pops) if (!p.judge && Math.abs(p.y - y) < (p.size + size) * .45 && Math.abs(p.x - x) < half + p.text.length * p.size * .28) { hit = true; break; }
+    if (!hit) break;
+    y -= size * 1.05;
+  }
   S.pops.push({text, x, y, c, size, life: judge ? .7 : 1.4, judge});
 }
 function burst(x, y, c, n) { for (let i = 0; i < n; i++) { const a = rand(0, Math.PI * 2), v = rand(60, 220); S.parts.push({type: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, .6), max: .6, size: rand(2, 4), c}); } }
