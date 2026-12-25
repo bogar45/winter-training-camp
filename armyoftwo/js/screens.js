@@ -344,6 +344,7 @@ function gazette(won) {
 // the "What Really Happened?" card, Back returns here with the replay button focused, so Enter goes on to a new game.
 function victory() {
   S.mode = 'between';   // called as the epilogue's onDone: never leave the game in 'story' (contracts.md B.9)
+  S.mixTarget = 3;      // the epilogue ends at night: keep the night sky behind the card (S.round would ease it to dusk)
   const V = STORY.text.victory, rec = saveBest(), st = S.stats, saved = Screens.saved();
   const hits = st.perfect + st.good, acc = Math.round(100 * hits / Math.max(1, hits + st.miss));
   const html = `<div class="bd">
