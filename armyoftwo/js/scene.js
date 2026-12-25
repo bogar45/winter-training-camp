@@ -1103,9 +1103,9 @@ const Scene2D = (() => {
     c.globalAlpha = ga * a * (.4 + .6 * up); c.drawImage(MOON.glow, x - GR, HZ - 10 - GR, 2 * GR, 2 * GR);
     c.save(); c.beginPath(); c.rect(x - hc, y - hc, 2 * hc, HZ - (y - hc)); c.clip();
     c.globalAlpha = ga * a * up; c.drawImage(MOON.halo, x - HR, y - HR, 2 * HR, 2 * HR);
-    // the disc, clipped at the horizon: amber when it rises, pale gold by y1; the 5% dark limb upper left
+    // the disc, clipped at the horizon: amber when it rises, pale gold by y1; the 5% dark limb upper right
     c.globalAlpha = ga * a; c.fillStyle = col; c.beginPath(); c.arc(x, y, R, 0, TAU); c.fill(); c.clip();
-    c.globalAlpha = ga * a * .26; c.fillStyle = '#9a7464'; c.beginPath(); c.arc(x, y, R + s, 0, TAU); c.arc(x + 1.5 * s, y + 1.5 * s, R + .4 * s, 0, TAU); c.fill('evenodd');
+    c.globalAlpha = ga * a * .26; c.fillStyle = '#9a7464'; c.beginPath(); c.arc(x, y, R + s, 0, TAU); c.arc(x - 1.5 * s, y + 1.5 * s, R + .4 * s, 0, TAU); c.fill('evenodd');
     c.globalAlpha = ga * a * .13; c.fillStyle = '#7a5a48'; c.beginPath();
     c.moveTo(x + 11 * s, y - 6 * s); c.ellipse(x + 4 * s, y - 6 * s, 7 * s, 5 * s, .5, 0, TAU); c.moveTo(x + s, y + 6 * s); c.ellipse(x - 5 * s, y + 6 * s, 6 * s, 4.5 * s, -.3, 0, TAU);
     c.moveTo(x + 12 * s, y + 8 * s); c.ellipse(x + 8 * s, y + 8 * s, 4 * s, 3.4 * s, 0, 0, TAU); c.moveTo(x - 5.5 * s, y - 4 * s); c.ellipse(x - 9 * s, y - 4 * s, 3.5 * s, 3 * s, .2, 0, TAU);
