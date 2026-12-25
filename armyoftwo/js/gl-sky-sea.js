@@ -13,7 +13,8 @@
    per device pixel); SkySea.error says why WebGL was given up ('' while it is fine); SkySea.canvas is the offscreen
    canvas; SkySea.prepare() finishes start-up at once and skips the fade-in (for tests and captures that stop the
    frame loop; normally start-up runs in slices, see below); SkySea.stats holds the last frame's sizes and the
-   start-up cost (initMs in total, sliceMs for the longest slice).
+   start-up cost (initMs in total, sliceMs for the longest slice). After the sky and sea it draws the surf, swash and
+   wet sand with the 2D painter's own routine (Scene2D.surf in scene.js), so both paths share them.
    Test switches: ?gl=0 never creates a WebGL context. ?gl=1 keeps WebGL even with a software renderer and disables
    the 2D comparison. ?glq=0.6 fixes the resolution scale (and disables the tuner). ?glmp=1 rounds the shaders'
    coordinates to half floats, to preview GPUs without highp fragment shaders.
@@ -22,7 +23,8 @@
    The noise and cloud textures (about 1.6 MB, from fixed seeds) are generated in 13 slices (about 130 ms in all on a
    desktop, 20 ms at most per slice), from setTimeout and from draw(), while the shaders compile (in the background
    where KHR_parallel_shader_compile exists; otherwise their status is only asked for after the textures are done). Until then draw() paints a plain graded sky and sea in 2D (no sun disk); WebGL then fades in over half a
-   second. After a lost context is restored, WebGL fades in over the 2D painter the same way.
+   second. After a lost context is restored, WebGL fades in over the 2D painter the same way. Until then the 2D
+   painter (drawSky, drawSea) paints instead.
 
    TECHNIQUE
    WebGL 1, no extensions; fragment shaders work with mediump (fp16 on iOS) wherever coordinates are not involved,
@@ -56,21 +58,29 @@
    There is a 1.5 s cooldown after every change. If the frames are still slow at .35 for three windows, WebGL fades
    out and the 2D painter is timed for one window; if it is clearly faster (15%), WebGL is given up for the session
    (SkySea.error 'slow: ...'), otherwise WebGL fades back in (at most two such checks a session).
+   Settings.get('quality'): 'auto' as above; 'low' keeps the scale at .42 or below; 'high' starts at .85, never goes
+   below .6 and never gives WebGL up for the 2D painter. Settings.get('reducedMotion') slows the drift of the clouds,
+   the swell, the ripples and the twinkle to about a third.
 
    HISTORICAL LIGHTING
    The view looks east, out to sea, from the dunes at Cedar Point. In every round the sun is behind the viewer, in the
    west: there is no sun disk and no glitter path, the scene is front-lit, and the sea mirrors the eastern sky. After
-   sunset the eastern sky shows the Earth's shadow (grey-blue, on the horizon) with the Belt of Venus (rose) above it.
-   Clouds are lit from behind the viewer: warm faces at low sun, cooler shaded undersides; at dusk the low clouds
-   sink into the Earth's shadow first.
+   sunset the eastern sky shows the Earth's shadow (grey-blue, on the horizon) with the Belt of Venus (rose) above it;
+   past civil twilight (sun 4-9.5 degrees down) both merge into the night sky (PALETTES[3]), where the stars come out
+   from mix 2.3, highest first (S.stars, or Art.light().stars). The moon is drawn in 2D by drawMoon (scene.js).
+   Clouds are lit from behind the viewer: warm faces at low sun, cooler shaded undersides and flat bases; at dusk the
+   low clouds sink into the Earth's shadow first. Clouds and cirrus drift right, with the north wind (art-spec 1.6).
+   The twilight numbers come from Scene2D.skyParams (scene.js), which the 2D painter uses too.
 
    PALETTE FIELDS READ (colours are '#rrggbb'; a missing or malformed optional field falls back to its default)
      skyTop, skyMid, skyLow  sky gradient: top of the frame, ~40% up, just above the horizon haze   (required)
+     skyMidH       0..1      where skyMid is reached (sky height, 0 horizon, 1 top). Default .32
      glSkyTop, glSkyMid, glSkyLow  optional, this painter only: the eastern sky, when the palette's sky colours
                              describe the 2D fallback's western sunset (that painter has a sun disk; this one looks
                              east, away from the sun). Each falls back to skyTop, skyMid, skyLow
      seaFar, seaNear         water colour at the horizon and at the beach; reflections are mixed over it (required)
      cloud, cloudShade       sunlit and shadowed cloud colour                                    (required)
+     cloudBase     colour    the flat cloud bases. Default cloudShade
      dusk          0..1      0 afternoon, .45 golden hour, 1 dusk; every default below derives from it
      sunAz         degrees   sun azimuth from the view direction: 180 = straight behind the viewer, + = to the right.
                              Default 140 + 45*sqrt(dusk): 140 behind-right (south-west), 170 golden hour, 185 dusk
@@ -81,7 +91,8 @@
      cover         0..1      cloud cover (the covered fraction of the deck). Default .36 + .1*dusk
      wind          0..1      sea breeze: swell height, ripples, whitecaps and cloud drift speed (drift is integrated
                              over time, so a change of wind never makes the clouds jump). Default .55 - .2*dusk
-     stars         0..1      stars, only high in the sky. Default smoothstep(.62, 1, dusk)
+     night         0..1      0 by day and dusk, 1 at night (PALETTES[3]). Default clamp(S.mix - 2, 0, 1)
+     (stars are not a palette field: S.stars, or the LIGHT amount, Art.light().stars)
      cirrus        0..1      thin high cloud, gilded at low sun. Default .25 + .45*dusk
      shallow       colour    shallow water before the beach (y ~440..498). Default seaNear mixed with sea-green
 */
@@ -106,7 +117,7 @@ const SkySea = (() => {
   let dead = OFF, gl = null, glc = null, lost = false, ready = false, everReady = false;
   let progs = null, vbo = null, tex = null, fbs = null, extPar = null, maxVP = null;
   let capW = 0, capH = 0, overCap = 0, errRun = 0;
-  let alpha = 0, alphaTarget = 1, fadeT = 0, under = 'flat';
+  let alpha = 0, alphaTarget = 1, fadeT = 0;
 
   /* ---------------- shaders ---------------- */
   const VS = `attribute vec2 aPos;
@@ -148,26 +159,29 @@ uniform sampler2D uHash;         // random per texel (nearest)
 uniform sampler2D uCloud;        // cumulus clusters: r density, g height in the cloud (0 base, 1 top), b tone
 uniform vec4 uSkyTop;            // rgb; w first twinkle phase
 uniform vec4 uSkyMid;            // rgb; w second twinkle phase
-uniform vec4 uSkyLow;
+uniform vec4 uSkyLow;            // rgb; w the height where skyMid is reached
 uniform vec4 uHaze;
 uniform vec4 uBelt;
 uniform vec4 uShadow;
 uniform vec4 uCLit;
 uniform vec4 uCShade;
 uniform vec4 uCHigh;
+uniform vec4 uCBase;             // the flat cloud bases
 uniform vec4 uTwi;               // x belt, y Earth's shadow, z shadow top (height units), w antisolar azimuth
 uniform vec4 uCld;               // x cover threshold, y cloud lod bias (effective footprint), z cirrus, w horizon haze
 uniform HP vec4 uCOff;           // cloud drift (wrapped): xy main deck, zw detail
 uniform HP vec4 uCOff2;          // xy cirrus drift, zw brushwork drift
 uniform vec4 uLight;             // xy light direction on screen (y down), z directional shading, w stars
 
+// (scene.js skyAt is the same formula, for the 2D painter)
 vec3 skyGradient(HP vec2 w, float h) {
   float az = atan(float((w.x - MIDX) / FOC));
-  vec3 c = mix(uSkyLow.rgb, uSkyMid.rgb, smoothstep(-0.04, 0.46, h));
-  c = mix(c, uSkyTop.rgb, smoothstep(0.28, 1.06, h));
+  float m = uSkyLow.w;
+  vec3 c = mix(uSkyLow.rgb, uSkyMid.rgb, smoothstep(-0.04, m + 0.14, h));
+  c = mix(c, uSkyTop.rgb, smoothstep(m - 0.04, 1.06, h));
   float wedge = 0.62 + 0.38 * cos(az - uTwi.w);
   float hs = uTwi.z * (0.82 + 0.18 * wedge);
-  float belt = uTwi.x * wedge * smoothstep(hs - 0.03, hs + 0.09, h) * (1.0 - smoothstep(hs + 0.08, hs + 0.62, h));
+  float belt = uTwi.x * wedge * smoothstep(hs - 0.02, hs + 0.2, h) * (1.0 - smoothstep(hs + 0.3, hs + 0.56, h));
   c = mix(c, uBelt.rgb, belt);
   float shad = uTwi.y * (1.0 - smoothstep(hs - 0.035, hs + 0.03, h));
   c = mix(c, uShadow.rgb, shad);
@@ -201,7 +215,7 @@ vec4 cloudDeck(HP vec2 w, float h) {
   // the Earth's shadow takes the low clouds first
   float esh = uTwi.y * (1.0 - smoothstep(uTwi.z - 0.03, uTwi.z + 0.14, h));
   vec3 c = mix(uCShade.rgb, uCLit.rgb, lit * (1.0 - 0.85 * esh));
-  c = mix(c, uCShade.rgb, 0.4 * (1.0 - smoothstep(0.0, 0.35, a.g)));   // cooler, shaded bases
+  c = mix(c, uCBase.rgb, 0.55 * (1.0 - smoothstep(0.0, 0.35, a.g)));   // the flat, cooler bases
   c = mix(c, uShadow.rgb * (0.82 + 0.3 * lit), esh * 0.8) * (0.95 + 0.1 * a.b);
   return vec4(c, dens * smoothstep(0.0, 0.18, h) * 0.97);
 }
@@ -222,9 +236,11 @@ vec3 starLight(HP vec2 w, float h) {
   HP vec2 dd = (g - cell - (0.2 + 0.6 * r.xy)) * 23.0;
   float rad = max(0.6, 0.75 * float(uPix.y));
   float e = min(1.0, 1.1 / (rad * rad));                    // a sharp dot, whatever the buffer scale
-  float tw = 0.75 + 0.25 * sin(6.2832 * r.w + uSkyTop.w) * sin(6.2832 * r.z + uSkyMid.w);
-  float b = step(0.8, r.z) * (0.2 + 0.8 * r.w * r.w * r.w) * e * tw * exp(-float(min(dot(dd, dd), 400.0)) / (rad * rad));
-  return vec3(1.0, 0.96, 0.88) * b * uLight.w * smoothstep(0.45, 0.85, h);
+  float tw = 0.85 + 0.15 * sin(6.2832 * r.w + uSkyTop.w) * sin(6.2832 * r.z + uSkyMid.w);
+  float b = step(0.86, r.z) * (0.25 + 0.75 * r.w * r.w) * e * tw * exp(-float(min(dot(dd, dd), 400.0)) / (rad * rad));
+  // N12: about 70 above y 200, fewer and fainter low down; the highest come out first as uLight.w rises
+  float vis = clamp((uLight.w - (1.0 - h) * 0.9 + 0.05) / 0.3, 0.0, 1.0) * smoothstep(0.18, 0.28, h) * (0.6 + 0.4 * h);
+  return vec3(1.0, 0.96, 0.88) * b * vis;
 }
 
 void main() {
@@ -533,7 +549,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.DITHER);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
-  const SKY_U = ['uRect', 'uPix', 'uNoise', 'uHash', 'uCloud', 'uSkyTop', 'uSkyMid', 'uSkyLow', 'uHaze', 'uBelt', 'uShadow', 'uCLit', 'uCShade', 'uCHigh', 'uTwi', 'uCld', 'uCOff', 'uCOff2', 'uLight'];
+  const SKY_U = ['uRect', 'uPix', 'uNoise', 'uHash', 'uCloud', 'uSkyTop', 'uSkyMid', 'uSkyLow', 'uHaze', 'uBelt', 'uShadow', 'uCLit', 'uCShade', 'uCHigh', 'uCBase', 'uTwi', 'uCld', 'uCOff', 'uCOff2', 'uLight'];
   const SEA_U = ['uRect', 'uPix', 'uNoise', 'uWave', 'uEnv0', 'uEnv1', 'uEnv2', 'uEnv3', 'uSeaFar', 'uSeaNear', 'uShallow', 'uFoam', 'uSeaHaze', 'uPh', 'uROff', 'uNOff', 'uSea', 'uSun'];
   const BLUR_U = ['uRect', 'uSrc', 'uStep'];
   let waitCompile = false;
@@ -572,7 +588,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   }
   function becomeReady() {
     ready = true; capW = capH = 0;
-    alpha = 0; alphaTarget = 1; fadeT = performance.now(); under = everReady ? '2d' : 'flat'; everReady = true;
+    alpha = 0; alphaTarget = 1; fadeT = performance.now(); everReady = true;
     startT = lastT = winT = performance.now(); winN = winSum = 0; probe = 0; slowWins = 0; slowSum = 0;
     if (!FIXQ && !api.quality) { qi = (typeof devicePixelRatio === 'number' && devicePixelRatio >= 1.5) ? 2 : 3; }
     api.quality = FIXQ || QL[qi];
@@ -620,26 +636,19 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   const L = {};   // per-frame lighting values
 
   function lighting(P, t) {
-    const dusk = clamp(num(P.dusk, 0), 0, 1);
-    const sunAz = num(P.sunAz, 140 + 45 * Math.sqrt(dusk));
-    const sunEl = num(P.sunEl, dusk <= .45 ? 35 - 29 * dusk / .45 : 6 - 9 * (dusk - .45) / .55);
-    const cover = clamp(num(P.cover, .36 + .1 * dusk), 0, 1), wind = clamp(num(P.wind, .55 - .2 * dusk), 0, 1);
-    L.stars = clamp(num(P.stars, sstep(.62, 1, dusk)), 0, 1);
-    L.cirrus = clamp(num(P.cirrus, .25 + .45 * dusk), 0, 1);
+    Scene2D.skyParams(P, L);           // sun, twilight bands, haze strength, cover, wind, cirrus, night, stars
+    const dusk = L.dusk, sunAz = L.sunAz, sunEl = L.sunEl, cover = L.cover, wind = L.wind, mo = Scene2D.motion(), tm = t * mo;
     const az = sunAz * Math.PI / 180, el = sunEl * Math.PI / 180;
     L.sx = Math.cos(el) * Math.sin(az); L.sy = Math.sin(el); L.sz = Math.cos(el) * Math.cos(az);
     const ll = Math.hypot(L.sx, L.sy) || 1;
-    L.lx = L.sx / ll; L.ly = -L.sy / ll; L.dir = Math.min(1, ll * 1.25);
-    L.shadow = sstep(1.5, -2.5, sunEl); L.belt = .92 * sstep(7, -1.5, sunEl);
-    L.hs = Math.tan((Math.max(0, -sunEl) * 1.15 + .9) * Math.PI / 180) * FOC / HZ;
-    L.anti = (sunAz - 180) * Math.PI / 180;
+    L.lx = L.sx / ll; L.ly = -L.sy / ll; L.dir = Math.min(1, ll * 1.25) * (1 - L.night);
     // cover -> threshold through the measured distribution of the cloud potential
     const qx = clamp(1 - cover, 0, 1) * 32, qa = Math.floor(Math.min(31, qx));
     L.th = D.potQ[qa] + (D.potQ[qa + 1] - D.potQ[qa]) * (qx - qa);
     L.wind = wind; L.dusk = dusk; L.sunEl = sunEl;
     // colours
     L.top = col('skyTop', pick(P.glSkyTop, P.skyTop), '#3f78b8'); L.mid = col('skyMid', pick(P.glSkyMid, P.skyMid), '#8fbde0');
-    L.low = col('skyLow', pick(P.glSkyLow, P.skyLow), '#ebe6d2');
+    L.low = col('skyLow', pick(P.glSkyLow, P.skyLow), '#ebe6d2'); L.cb = col('cloudBase', P.cloudBase, P.cloudShade);
     L.far = col('seaFar', P.seaFar, '#5a93b0'); L.near = col('seaNear', P.seaNear, '#1d4f6e');
     L.cl = col('cloud', P.cloud, '#ffffff'); L.cs = col('cloudShade', P.cloudShade, '#c3d2e2');
     L.beltC = col('belt', P.belt, '#dfa4ad'); L.shadC = col('shadowBand', P.shadowBand, '#66709a');
@@ -651,15 +660,16 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     // Cloud drift is integrated (a change of wind changes the speed, never the position); a stall or a jump of the
     // clock moves the clouds by at most a tenth of a second. Everything else is a plain function of t, wrapped here
     // in double precision so the shaders only see small numbers.
-    const sp = .6 + wind;
-    if (!(driftT === driftT)) { drift[0] = fr(t * .0021 * sp); drift[1] = fr(t * .0006); drift[2] = fr(t * .0034 * sp); drift[3] = fr(-t * .0011); }
-    else { const dt = clamp(t - driftT, 0, .1); drift[0] = fr(drift[0] + dt * .0021 * sp); drift[1] = fr(drift[1] + dt * .0006); drift[2] = fr(drift[2] + dt * .0034 * sp); drift[3] = fr(drift[3] - dt * .0011); }
+    // The deck moves right (a decreasing texture offset): about 1.5 px/s near the horizon, 3 px/s at the top.
+    const sp = (.6 + wind) / 1.15 * mo;
+    if (!(driftT === driftT)) { drift[0] = fr(-t * .0018 * sp); drift[1] = fr(t * .00015 * mo); drift[2] = fr(-t * .0026 * sp); drift[3] = fr(-t * .0011 * mo); }
+    else { const dt = clamp(t - driftT, 0, .1); drift[0] = fr(drift[0] - dt * .0018 * sp); drift[1] = fr(drift[1] + dt * .00015 * mo); drift[2] = fr(drift[2] - dt * .0026 * sp); drift[3] = fr(drift[3] - dt * .0011 * mo); }
     driftT = t;
-    L.ci0 = fr(t * .0016); L.ci1 = fr(t * .0004); L.br0 = fr(t * .0007);
-    L.tw0 = (t * 1.9) % TAU; L.tw1 = (t * 3.1) % TAU;
-    L.r0 = fr(t * .013); L.r1 = fr(-t * .047); L.r2 = fr(-t * .021); L.r3 = fr(-t * .062);
-    L.n0 = fr(t * .0045); L.n1 = fr(-t * .021); L.n2 = fr(t * .0019); L.n3 = fr(-t * .0042);
-    for (let i = 0; i < NSW; i++) { const s = SWELL[i]; phU[i] = (s.ph0 + (s.om * t) % TAU) % TAU; }
+    L.ci0 = fr(-tm * .0012); L.ci1 = fr(tm * .0004); L.br0 = fr(tm * .0007);
+    L.tw0 = (tm * 1.9) % TAU; L.tw1 = (tm * 3.1) % TAU;
+    L.r0 = fr(-tm * .02); L.r1 = fr(tm * .03); L.r2 = fr(-tm * .03); L.r3 = fr(tm * .04);
+    L.n0 = fr(tm * .0045); L.n1 = fr(-tm * .021); L.n2 = fr(-tm * .0025); L.n3 = fr(-tm * .0042);
+    for (let i = 0; i < NSW; i++) { const s = SWELL[i]; phU[i] = (s.ph0 + (s.om * tm) % TAU) % TAU; }
     L.swell = .45 + wind * 1.1;
   }
 
@@ -668,6 +678,16 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   let ceilIdx = QL.length - 1, ceilUntil = 0, ceilWait = 30000, riseT = -1e9, startT = 0;
   let probe = 0, probes = 0, probeAfter = 0, glMean = 0;    // probe: 0 off, 1 fading out, 2 timing the 2D painter, 3 fading in
   function newWindow(now) { winN = 0; winSum = 0; winT = now; }
+  // Settings.get('quality'): the range of levels the tuner may use (R11)
+  let qMode = 'auto', qLo = 0, qHi = QL.length - 1;
+  function qualityMode() {
+    const v = Settings.get('quality'), m = v === 'low' || v === 'high' ? v : 'auto';
+    if (m !== qMode) {
+      qMode = m; qLo = m === 'high' ? 3 : 0; qHi = m === 'low' ? 1 : QL.length - 1;
+      if (m === 'high' && qi < 5) qi = 5;
+      qi = Math.max(qLo, Math.min(qHi, qi)); api.quality = FIXQ || QL[qi]; coolUntil = 0;
+    }
+  }
   function tune(now) {
     if (FIXQ) return;
     const dt = now - lastT; lastT = now;
@@ -678,23 +698,23 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     if (probe === 2) {              // the 2D painter's window: keep it only if it is clearly faster
       probes++;
       if (mean < glMean * .85) fail(`slow: WebGL frames ${glMean.toFixed(1)} ms, 2D ${mean.toFixed(1)} ms`);
-      else { probe = 3; alphaTarget = 1; under = '2d'; probeAfter = now + 120000; slowWins = 0; slowSum = 0; }
+      else { probe = 3; alphaTarget = 1; probeAfter = now + 120000; slowWins = 0; slowSum = 0; }
       return;
     }
     if (probe || now < coolUntil) return;
     if (mean > 21) {
       goodWins = 0;
-      if (qi > 0) {
+      if (qi > qLo) {
         ceilWait = now - riseT < 8000 ? Math.min(240000, ceilWait * 2) : 30000;   // the level just reached failed again
         qi--; ceilIdx = qi; ceilUntil = now + ceilWait; coolUntil = now + 1500; slowWins = 0; slowSum = 0;
-      } else if (!FORCE && probes < 2 && now > probeAfter) {
+      } else if (!FORCE && qMode === 'auto' && probes < 2 && now > probeAfter) {
         slowSum += mean;
-        if (++slowWins >= 3) { glMean = slowSum / slowWins; probe = 1; alphaTarget = 0; under = '2d'; }
+        if (++slowWins >= 3) { glMean = slowSum / slowWins; probe = 1; alphaTarget = 0; }
       }
     } else {
       slowWins = 0; slowSum = 0;
       if (mean < 17.8) {
-        if (++goodWins >= 3 && qi < QL.length - 1 && (qi < ceilIdx || now > ceilUntil)) { qi++; riseT = now; goodWins = 0; coolUntil = now + 1500; }
+        if (++goodWins >= 3 && qi < qHi && (qi < ceilIdx || now > ceilUntil)) { qi++; riseT = now; goodWins = 0; coolUntil = now + 1500; }
       } else goodWins = 0;
     }
     api.quality = QL[qi];
@@ -703,10 +723,11 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   /* ---------------- per frame ---------------- */
   function setSkyFrame(u) {       // uniforms shared by both sky passes
     gl.uniform4f(u.uSkyTop, L.top[0], L.top[1], L.top[2], L.tw0); gl.uniform4f(u.uSkyMid, L.mid[0], L.mid[1], L.mid[2], L.tw1);
-    gl.uniform4f(u.uSkyLow, L.low[0], L.low[1], L.low[2], 0);
+    gl.uniform4f(u.uSkyLow, L.low[0], L.low[1], L.low[2], L.midH);
     gl.uniform4f(u.uHaze, L.haze[0], L.haze[1], L.haze[2], 0); gl.uniform4f(u.uBelt, L.beltC[0], L.beltC[1], L.beltC[2], 0);
     gl.uniform4f(u.uShadow, L.shadC[0], L.shadC[1], L.shadC[2], 0); gl.uniform4f(u.uCLit, L.cl[0], L.cl[1], L.cl[2], 0);
     gl.uniform4f(u.uCShade, L.cs[0], L.cs[1], L.cs[2], 0); gl.uniform4f(u.uCHigh, L.high[0], L.high[1], L.high[2], 0);
+    gl.uniform4f(u.uCBase, L.cb[0], L.cb[1], L.cb[2], 0);
     gl.uniform4f(u.uTwi, L.belt, L.shadow, L.hs, L.anti);
     gl.uniform4f(u.uCOff, drift[0], drift[1], drift[2], drift[3]);
     gl.uniform4f(u.uCOff2, L.ci0, L.ci1, L.br0, 0);
@@ -714,7 +735,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   function setSkyPass(u, x0, y0, x1, y1, pxw, pxh, full, eff) {
     gl.uniform4f(u.uRect, x0, y0, x1, y1);
     gl.uniform4f(u.uPix, pxw, pxh, full ? 1 : 0, eff);
-    gl.uniform4f(u.uCld, L.th, Math.log2(eff / pxh), L.cirrus, .5 + .2 * (1 - L.dusk));
+    gl.uniform4f(u.uCld, L.th, Math.log2(eff / pxh), L.cirrus, L.hazeK);
     gl.uniform4f(u.uLight, L.lx, L.ly, L.dir, full ? L.stars : 0);
   }
   function setSea(u, x0, y0, x1, y1, pxw, pxh, eff) {
@@ -731,20 +752,8 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     gl.uniform4f(u.uSea, .1 + .15 * L.wind, L.swell, .3, 1 / (SWELL_RMS * L.swell));
     gl.uniform4f(u.uSun, L.sx, L.sy, L.sz, 0);
   }
-  // Until WebGL is ready: a plain graded sky and sea (no sun disk), which WebGL then fades in over.
-  function paintFlat(c, P) {
-    let g = c.createLinearGradient(0, 0, 0, HZ);
-    g.addColorStop(0, pick(P.glSkyTop, pick(P.skyTop, '#3f78b8'))); g.addColorStop(.6, pick(P.glSkyMid, pick(P.skyMid, '#8fbde0')));
-    g.addColorStop(1, pick(P.glSkyLow, pick(P.skyLow, '#ebe6d2')));
-    c.fillStyle = g; c.fillRect(0, 0, W, HZ + 1);
-    g = c.createLinearGradient(0, HZ, 0, BEACH);
-    g.addColorStop(0, pick(P.seaFar, '#5a93b0')); g.addColorStop(1, pick(P.seaNear, '#1d4f6e'));
-    c.fillStyle = g; c.fillRect(0, HZ, W, SEA_Y1 - HZ);
-  }
-  function paintUnder(c, P, t) {
-    if (under === '2d' && typeof drawSky === 'function' && typeof drawSea === 'function') { drawSky(c, P, t); drawSea(c, P, t); }
-    else paintFlat(c, P);
-  }
+  // Under WebGL while it starts or fades: the 2D painter (scene.js), which WebGL then fades in over.
+  function paintUnder(c, P, t) { drawSky(c, P, t); drawSea(c, P, t); }
 
   function draw(c, P, t, cam) {
     if (dead) return false;
@@ -754,9 +763,10 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
       const now = performance.now();
       if (!ready) {
         if (!lost) { try { pump(6); } catch (e2) { fail(e2); return false; } }
-        if (!ready) { api.ok = false; if (everReady || dead || lost) return false; c.save(); paintFlat(c, P); c.restore(); return true; }
+        if (!ready) { api.ok = false; if (everReady || dead || lost) return false; c.save(); paintUnder(c, P, t); c.restore(); return true; }
       }
       if (lost || gl.isContextLost()) { api.ok = false; return false; }
+      qualityMode();
       tune(now);
       // fades: start-up, after a restored context, and around the comparison with the 2D painter
       const fdt = Math.min(50, Math.max(0, now - fadeT)); fadeT = now;
@@ -791,7 +801,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
       else if (gw2 * gh2 * 1.25 < capW * capH) { if (++overCap > 180) { capW = gw2 + 15 & ~15; capH = gh2 + 15 & ~15; glc.width = capW; glc.height = capH; overCap = 0; } }
       else overCap = 0;
       if (gl.drawingBufferWidth < gw2 || gl.drawingBufferHeight < gh2) {   // the browser gave a smaller buffer
-        if (qi > 0) qi--; api.quality = FIXQ || QL[qi]; capW = capH = 0; api.ok = false; return false;
+        if (qi > 0) qi--; qLo = Math.min(qLo, qi); api.quality = FIXQ || QL[qi]; capW = capH = 0; api.ok = false; return false;
       }
       lighting(P, t);
       const X0 = x0 - MARGIN * pxw, Y0 = y0 - MARGIN * pxh, X1 = x1 + MARGIN * pxw, Y1 = y1 + MARGIN * pxh;
@@ -833,6 +843,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
       c.drawImage(glc, MARGIN, MARGIN, gw, gh, x0, y0, x1 - x0, y1 - y0);
       c.imageSmoothingEnabled = sm;
       if (alpha < 1) c.restore();
+      Scene2D.surf(c, P, t);          // the surf, swash and wet sand, shared with the 2D painter
       stats.gw = gw; stats.gh = gh; stats.capW = capW; stats.capH = capH; stats.eff = eff; stats.pix = pxh;
       stats.x0 = x0; stats.y0 = y0; stats.x1 = x1; stats.y1 = y1;
       api.ok = true; errRun = 0;
