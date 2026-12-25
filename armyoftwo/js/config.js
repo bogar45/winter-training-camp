@@ -10,8 +10,11 @@ const SHIP = {x: 640, y: 255};
 const HW_Y = 610, HIT_X = 150, PX_PER_S = 430;
 const ROW_Y = [HW_Y + 29, HW_Y + 83];
 let PERFECT = 0.075, GOOD = 0.16;
+// meterMiss and meterDecay (optional; game.js defaults 3.5 and 2): what a miss takes from the militia meter, and what
+// it loses each second. A Young Recruit's misses cost less and the meter drains slower, so a player still finding the
+// beat keeps the barges afraid; a Veteran plays by the defaults.
 const DIFFS = {
-  recruit: {name: 'Young Recruit', blurb: 'roomier timing, slower barges', perfect: .09, good: .2, travel: 1.25, fear: 1.2},
+  recruit: {name: 'Young Recruit', blurb: 'roomier timing, slower barges', perfect: .09, good: .2, travel: 1.25, fear: 1.2, meterMiss: 1.5, meterDecay: 1},
   veteran: {name: 'Veteran', blurb: 'tight timing, faster barges', perfect: .07, good: .15, travel: 1, fear: 1}
 };
 
