@@ -238,13 +238,17 @@ function padSprites(s, w, h) {
   Q.s = s; Q.w = w; Q.h = h; Q.fg = HUD_FONTS.gen;
   return Q.cv;
 }
-function drawPads(c, s, ox, oy, clear) {
+// The pads in the letterbox bars (C5). clear: the canvas keeps last frame's pixels (the world canvas), so each pad's
+// rect is cleared to the bar color first. none: a story scene is playing: the rects are only cleared (on the stacked
+// canvas, already clear, nothing is drawn), so the bars stay plain until the scene ends.
+function drawPads(c, s, ox, oy, clear, none) {
   const L = Layout.pads; if (L === null) return;
   const spr = padSprites(s, L.fife.w, L.fife.h);
   c.setTransform(1, 0, 0, 1, 0, 0);
   for (let i = 0; i < 2; i++) {
     const r = i === 0 ? L.fife : L.drum, X = Math.round(ox + r.x * s), Y = Math.round(oy + r.y * s);
     if (clear) { c.fillStyle = RENDER_ST.BAR; c.fillRect(X, Y, spr[i].width, spr[i].height); }
+    if (none) continue;
     c.drawImage(spr[i], X, Y);
     const a = i === 0 ? S.animF : S.animD;
     if (a > .01) { c.globalAlpha = Math.min(1, a); c.drawImage(spr[2 + i], X, Y); c.globalAlpha = 1; }
@@ -273,15 +277,22 @@ function render(t) {
     if (X0 > 0) cx.fillRect(0, Y0, X0, HH);
     if (X0 + WW < cv.width) cx.fillRect(X0 + WW, Y0, cv.width - X0 - WW, HH);
   }
-  // the 2D sea fallback leaves a seam at the shoreline (the sea rect ends at BEACH + 4, under semi-transparent foam), so
-  // without the GL sky and sea the picture is cleared as before
-  if (!shaking) { if (sv !== 'world' || S.cam.z < 1 || !R.glSea) cx.fillRect(X0, Y0, WW, HH); else if (noStrip) cx.fillRect(X0, Y0 + Math.floor(HW_Y * k), WW, HH - Math.floor(HW_Y * k)); }
+  // the world (GL or 2D sky and sea, then the land) paints every pixel of the picture at zoom 1 and above, the strip
+  // the rest; a card view, a zoom below 1, or a shot without the strip leaves pixels the clear must cover
+  if (!shaking) { if (sv !== 'world' || S.cam.z < 1) cx.fillRect(X0, Y0, WW, HH); else if (noStrip) cx.fillRect(X0, Y0 + Math.floor(HW_Y * k), WW, HH - Math.floor(HW_Y * k)); }
   R.lbDirty = false; R.shook = shaking;
   // the camera: zoom 1 within .002 is exactly 1 (R6), where the clamp pins it to the rest position
   let z = S.cam.z; if (Math.abs(z - 1) < .002) z = 1;
   const hx = CX / z, hy = CY / z;
   F.z = z; F.fx = clamp(S.cam.x, hx, W - hx); F.fy = clamp(S.cam.y, hy, HW_Y - hy);
-  if (S.camView) { S.camView.fx = F.fx; S.camView.fy = F.fy; S.camView.z = z; } else S.camView = {fx: F.fx, fy: F.fy, z};
+  // S.camView (contracts.md, w5-15): the world-to-device mapping of this frame, device = ox + shake·ds + ds·(C + z·(world -
+  // f)) with C = (CX, CY): fx, fy and z the camera, ds the device px per world unit at z 1, ox and oy the picture's
+  // whole-pixel origin, shake the shake offset's length in world px (0 when none; shakeX, shakeY its parts), ctx the
+  // context the camera was applied to
+  let V = S.camView;
+  if (!V || V.ds === undefined) V = S.camView = {fx: 0, fy: 0, z: 1, ds: 1, ox: 0, oy: 0, shake: 0, shakeX: 0, shakeY: 0, ctx: null};
+  V.fx = F.fx; V.fy = F.fy; V.z = z; V.ds = k; V.ox = X0; V.oy = Y0;
+  V.shake = shaking ? Math.hypot(shx, shy) : 0; V.shakeX = shx; V.shakeY = shy; V.ctx = cx;
   // layers 1-21s, on the world canvas; each layer guarded (worldRecover)
   worldClip(cx);
   worldCamera(cx);
@@ -317,8 +328,8 @@ function render(t) {
     } catch (e) { renderFault(e); unwindCtx(ui); if (ui !== cx) unwindCtx(cx); uiClip(ui); }
   }
   ui.restore();
-  if (Layout.pads !== null) {                                // C5, in the bars
-    try { drawPads(ui, us, uox, uoy, !U.on); } catch (e) { renderFault(e); unwindCtx(ui); }
+  if (Layout.pads !== null) {                                // C5, in the bars; plain bars under a story scene
+    try { drawPads(ui, us, uox, uoy, !U.on, S.mode === 'story'); } catch (e) { renderFault(e); unwindCtx(ui); }
   }
 }
 // The frame's world clip (in device px) and its camera, set up again after a layer threw.
@@ -328,14 +339,15 @@ function worldRecover(c, e, cam) { renderFault(e); unwindCtx(c); worldClip(c); i
 function uiClip(c) { const H2 = HUD_RES, s = H2.s; c.save(); c.beginPath(); c.rect(H2.tx, H2.ty, Math.ceil(W * s - 1e-6), Math.ceil(H * s - 1e-6)); c.clip(); c.setTransform(s, 0, 0, s, H2.tx, H2.ty); }
 // 23: the front particles. With the stacked canvas, those over the scene go on the world canvas, so the paper (24)
 // lies over them as it does at full resolution, and those over the strip go on the stacked canvas, above the strip.
-// Without the strip the whole frame is scene, so all of them go on the world canvas. Each canvas is clipped to its
-// part, so a spark is drawn on both and clipped away on one (a y band in drawParticles, asked of W2, would make it one).
+// Without the strip the whole frame is scene, so all of them go on the world canvas. drawParticles' y band (world
+// units, contracts.md B.3) skips a particle wholly outside its canvas's part; each canvas is still clipped to its
+// part, so one that straddles HW_Y is cut there.
 function drawFront(ui, strip) {
   if (ui === cx) { drawParticles(cx, 'front'); return; }
   const F = RENDER_ST.fr;
   cx.save(); cx.setTransform(F.k, 0, 0, F.k, F.tx, F.ty); cx.beginPath(); cx.rect(0, 0, W, strip ? HW_Y : H); cx.clip();
-  drawParticles(cx, 'front'); cx.restore();
-  if (strip) { ui.save(); ui.beginPath(); ui.rect(0, HW_Y, W, H - HW_Y); ui.clip(); drawParticles(ui, 'front'); ui.restore(); }
+  drawParticles(cx, 'front', -Infinity, strip ? HW_Y : Infinity); cx.restore();
+  if (strip) { ui.save(); ui.beginPath(); ui.rect(0, HW_Y, W, H - HW_Y); ui.clip(); drawParticles(ui, 'front', HW_Y, Infinity); ui.restore(); }
 }
 // 24: paper grain and vignette in one multiply pass. With the stacked full-resolution canvas the scene's part goes on
 // the world canvas, under everything on the stacked one, and the strip's part over the strip on the stacked canvas,
@@ -379,7 +391,7 @@ function worldLayer(c, P, t, i, boats) {
       return;
     }
     case 1: drawMoon(c, P, t); return;                                                   // 2a: moon (N12)
-    case 2: if (!Story.hides('birds')) drawSkyExtras(c, P, t); return;                   // 2b: gulls, far headland
+    case 2: if (!Story.hides('birds')) drawSkyExtras(c, P, t); return;                   // 2b: birds over the sea and the swash
     case 3: if (!Story.hides('warship')) drawWarshipReflection(c, P, t); return;         // 3
     case 4: if (!Story.hides('warship')) drawWarship(c, P, t); return;                   // 4
     case 5: Story.drawLayer(c, P, t, 'sea'); return;                                     // 4s
@@ -388,9 +400,18 @@ function worldLayer(c, P, t, i, boats) {
     case 8: if (!LAND_EARLY && !Story.hides('fog')) drawFog(c, P, t); return;            // 7 (today's place)
     case 9: drawPoint(c, P, t); return;                                                  // 7a
     case 10: if (LAND_EARLY) drawLand(c, P, t); return;                                  // 7b-7d
-    case 11: if (!Story.hides('schooners')) for (let j = 0; j < S.schooners.length; j++) drawHarborVessel(c, P, t, S.schooners[j]); return;   // 8
+    case 11: {   // 8: near boats behind the harbor vessels, then the vessels. The boats have their own guard, so one that
+      // throws never takes the vessels with it; after a throw the boats not reached here go to layer 9 instead (the one
+      // that threw, marked 2, is not tried again this frame). nearBehind clears the marks before anything can throw.
+      try {
+        const bh = nearBehind(boats);
+        for (let j = 0; j < boats.length; j++) if (bh[j] === 1) { bh[j] = 2; drawBoat(c, P, t, boats[j]); }
+      } catch (e) { const bh = NEAR_B.behind; for (let j = 0; j < bh.length; j++) if (bh[j] === 1) bh[j] = 0; worldRecover(c, e, true); }
+      if (!Story.hides('schooners')) for (let j = 0; j < S.schooners.length; j++) drawHarborVessel(c, P, t, S.schooners[j]);
+      return;
+    }
     case 12: Story.drawLayer(c, P, t, 'harbor'); return;                                 // 8s
-    case 13: for (let j = 0; j < boats.length; j++) if (boats[j].p >= .82) drawBoat(c, P, t, boats[j]); return;   // 9: near boats
+    case 13: { const bh = NEAR_B.behind; for (let j = 0; j < boats.length; j++) if (boats[j].p >= .82 && bh[j] === 0) drawBoat(c, P, t, boats[j]); return; }   // 9: near boats
     case 14: drawFireGlow(c, t); return;                                                 // 10
     case 15: drawShore(c, P, t); return;                                                 // 11
     case 16: if (!LAND_EARLY) drawLand(c, P, t); return;                                 // 12 (today's place)
@@ -407,7 +428,46 @@ function worldLayer(c, P, t, i, boats) {
     case 27: if (!Story.hides('pops')) drawPops(c); return;                              // 20
   }
 }
-// 14m: the gameplay ghost militia. drawBackDune calls it between its cedar rows (contracts.md B.5.1; stub: after them).
+// 8 and 9: a near boat (p >= .82) whose waterline lies above the waterline of the harbor vessel nearest it in x (its
+// y, S.schooners[i].y) is behind that vessel, so the vessel's bow and bowsprit go over it: it is drawn in layer 8
+// before the vessels, the others in layer 9 after them. A landing barge (p >= .98) is always in front, whatever the
+// vessels' y. Marks NEAR_B.behind[j] for boats[j] (a reused array: 1 behind, 2 drawn behind, 0 in front). None while
+// the vessels are hidden. No allocation a frame: boatXY (B.2, the one position formula) returns a new {x, y}, so it is
+// not called per boat. A posed story boat is at (b.wx, b.wy) (B.2). A boat rowing its path comes down the screen as p
+// grows, so with the vessels on one waterline (contracts note 5: one y for all three) "behind" is "p below the p
+// where boatXY's y reaches that line", found once per lane and line by bisection on a reused probe boat. Vessels at
+// different heights fall back to boatXY per boat.
+const NEAR_B = {behind: new Uint8Array(32), vy: NaN, pv: new Float64Array(8), probe: {lane: 0, p: 0, wx: null, wy: null}};
+function nearP(lane, vy) {
+  const q = NEAR_B.probe; let lo = .82, hi = .98;
+  q.lane = lane; q.p = lo; if (boatXY(q).y >= vy) return lo;
+  q.p = hi; if (boatXY(q).y < vy) return hi;
+  for (let i = 0; i < 18; i++) { q.p = (lo + hi) / 2; if (boatXY(q).y < vy) lo = q.p; else hi = q.p; }
+  return hi;
+}
+function nearVesselY(vs, x) {
+  let v = vs[0], d = Math.abs(v.x - x);
+  for (let i = 1; i < vs.length; i++) { const e = Math.abs(vs[i].x - x); if (e < d) { d = e; v = vs[i]; } }
+  return v.y;
+}
+function nearBehind(boats) {
+  const B = NEAR_B, vs = S.schooners, n = boats.length;
+  if (B.behind.length < n) B.behind = new Uint8Array(n * 2);
+  const bh = B.behind; bh.fill(0, 0, n);
+  if (Story.hides('schooners') || vs.length === 0) return bh;
+  const vy = vs[0].y; let one = vy === vy;
+  for (let i = 1; i < vs.length; i++) if (vs[i].y !== vy) one = false;
+  if (one && vy !== B.vy) { B.vy = vy; for (let l = 0; l < LANES.length && l < B.pv.length; l++) B.pv[l] = nearP(l, vy); }
+  for (let j = 0; j < n; j++) {
+    const b = boats[j]; if (b.p < .82 || b.p >= .98) continue;
+    if (b.wx != null) { if (b.wy < nearVesselY(vs, b.wx)) bh[j] = 1; }
+    else if (one && b.lane >= 0 && b.lane < LANES.length && b.lane < B.pv.length) { if (b.p < B.pv[b.lane]) bh[j] = 1; }
+    else { const q = boatXY(b); if (q.y < nearVesselY(vs, q.x)) bh[j] = 1; }
+  }
+  return bh;
+}
+// 14m: the gameplay ghost militia. drawBackDune calls it between its cedar rows, before the hiding cedar (contracts.md
+// B.5.1), so the ghosts stand among the trees.
 function drawMilitiaLayer(c, P, t) { if (!Story.hides('militia')) drawMilitia(c, P, t); }
 
 // The tower, the house and the story actors standing at the house (layers 7b, 7c, 7d), wherever LAND_EARLY puts them.

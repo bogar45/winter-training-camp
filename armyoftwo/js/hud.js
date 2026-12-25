@@ -52,9 +52,74 @@ function hudBytes() {
 }
 const HUD_TAU = Math.PI * 2;
 
+// Lining figures. IM Fell's figures are old style: its 1 is a small capital I, its 0 a small o, so '11 / 11' reads as
+// 'II / II'. Words keep IM Fell English SC; a label's number runs (digits with their commas and points, a '×' before
+// them, a ' / ' between two of them) are set in a lining serif at HUD_NUM.k of the label's size, on the same baseline
+// (its figures stand about as tall as IM Fell's capitals). Labels are painted into the HUD's private caches when they
+// change, so this runs then, never per frame; each width is measured once per text and font (again after a web font
+// arrives: HUD_FONTS.gen).
+const HUD_NUM = {k: .95, fam: '"Times New Roman", "Liberation Serif", "Nimbus Roman", serif', gen: -1, w: new Map(), f: new Map(),
+  a: new Int32Array(24), b: new Int32Array(24), n: new Uint8Array(24)};
+function hudNumFont(size, italic) {
+  const key = italic ? -size : size; let f = HUD_NUM.f.get(key);
+  if (f === undefined) { f = (italic ? 'italic ' : '') + Math.round(size * HUD_NUM.k * 10) / 10 + 'px ' + HUD_NUM.fam; HUD_NUM.f.set(key, f); }
+  return f;
+}
+function hudTextW(g, font, t) {
+  const R = HUD_NUM;
+  if (R.gen !== HUD_FONTS.gen) { R.gen = HUD_FONTS.gen; R.w.clear(); }
+  const k = font + '|' + t; let w = R.w.get(k);
+  if (w === undefined) { g.font = font; w = g.measureText(t).width; if (R.w.size >= 512) R.w.clear(); R.w.set(k, w); }
+  return w;
+}
+function hudDigit(s, i) { const c = s.charCodeAt(i); return c >= 48 && c <= 57; }
+function hudNumAt(s, i) { return hudDigit(s, i) || (s.charCodeAt(i) === 215 && hudDigit(s, i + 1)); }
+// Splits s into word and number runs: HUD_NUM.a/b hold each run's bounds, n is 1 for a number run. Returns the count.
+function hudRuns(s) {
+  const R = HUD_NUM, L = s.length; let k = 0, i = 0;
+  while (i < L && k < 24) {
+    const a = i, num = hudNumAt(s, i);
+    i++;
+    if (num) {
+      while (i < L) {
+        const c = s.charCodeAt(i);
+        if (c >= 48 && c <= 57) i++;
+        else if ((c === 44 || c === 46) && hudDigit(s, i + 1)) i++;
+        else if (c === 32 && s.charCodeAt(i + 1) === 47 && s.charCodeAt(i + 2) === 32 && hudDigit(s, i + 3)) i += 3;
+        else break;
+      }
+    } else while (i < L && !hudNumAt(s, i)) i++;
+    R.a[k] = a; R.b[k] = i; R.n[k] = num ? 1 : 0; k++;
+  }
+  return k;
+}
+// fillText for a HUD label in font (size px, its family IM Fell), its number runs in lining figures; align 'left',
+// 'center' or 'right' as textAlign would place the whole label; stroke: strokeText instead (a halo, with the caller's
+// lineWidth and strokeStyle). Returns the label's width.
+function hudFill(g, s, x, y, font, size, align, italic, stroke) {
+  const R = HUD_NUM, k = hudRuns(s), nf = hudNumFont(size, italic);
+  let w = 0;
+  for (let j = 0; j < k; j++) w += hudTextW(g, R.n[j] ? nf : font, s.slice(R.a[j], R.b[j]));
+  let X = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  g.textAlign = 'left';
+  for (let j = 0; j < k; j++) {
+    const f = R.n[j] ? nf : font, t = s.slice(R.a[j], R.b[j]);
+    g.font = f; if (stroke) g.strokeText(t, X, y); else g.fillText(t, X, y);
+    X += hudTextW(g, f, t);
+  }
+  return w;
+}
+
 // ---- the music strip (layer 22) ----
 const STRIP_C = {bg: hudCache(0, HW_Y - 3, W, H - HW_Y + 3), labels: hudCache(0, ROW_Y[0] - 20, 120, ROW_Y[1] + 24 - (ROW_Y[0] - 20)),
-  combo: -1, comboTxt: '', hint: ['F', 'J'], beatBar: 'rgba(70,45,20,.35)', beatOff: 'rgba(70,45,20,.12)'};
+  combo: hudCache(HIT_X - 120, HW_Y - 42, 240, 36), comboN: -1, comboTxt: '', hint: ['F', 'J'], beatBar: 'rgba(70,45,20,.35)', beatOff: 'rgba(70,45,20,.12)'};
+// cream on a dark halo (the pops' halo), so it reads over sand and grass
+function paintCombo(g) {
+  const C = STRIP_C, f = '26px "IM Fell English SC", Georgia';
+  g.lineJoin = 'round'; g.lineWidth = POP_M.haloW(26); g.strokeStyle = 'rgba(20,12,6,.6)';
+  hudFill(g, C.comboTxt, HIT_X, HW_Y - 14, f, 26, 'center', false, true);
+  g.fillStyle = '#fff3cf'; hudFill(g, C.comboTxt, HIT_X, HW_Y - 14, f, 26, 'center', false);
+}
 function paintStripBg(g) {
   const gr = g.createLinearGradient(0, HW_Y, 0, H);
   gr.addColorStop(0, '#efdfb4'); gr.addColorStop(1, '#d9c08a');
@@ -144,14 +209,21 @@ function drawHighway(c, t) {
         c.globalAlpha = 1; c.setTransform(1, 0, 0, 1, 0, 0);
         continue;
       }
-      const x = HIT_X + (n.t - t) * PX_PER_S;
-      let a = 1;
-      if (n.st === 2) { a = clamp(1 - (t - n.ht) / .4, 0, 1); if (a <= 0) continue; }
+      const x = HIT_X + (n.t - t) * PX_PER_S, X = HUD_RES.tx + x * s - half;
+      if (n.st === 2 || n.st === 3) {
+        // missed (the grey sprite) or forgiven after a stalled frame (its own color): fades over .4 s, and never shows
+        // left of the strip's edge (HIT_X - 40, where the beat lines end), so it never crosses the row labels. A
+        // pending note is never clipped: a late tap can still hit it about 90 px left of the circle.
+        const a = clamp(1 - (t - n.ht) / .4, 0, 1), im = spr[n.lane + (n.st === 2 ? 2 : 0)], L = HUD_RES.tx + (HIT_X - 40) * s;
+        if (a <= 0 || X + im.width <= L) continue;
+        c.globalAlpha = a;
+        if (X >= L) c.drawImage(im, X, Y - half);
+        else { const cut = L - X; c.drawImage(im, cut, 0, im.width - cut, im.height, L, Y - half, im.width - cut, im.height); }
+        c.globalAlpha = 1;
+        continue;
+      }
       if (x < -30) continue;
-      const im = spr[n.lane + (n.st === 2 ? 2 : 0)];
-      if (a < 1) c.globalAlpha = a;
-      c.drawImage(im, HUD_RES.tx + x * s - half, Y - half);
-      if (a < 1) c.globalAlpha = 1;
+      c.drawImage(spr[n.lane], X, Y - half);
       if (S.round === 0 && n.st === 0 && n.t - S.origin < S.e8 * 32) hints = true;
     }
     c.setTransform(s, 0, 0, s, HUD_RES.tx, HUD_RES.ty);
@@ -168,12 +240,10 @@ function drawHighway(c, t) {
   }
   // labels
   hudBlit(c, hudReady(STRIP_C.labels, touch, paintStripLabels), 1);
-  // combo
+  // combo: a cached label, repainted when the count changes
   if (S.combo >= 5 && S.mode === 'play') {
-    if (STRIP_C.combo !== S.combo) { STRIP_C.combo = S.combo; STRIP_C.comboTxt = S.combo + ' in a row'; }
-    c.textAlign = 'center'; c.font = '26px "IM Fell English SC", Georgia';
-    c.fillStyle = 'rgba(30,20,10,.55)'; c.fillText(STRIP_C.comboTxt, HIT_X + 1, HW_Y - 13);
-    c.fillStyle = '#fff3cf'; c.fillText(STRIP_C.comboTxt, HIT_X, HW_Y - 14);
+    if (STRIP_C.comboN !== S.combo) { STRIP_C.comboN = S.combo; STRIP_C.comboTxt = S.combo + ' in a row'; }
+    hudBlit(c, hudReady(STRIP_C.combo, S.combo, paintCombo), 1);
   }
 }
 // ---- the HUD panels (layer 25) ----
@@ -188,6 +258,7 @@ const HUD_C = {
   cameo: hudCache(21, 16, 58, 55),          // the sisters' portrait, repainted 12 times a second
   sig: [NaN, NaN, NaN, NaN, NaN, NaN],         // what the text layer shows: round, score, mult, left, total, burnt mask
   msig: [NaN, NaN, NaN], mstate: 0, men: 0, score: '', round: '', count: '',
+  spawnRound: -1, spawnStats: null,         // the round and the game (its S.stats object) that S.spawns was built for
   grad: null, gradReady: null, flame: [0, 0, 0], countIn: ['One…', 'Two…', 'Ready…', 'Play!'],
 };
 function paintHudFixed(g) {
@@ -201,26 +272,77 @@ function paintHudFixed(g) {
 }
 function paintHudText(g) {
   const Q = HUD_C, sg = Q.sig;
-  g.textAlign = 'left'; g.fillStyle = '#6e1b1c'; g.font = '20px "IM Fell English SC", Georgia'; g.fillText(Q.round, 86, 37);
-  g.fillStyle = '#2a1a0e'; g.font = '24px "IM Fell English SC", Georgia'; g.fillText(Q.score, 86, 64);
-  g.font = 'italic 14px "IM Fell English", Georgia'; g.fillStyle = '#5a4129'; g.textAlign = 'right';
-  g.fillText(sg[2] > 1 ? '×' + sg[2] + ' streak bonus' : 'points', 392, 63);
+  g.fillStyle = '#6e1b1c'; hudFill(g, Q.round, 86, 37, '20px "IM Fell English SC", Georgia', 20, 'left', false);
+  g.fillStyle = '#2a1a0e'; hudFill(g, Q.score, 86, 64, '24px "IM Fell English SC", Georgia', 24, 'left', false);
+  g.fillStyle = '#5a4129'; hudFill(g, sg[2] > 1 ? '×' + sg[2] + ' streak bonus' : 'points', 392, 63, 'italic 14px "IM Fell English", Georgia', 14, 'right', true);
   for (let i = 0; i < 3; i++) {
     const burnt = (sg[5] >> i) & 1, x = W - 270 + i * 34, y = 56;
     g.fillStyle = burnt ? '#2a2020' : '#2d4a3e'; g.beginPath(); g.moveTo(x - 12, y - 4); g.lineTo(x + 14, y - 4); g.lineTo(x + 9, y + 3); g.lineTo(x - 8, y + 3); g.fill();
     g.strokeStyle = burnt ? '#2a2020' : '#4a3626'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x, y - 18); g.stroke();
     if (!burnt) { g.fillStyle = '#f2e9d4'; g.beginPath(); g.moveTo(x + 1, y - 17); g.lineTo(x + 1, y - 6); g.lineTo(x + 10, y - 6); g.fill(); }
   }
-  g.textAlign = 'right'; g.fillStyle = '#6e1b1c'; g.font = '26px "IM Fell English SC", Georgia'; g.fillText(Q.count, W - 66, 62);
+  g.fillStyle = '#6e1b1c'; hudFill(g, Q.count, W - 66, 62, '26px "IM Fell English SC", Georgia', 26, 'right', false);
 }
 function paintHudMeter(g) {
   const Q = HUD_C, st = Q.mstate;
   g.textAlign = 'center'; g.font = '18px "IM Fell English SC", Georgia';
   if (st === 1) { g.fillStyle = '#6e1b1c'; g.fillText(Q.msig[2] ? 'Grand Huzzah ready! Tap here!' : 'Grand Huzzah ready! Press SPACE!', W / 2, 35); }
   else if (st === 2) { g.fillStyle = '#9e2a2b'; g.fillText('The British grow bold! Play on!', W / 2, 35); }
-  else { g.fillStyle = '#1d2f4f'; g.fillText(Q.men > 0 ? `The British hear ${Q.men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35); }
+  else { g.fillStyle = '#1d2f4f'; hudFill(g, Q.men > 0 ? `The British hear ${Q.men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35, '18px "IM Fell English SC", Georgia', 18, 'center', false); }
 }
 function paintHudCameo(g, k) { drawCameo(g, 50, 43, 26, S.P, null, k / 12); }
+
+// 'Run here!' (CT6): on Young Recruit, and in round 1 on Veteran, a pulsing gold chevron and 'Run here!' over the dune
+// of the lane where the leading rowing barge (the largest p, past .35) is, once that lead has been out of the sisters'
+// lane (S.lane) for .3 s. While it shows, it moves to a new lead's lane only when that lead has held for .3 s, so two
+// barges trading the lead never make it flicker; it goes as soon as the sisters arrive at its dune. It is HUD state
+// (S.clock times), never game state. One cached sprite (tip of the chevron at its origin), one drawImage while shown.
+const RUN_HINT = {spr: hudCache(-66, -50, 132, 56), text: 'Run here!', Y: 552, on: false, lane: -1, cand: -1, candT: 0,
+  outT: 0, onT: 0, offT: -1e9, fadeLane: -1};
+function paintRunHint(g) {
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-13, -16); g.lineTo(0, -4); g.lineTo(13, -16);
+  g.lineWidth = 9; g.strokeStyle = 'rgba(20,12,6,.6)'; g.stroke();
+  g.lineWidth = 5; g.strokeStyle = '#ffd25a'; g.stroke();
+  g.font = popFont(24); g.textAlign = 'center';
+  g.lineWidth = POP_M.haloW(24); g.strokeStyle = 'rgba(20,12,6,.6)'; g.strokeText(RUN_HINT.text, 0, -24);
+  g.fillStyle = '#ffe08a'; g.fillText(RUN_HINT.text, 0, -24);
+  g.lineCap = 'butt'; g.lineJoin = 'miter';
+}
+function drawRunHint(c, t) {
+  const M = RUN_HINT, now = S.clock;
+  if (S.mode !== 'play' || S.paused || (S.diff !== 'recruit' && S.round !== 0)) {
+    M.on = false; M.lane = M.cand = -1; M.outT = now; M.offT = -1e9; return;
+  }
+  let lead = -1, lp = .35;
+  for (let i = 0; i < S.boats.length; i++) { const b = S.boats[i]; if (b.st === 'row' && !b.story && b.p > lp) { lp = b.p; lead = b.lane; } }
+  if (lead !== M.cand) { M.cand = lead; M.candT = now; }
+  if (!M.on) {
+    M.lane = lead;
+    if (lead < 0 || lead === S.lane) M.outT = now;
+    else if (now - M.outT >= .3) { M.on = true; M.onT = now; }
+  } else {
+    if (now - M.candT >= .3) M.lane = M.cand;
+    if (M.lane < 0 || (S.lane === M.lane && Math.abs(S.sisX - LANES[M.lane]) < 14)) {
+      if (M.lane >= 0) M.fadeLane = M.lane;
+      M.on = false; M.offT = now; M.outT = now; M.lane = lead;
+    } else M.fadeLane = M.lane;
+  }
+  let a = 0, lane = -1;
+  if (M.on) { a = Math.min(1, (now - M.onT) / .15); lane = M.lane; }
+  else if (now - M.offT < .12 && M.fadeLane >= 0) { a = 1 - (now - M.offT) / .12; lane = M.fadeLane; }
+  if (a <= 0 || lane < 0) return;
+  const still = !!Settings.get('reducedMotion'), ph = Math.sin(t * 9.4);
+  if (!still) a *= .82 + .18 * ph;
+  // over the dune where the world draws it (render.js: device = ox + shake ds + ds (C + z (world - f))); the shake comes
+  // in through HUD_RES.tx and ty, which carry it for the whole HUD
+  const V = S.camView, z = V ? V.z : 1, fx = V ? V.fx : CX, fy = V ? V.fy : CY;
+  const sx = CX + z * (LANES[lane] - fx), sy = CY + z * (M.Y - fy) + (still ? 0 : 2.5 * ph);
+  const R = HUD_RES, e = hudReady(M.spr, 0, paintRunHint);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a;
+  c.drawImage(e.cv, Math.round(R.tx + sx * R.s) + e.rx, Math.round(R.ty + sy * R.s) + e.ry);
+  c.globalAlpha = 1; c.setTransform(R.s, 0, 0, R.s, R.tx, R.ty);
+}
 function drawHUD(c, t) {
   if (S.mode !== 'play' && S.mode !== 'between') return;
   hudFrame();
@@ -228,17 +350,21 @@ function drawHUD(c, t) {
   hudBlit(c, hudReady(Q.fixed, 0, paintHudFixed), 1);
   // the cameo keeps today's animation, sampled at 12 Hz
   hudBlit(c, hudReady(Q.cameo, Math.floor(t * 12), paintHudCameo), 1);
-  // text layer: repainted only when what it shows changes
-  let left = 0, burnt = 0, rowing = false;
-  for (let i = 0; i < S.spawns.length; i++) if (!S.spawns[i].done) left++;
+  // text layer: repainted only when what it shows changes. Under a round card, once the next round is introduced
+  // (S.round has moved on, or a new game has begun, and startRound has not rebuilt S.spawns yet), the count shows
+  // that round's whole total. The card after a round ends still shows how that round went.
+  let left = 0, total = S.spawns.length, burnt = 0, rowing = false;
+  if (play) { Q.spawnRound = S.round; Q.spawnStats = S.stats; }
   for (let i = 0; i < S.boats.length; i++) if (S.boats[i].st === 'row') { left++; rowing = true; }
+  if (!play && (S.round !== Q.spawnRound || S.stats !== Q.spawnStats)) left = total = totalBoats(S.round);
+  else for (let i = 0; i < S.spawns.length; i++) if (!S.spawns[i].done) left++;
   for (let i = 0; i < 3; i++) if (S.schooners[i].burnt) burnt |= 1 << i;
   const mult = 1 + Math.min(2, Math.floor(S.combo / 10) * .5);
-  if (sg[0] !== S.round || sg[1] !== S.score || sg[2] !== mult || sg[3] !== left || sg[4] !== S.spawns.length || sg[5] !== burnt) {
+  if (sg[0] !== S.round || sg[1] !== S.score || sg[2] !== mult || sg[3] !== left || sg[4] !== total || sg[5] !== burnt) {
     if (sg[0] !== S.round) Q.round = `Round ${S.round + 1}: ${ROUNDS[S.round].name}`;
     if (sg[1] !== S.score) Q.score = S.score.toLocaleString();
-    if (sg[3] !== left || sg[4] !== S.spawns.length) Q.count = `${left} / ${S.spawns.length}`;
-    sg[0] = S.round; sg[1] = S.score; sg[2] = mult; sg[3] = left; sg[4] = S.spawns.length; sg[5] = burnt;
+    if (sg[3] !== left || sg[4] !== total) Q.count = `${left} / ${total}`;
+    sg[0] = S.round; sg[1] = S.score; sg[2] = mult; sg[3] = left; sg[4] = total; sg[5] = burnt;
     Q.text.key = NaN;
   }
   hudBlit(c, hudReady(Q.text, 0, paintHudText), 1);
@@ -258,31 +384,67 @@ function drawHUD(c, t) {
     Q.gradReady = c.createLinearGradient(mx + 18, 0, mx + mw - 18, 0); Q.gradReady.addColorStop(0, '#b8860b'); Q.gradReady.addColorStop(1, '#ffe08a');
   }
   c.fillStyle = ready ? Q.gradReady : Q.grad; rr(c, mx + 18, 46, Math.max(14, (mw - 36) * S.meter / 100), 14, 7); c.fill();
-  // count-in (S.e8, S.origin and S.countIn are state.js fields outside the contract: a REQUEST to W4 asks for them)
+  drawRunHint(c, t);
+  // count-in (S.e8, S.origin and S.countIn are state.js fields outside the contract: a REQUEST to W4 asks for them).
+  // After Resume (game.js resumeLeft(): seconds until the band comes back in, 0 when no resume count-in plays):
+  // 'Ready…' while more than a beat is left, 'Play!' in the last beat. Never during the round's opening count-in.
   if (play) {
     const beat = S.e8 * 2, ci = S.countIn;
+    let label = '';
     if (t < S.origin + beat * .5) {
-      let label = '';
       if (ci) for (let i = 0; i < 4; i++) if (t >= ci[i]) label = Q.countIn[i];
       if (t >= S.origin - beat * .1) label = 'Play!';
-      if (label) {
-        c.textAlign = 'center'; c.font = '64px "IM Fell English SC", Georgia';
-        c.fillStyle = 'rgba(20,12,6,.5)'; c.fillText(label, W / 2 + 3, 233);
-        c.fillStyle = '#fff4d4'; c.fillText(label, W / 2, 230);
-      }
+    } else {
+      const rl = typeof resumeLeft === 'function' ? resumeLeft() : 0;
+      if (rl > 0) label = rl > beat ? Q.countIn[2] : 'Play!';
+    }
+    if (label) {   // cream on the pops' dark halo, so it reads where it crosses the warship's hull
+      c.textAlign = 'center'; c.font = '64px "IM Fell English SC", Georgia';
+      c.lineJoin = 'round'; c.lineWidth = POP_M.haloW(64); c.strokeStyle = 'rgba(20,12,6,.6)'; c.strokeText(label, W / 2, 230);
+      c.fillStyle = '#fff4d4'; c.fillText(label, W / 2, 230); c.lineJoin = 'miter';
     }
   }
 }
 
-// ---- pops (layer 20, world space): the "Perfect!" and "Miss" words ----
-const POP_FONT = new Map();
+// ---- pops (layer 20, world space): the timing words, the calls and the story barks ----
+// Every pop reads on any ground (sky, sea, sail, sand): a light fill gets a dark halo stroked under its letters, dark
+// ink a cream one. A story bark (p.bark, set by game.js bark()) sits on a parchment ribbon in dark ink, so no mast or
+// oar behind it runs through its letters. Fonts, inks and ribbon widths are memoized (a width per font size and text,
+// measured again after a web font arrives), so a frame allocates nothing.
+const POP_FONT = new Map(), POP_INK = new Map(), POP_W = new Map(), POP_M = {gen: -1, ink: '#2b1a0c', haloW: sz => Math.max(3, sz * .16)};
+function popFont(size) { let f = POP_FONT.get(size); if (f === undefined) { f = size + 'px "IM Fell English SC", Georgia'; POP_FONT.set(size, f); } return f; }
+function popLin(v) { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
+// true for a dark ink (relative luminance under .18), which takes the cream halo
+function popDarkInk(col) {
+  let v = POP_INK.get(col);
+  if (v === undefined) { const q = hexToRgb(col); v = .2126 * popLin(q[0]) + .7152 * popLin(q[1]) + .0722 * popLin(q[2]) < .18; POP_INK.set(col, v); }
+  return v;
+}
+function popWidth(c, size, text) {
+  if (POP_M.gen !== HUD_FONTS.gen) { POP_M.gen = HUD_FONTS.gen; POP_W.clear(); }
+  let m = POP_W.get(size); if (m === undefined) { m = new Map(); POP_W.set(size, m); }
+  let w = m.get(text);
+  if (w === undefined) { w = c.measureText(text).width; if (m.size >= 64) m.clear(); m.set(text, w); }
+  return w;
+}
 function drawPops(c) {
-  c.textAlign = 'center';
+  c.textAlign = 'center'; c.lineJoin = 'round';
   for (let i = 0; i < S.pops.length; i++) {
-    const p = S.pops[i], a = clamp(p.life / .4, 0, 1);
-    let f = POP_FONT.get(p.size); if (f === undefined) { f = p.size + 'px "IM Fell English SC", Georgia'; POP_FONT.set(p.size, f); }
-    c.font = f;
-    c.fillStyle = rgba('#140c06', a * .6); c.fillText(p.text, p.x + 2, p.y + 2);
+    const p = S.pops[i], a = clamp(p.life / .4, 0, 1), sz = p.size;
+    c.font = popFont(sz);
+    if (p.bark) {
+      // the ribbon: 10 px of parchment either side of the words, from above the capitals to below the baseline
+      const w = popWidth(c, sz, p.text) + 20, h = Math.round(sz * 1.16), x = p.x - w / 2, y = p.y - Math.round(sz * .9);
+      rr(c, x, y, w, h, Math.min(8, h / 3));
+      c.fillStyle = rgba('#efe4c8', .85 * a); c.fill();
+      c.lineWidth = 1; c.strokeStyle = rgba('#6e1b1c', .5 * a); c.stroke();
+      c.fillStyle = rgba(POP_M.ink, a); c.fillText(p.text, p.x, p.y);
+      continue;
+    }
+    c.lineWidth = POP_M.haloW(sz);
+    c.strokeStyle = popDarkInk(p.c) ? rgba('#fff4d6', .75 * a) : rgba('#140c06', .6 * a);
+    c.strokeText(p.text, p.x, p.y);
     c.fillStyle = rgba(p.c, a); c.fillText(p.text, p.x, p.y);
   }
+  c.lineJoin = 'miter';
 }
