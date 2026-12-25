@@ -3,42 +3,52 @@
    Panel geometry comes from Layout (view.js), which input.js also uses for hit-testing (aot/contracts.md B.8).
    Both keep today's layout and meaning (art-spec Q5). What never changes is painted once into private canvases at the
    target canvas's own device resolution and blitted at whole device pixels (R4, R9): the strip's paper, rules and
-   labels, the three panels, the note heads. Text that changes (score, counts, the meter line) is repainted only when it
-   changes, the cameo at 12 Hz. Live each frame: the beat lines (two paths), the targets, the note positions, the meter
-   bar, the count-in. These caches are not Art.cache entries (they are screen furniture, and the probe expects
-   Art.cache to hold only what it put there). */
+   labels, the three panels. Text that changes (score, counts, the meter line) is repainted only when it changes, the
+   cameo at 12 Hz. The note heads are sprites too, drawn at each note's sub-pixel x so they glide evenly. Live each
+   frame: the beat lines (two paths), the targets, the hit pops, the meter bar, the count-in. These caches are screen
+   furniture, not Art.cache entries; render.js counts their bytes into Art.cache's limit (RENDER_ST.bytes). */
 
 // The canvas the HUD draws on: device px per screen unit, the whole-pixel origin, the frame's whole-pixel shake, and
 // the screen transform in use (render() sets them every frame; drawn without render(), they follow view).
 const HUD_RES = {s: 0, ox: 0, oy: 0, sx: 0, sy: 0, tx: 0, ty: 0};
 function hudFrame() { const R = HUD_RES; if (R.s === 0) { R.s = deviceScale(); R.ox = Math.round(view.ox); R.oy = Math.round(view.oy); R.sx = R.sy = 0; R.tx = R.ox; R.ty = R.oy; } }
 // A private cache of the screen rect (x, y, w, h): repainted when its key or the scale changes; paint(g) draws in
-// screen units. Blitted 1:1 at whole device pixels, so it looks exactly like drawing it in place.
+// screen units. Blitted 1:1 at whole device pixels, so it looks exactly like drawing it in place. The cache holds its
+// rect relative to the origin (rx, ry: whole device px from HUD_RES.ox/oy, which are whole), so a resize that moves
+// the picture but keeps the scale (a browser tab bar, Split View, a wider window) blits it at the new origin.
 // HUD_FONTS.gen counts finished web-font loads: text painted with the fallback font before "IM Fell English"
-// arrived is repainted once it has (base drew text live, so it switched fonts on the next frame).
+// arrived is repainted once it has (base drew text live, so it switched fonts on the next frame); main.js also
+// redraws a paused picture when it changes.
 const HUD_CACHES = [], HUD_FONTS = {gen: 0};
 if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { HUD_FONTS.gen++; });
-function hudCache(x, y, w, h) { const e = {x, y, w, h, cv: null, g: null, key: NaN, s: 0, fg: 0, dx: 0, dy: 0}; HUD_CACHES.push(e); return e; }
+function hudCache(x, y, w, h) { const e = {x, y, w, h, cv: null, g: null, key: NaN, s: 0, fg: 0, rx: 0, ry: 0}; HUD_CACHES.push(e); return e; }
 function hudReady(e, key, paint) {
   const s = HUD_RES.s;
   if (e.key === key && e.s === s && e.fg === HUD_FONTS.gen && e.cv !== null) return e;
-  const X0 = HUD_RES.ox + e.x * s, Y0 = HUD_RES.oy + e.y * s, dx = Math.floor(X0), dy = Math.floor(Y0);
-  const w = Math.max(1, Math.ceil(X0 + e.w * s) - dx), h = Math.max(1, Math.ceil(Y0 + e.h * s) - dy);
+  // the rect's whole-pixel bounds relative to the origin (the origin is whole, so they depend on the scale only)
+  const X0 = e.x * s, Y0 = e.y * s, rx = Math.floor(X0), ry = Math.floor(Y0);
+  const w = Math.max(1, Math.ceil(X0 + e.w * s) - rx), h = Math.max(1, Math.ceil(Y0 + e.h * s) - ry);
   if (e.cv === null) { e.cv = document.createElement('canvas'); }
   if (e.cv.width !== w || e.cv.height !== h) { e.cv.width = w; e.cv.height = h; e.g = e.cv.getContext('2d'); }
   else { if (e.g === null) e.g = e.cv.getContext('2d'); e.g.setTransform(1, 0, 0, 1, 0, 0); e.g.clearRect(0, 0, w, h); }
-  e.g.setTransform(s, 0, 0, s, HUD_RES.ox - dx, HUD_RES.oy - dy);
+  e.g.setTransform(s, 0, 0, s, -rx, -ry);
   paint(e.g, key);
-  e.key = key; e.s = s; e.fg = HUD_FONTS.gen; e.dx = dx; e.dy = dy;
+  e.key = key; e.s = s; e.fg = HUD_FONTS.gen; e.rx = rx; e.ry = ry;
   return e;
 }
 function hudBlit(c, e, a) {
+  const R = HUD_RES, X = R.ox + e.rx + R.sx, Y = R.oy + e.ry + R.sy;
   c.setTransform(1, 0, 0, 1, 0, 0);
-  if (a !== 1) { c.globalAlpha = a; c.drawImage(e.cv, e.dx + HUD_RES.sx, e.dy + HUD_RES.sy); c.globalAlpha = 1; }
-  else c.drawImage(e.cv, e.dx + HUD_RES.sx, e.dy + HUD_RES.sy);
-  c.setTransform(HUD_RES.s, 0, 0, HUD_RES.s, HUD_RES.tx, HUD_RES.ty);
+  if (a !== 1) { c.globalAlpha = a; c.drawImage(e.cv, X, Y); c.globalAlpha = 1; }
+  else c.drawImage(e.cv, X, Y);
+  c.setTransform(R.s, 0, 0, R.s, R.tx, R.ty);
 }
-function hudBytes() { let b = 0; for (const e of HUD_CACHES) if (e.cv !== null) b += e.cv.width * e.cv.height * 4; for (const n of NOTE_SPR.cv) if (n !== null) b += n.width * n.height * 4; return b; }
+function hudBytes() {
+  let b = 0;
+  for (let i = 0; i < HUD_CACHES.length; i++) { const c = HUD_CACHES[i].cv; if (c !== null) b += c.width * c.height * 4; }
+  for (let i = 0; i < 4; i++) { const c = NOTE_SPR.cv[i]; if (c !== null) b += c.width * c.height * 4; }
+  return b;
+}
 const HUD_TAU = Math.PI * 2;
 
 // ---- the music strip (layer 22) ----
@@ -115,7 +125,8 @@ function drawHighway(c, t) {
     c.strokeStyle = l === 0 ? '#8a6418' : '#8e2224'; c.lineWidth = 3; c.stroke();
     c.lineWidth = 1.5; c.beginPath(); c.arc(HIT_X, y, 15, 0, HUD_TAU); c.stroke();
   }
-  // notes: sprites at whole device pixels
+  // notes: sprites at the notes' own (sub-pixel) x, so they glide at an even speed (whole pixels would step 7, 7, 8, 7
+  // px a frame at 430 px/s); the rows' y is whole. A hit note's pop is drawn live, so it stays crisp as it grows.
   if (S.mode === 'play') {
     const spr = noteSprites(), s = HUD_RES.s, half = spr[0].width / 2, horizon = (W - HIT_X + 40) / PX_PER_S;
     let hints = false;
@@ -123,15 +134,22 @@ function drawHighway(c, t) {
     for (let i = Math.max(0, S.ni - 30); i < S.notes.length; i++) {
       const n = S.notes[i];
       if (n.t > t + horizon) break;
-      let x = HIT_X + (n.t - t) * PX_PER_S, a = 1, sc = 1;
-      const y = ROW_Y[n.lane];
-      if (n.st === 1) { const k = (t - n.ht) / .25; if (k > 1) continue; a = 1 - k; sc = 1 + k * .8; x = HIT_X; }
-      else if (n.st === 2) { a = clamp(1 - (t - n.ht) / .4, 0, 1); if (a <= 0) continue; }
-      if (n.st !== 1 && x < -30) continue;
-      const im = spr[n.lane + (n.st === 2 ? 2 : 0)], X = Math.round(HUD_RES.tx + x * s), Y = Math.round(HUD_RES.ty + y * s);
+      const y = ROW_Y[n.lane], Y = Math.round(HUD_RES.ty + y * s);
+      if (n.st === 1) {   // the hit pop: grows to 1.8x and fades over .25 s, at the target
+        const k = (t - n.ht) / .25; if (k > 1) continue;
+        const sc = s * (1 + k * .8);
+        c.globalAlpha = 1 - k; c.setTransform(sc, 0, 0, sc, HUD_RES.tx + HIT_X * s, Y);
+        paintNote(c, n.lane, false);
+        c.globalAlpha = 1; c.setTransform(1, 0, 0, 1, 0, 0);
+        continue;
+      }
+      const x = HIT_X + (n.t - t) * PX_PER_S;
+      let a = 1;
+      if (n.st === 2) { a = clamp(1 - (t - n.ht) / .4, 0, 1); if (a <= 0) continue; }
+      if (x < -30) continue;
+      const im = spr[n.lane + (n.st === 2 ? 2 : 0)];
       if (a < 1) c.globalAlpha = a;
-      if (sc === 1) c.drawImage(im, X - half, Y - half);
-      else { const d = half * sc; c.drawImage(im, X - d, Y - d, 2 * d, 2 * d); }
+      c.drawImage(im, HUD_RES.tx + x * s - half, Y - half);
       if (a < 1) c.globalAlpha = 1;
       if (S.round === 0 && n.st === 0 && n.t - S.origin < S.e8 * 32) hints = true;
     }
@@ -157,13 +175,6 @@ function drawHighway(c, t) {
     c.fillStyle = '#fff3cf'; c.fillText(STRIP_C.comboTxt, HIT_X, HW_Y - 14);
   }
 }
-// One note head at (x, y) in the current transform: alpha a, scale sc, grayed when missed (kept for other callers).
-function drawNote(c, x, y, lane, a, sc, missed) {
-  c.save(); c.globalAlpha = a; c.translate(x, y); c.scale(sc, sc);
-  paintNote(c, lane, missed);
-  c.restore();
-}
-
 // ---- the HUD panels (layer 25) ----
 function panel(c, x, y, w, h) {
   c.fillStyle = 'rgba(244,231,198,.88)'; rr(c, x, y, w, h, 6); c.fill();
@@ -174,7 +185,7 @@ const HUD_C = {
   text: hudCache(0, 0, W, 82),             // round name, score, streak, ships, barges coming (repainted on change)
   meter: hudCache(W / 2 - 190, 16, 380, 28),   // the meter line (blitted with the pulse as alpha)
   cameo: hudCache(21, 16, 58, 55),          // the sisters' portrait, repainted 12 times a second
-  sig: [NaN, NaN, NaN, NaN, NaN, NaN, NaN],    // what the text layer shows: round, score, mult, left, total, burnt mask, mode
+  sig: [NaN, NaN, NaN, NaN, NaN, NaN],         // what the text layer shows: round, score, mult, left, total, burnt mask
   msig: [NaN, NaN, NaN], mstate: 0, men: 0, score: '', round: '', count: '',
   grad: null, gradReady: null, flame: [0, 0, 0], countIn: ['One…', 'Two…', 'Ready…', 'Play!'],
 };
@@ -246,12 +257,12 @@ function drawHUD(c, t) {
     Q.gradReady = c.createLinearGradient(mx + 18, 0, mx + mw - 18, 0); Q.gradReady.addColorStop(0, '#b8860b'); Q.gradReady.addColorStop(1, '#ffe08a');
   }
   c.fillStyle = ready ? Q.gradReady : Q.grad; rr(c, mx + 18, 46, Math.max(14, (mw - 36) * S.meter / 100), 14, 7); c.fill();
-  // count-in
+  // count-in (S.e8, S.origin and S.countIn are state.js fields outside the contract: a REQUEST to W4 asks for them)
   if (play) {
-    const beat = S.e8 * 2;
+    const beat = S.e8 * 2, ci = S.countIn;
     if (t < S.origin + beat * .5) {
       let label = '';
-      for (let i = 0; i < 4; i++) if (t >= S.countIn[i]) label = Q.countIn[i];
+      if (ci) for (let i = 0; i < 4; i++) if (t >= ci[i]) label = Q.countIn[i];
       if (t >= S.origin - beat * .1) label = 'Play!';
       if (label) {
         c.textAlign = 'center'; c.font = '64px "IM Fell English SC", Georgia';

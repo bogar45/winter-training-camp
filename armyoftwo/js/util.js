@@ -8,45 +8,48 @@ function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s 
 
 /* Colors without garbage (controls-perf R4). Every helper below returns exactly what it returned before the memo:
    - hexToRgb parses each '#rrggbb' once; the array it returns is shared, so never mutate it.
-   - mix(a, b, t) builds its '#rrggbb' from a table of hex pairs and remembers it per (a, b, t).
+   - mix(a, b, t) computes its channels as always and looks the '#rrggbb' string up by the resulting color (a 24-bit
+     integer key), so a continuously changing t (palette eases, flicker) allocates only for colors not seen before, and
+     a hit allocates nothing.
    - rgba(h, a) remembers its string per color and alpha. Alpha is quantized to 1/255: a canvas stores color alpha
      in 8 bits (measured: any alpha a and round(255 a) / 255 paint identical pixels), so this is exact. It is finer than
-     the 1/64 contracts.md B.7 allows.
-   The memos are bounded: past their caps they are emptied and refill with the colors in use. */
-const COLOR_CACHE = {rgb: new Map(), mix: new Map(), rgba: new Map(), hex2: [], nMix: 0, nRgba: 0, MAX_RGB: 4096, MAX_MIX: 16384, MAX_RGBA: 20000};
+     the 1/64 contracts.md B.7 names (a REQUEST to the contract records why).
+   The memos are bounded (every insert counts): past their caps they are emptied and refill with the colors in use. */
+const COLOR_CACHE = {rgb: new Map(), mix: new Map(), rgba: new Map(), hex2: [], nMix: 0, nRgba: 0, clears: 0, MAX_RGB: 4096, MAX_MIX: 16384, MAX_RGBA: 20000};
 for (let i = 0; i < 256; i++) COLOR_CACHE.hex2.push((i < 16 ? '0' : '') + i.toString(16));
 function hexToRgb(h) {
   const M = COLOR_CACHE.rgb; let v = M.get(h);
   if (v === undefined) {
     const n = parseInt(h.slice(1), 16); v = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    if (M.size >= COLOR_CACHE.MAX_RGB) M.clear();
+    if (M.size >= COLOR_CACHE.MAX_RGB) { M.clear(); COLOR_CACHE.clears++; }
     M.set(h, v);
   }
   return v;
 }
 function mix(a, b, t) {
-  const C = COLOR_CACHE; let ma = C.mix.get(a);
-  if (ma === undefined) { if (C.nMix >= C.MAX_MIX) { C.mix.clear(); C.nMix = 0; } ma = new Map(); C.mix.set(a, ma); }
-  let mb = ma.get(b); if (mb === undefined) { mb = new Map(); ma.set(b, mb); }
-  let s = mb.get(t);
-  if (s === undefined) {
-    const A = hexToRgb(a), B = hexToRgb(b), X = C.hex2;
-    const r = Math.round(A[0] + (B[0] - A[0]) * t), g = Math.round(A[1] + (B[1] - A[1]) * t), bl = Math.round(A[2] + (B[2] - A[2]) * t);
-    const xr = X[r], xg = X[g], xb = X[bl];
-    s = xr !== undefined && xg !== undefined && xb !== undefined ? '#' + xr + xg + xb
-      : '#' + [r, g, bl].map(v => v.toString(16).padStart(2, '0')).join('');   // out of range or NaN: as it always was
-    mb.set(t, s); C.nMix++;
+  const A = hexToRgb(a), B = hexToRgb(b);
+  const r = Math.round(A[0] + (B[0] - A[0]) * t), g = Math.round(A[1] + (B[1] - A[1]) * t), bl = Math.round(A[2] + (B[2] - A[2]) * t);
+  if (r >= 0 && r <= 255 && g >= 0 && g <= 255 && bl >= 0 && bl <= 255) {   // NaN fails every test
+    const C = COLOR_CACHE, key = (r << 16) | (g << 8) | bl;
+    let s = C.mix.get(key);
+    if (s === undefined) {
+      if (C.nMix >= C.MAX_MIX) { C.mix.clear(); C.nMix = 0; C.clears++; }
+      const X = C.hex2; s = '#' + X[r] + X[g] + X[bl]; C.mix.set(key, s); C.nMix++;
+    }
+    return s;
   }
-  return s;
+  return '#' + [r, g, bl].map(v => v.toString(16).padStart(2, '0')).join('');   // out of range or NaN: as it always was
 }
 function rgba(h, a) {
   const q = Math.round(a * 255);
   if (!(q >= -1e9 && q <= 1e9)) { const [r, g, b] = hexToRgb(h); return `rgba(${r},${g},${b},${a})`; }   // NaN or infinite: unmemoized
   const C = COLOR_CACHE, k = q < 0 ? 0 : q > 255 ? 255 : q;   // the canvas clamps alpha to 0..1 anyway
   let row = C.rgba.get(h);
-  if (row === undefined) { if (C.nRgba >= C.MAX_RGBA) { C.rgba.clear(); C.nRgba = 0; } row = []; C.rgba.set(h, row); }
-  let s = row[k];
-  if (s === undefined) { const v = hexToRgb(h); s = row[k] = 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + (k / 255) + ')'; C.nRgba++; }
+  if (row !== undefined) { const s = row[k]; if (s !== undefined) return s; }
+  if (C.nRgba >= C.MAX_RGBA) { C.rgba.clear(); C.nRgba = 0; C.clears++; row = undefined; }
+  if (row === undefined) { row = []; C.rgba.set(h, row); }
+  const v = hexToRgb(h), s = row[k] = 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + (k / 255) + ')';
+  C.nRgba++;
   return s;
 }
 // k in -1..1: toward black (k < 0) or white (k > 0) by |k|. Returns '#rrggbb'.
@@ -76,14 +79,20 @@ const Art = {
      most perFrame (1) builds per frame (a family's first build is always immediate; otherwise the entry's own older
      canvas, or else the newest canvas of its family, is returned stale until a later frame builds it), sharp layers at
      the zoom buckets zb(z) = 1 | 2.6 and live above z 2.7, soft layers at z 1, LIMIT 64 MB with least-recently-used
-     eviction. A hit allocates nothing (two Map lookups). */
+     eviction. A hit allocates nothing (two Map lookups). LIMIT also covers W5's screen caches (the paper overlay, the
+     HUD and strip caches: ext, set by render() every frame), so the D budget "caches <= 64 MB" holds for the sum. */
   cache: {
-    LIMIT: 64 * 1024 * 1024, perFrame: 1, left: 1, rebuilt: 0, bytes: 0, n: 0, frame: 0,
+    LIMIT: 64 * 1024 * 1024, perFrame: 1, left: 1, rebuilt: 0, bytes: 0, ext: 0, n: 0, frame: 0, MAXSIDE: 8192, warned: false,
     fams: new Map(),                 // name -> {name, map: Map(key -> entry), newest}
     warm: new Map(), warmList: [],   // names registered by crossfade(), for prewarm()
     st: {builds: 0, hits: 0, stale: 0, evicted: 0, prewarmed: 0, peak: 0, ms: 0, msFrame: 0},
+    // A canvas side in whole device px: a size that is not a finite positive number (NaN from a bad input, 0, huge)
+    // becomes a valid one, so the byte count and eviction stay sound and the entry does not rebuild every frame.
+    side(v) { v = Math.ceil(v); return v >= 1 && v <= this.MAXSIDE ? v : v > this.MAXSIDE ? this.MAXSIDE : 1; },
     get(name, key, w, h, draw, opt) {
-      w = Math.max(1, Math.ceil(w)); h = Math.max(1, Math.ceil(h));
+      const w1 = this.side(w), h1 = this.side(h);
+      if (!this.warned && (w1 !== Math.ceil(w) || h1 !== Math.ceil(h))) { this.warned = true; console.warn('Art.cache.get(' + name + '): size ' + w + ' x ' + h + ' clamped'); }
+      w = w1; h = h1;
       let f = this.fams.get(name);
       if (f === undefined) { f = {name, map: new Map(), newest: null}; this.fams.set(name, f); }
       let e = f.map.get(key);
@@ -100,14 +109,16 @@ const Art = {
       e = {cv, w, h, key, soft: !!(opt && opt.soft), dirty: false, used: this.frame};
       f.map.set(key, e); f.newest = e; this.n++; this.bytes += w * h * 4;
       if (this.bytes > this.st.peak) this.st.peak = this.bytes;
-      if (this.bytes > this.LIMIT) this.evict(e);
+      if (this.bytes + this.ext > this.LIMIT) this.evict(e);
       return cv;
     },
     // Draws entry name into the rect (x, y, w, h) of the current transform, crossfading the integer light states
-    // floor(mix) and the next one by the fraction of mix. The canvases are w x h times opt.res (default deviceScale())
-    // device pixels; draw receives the state as its key. Registered names are what prewarm() builds.
+    // floor(mix) and the next one by the fraction of mix (clamped to the states that exist; NaN draws state 0). The
+    // canvases are w x h times opt.res (default deviceScale()) device pixels; draw receives the state as its key.
+    // Registered names are what prewarm() builds.
     crossfade(c, name, mix, x, y, w, h, draw, opt) {
-      const a = Math.floor(mix), b = Math.min(LIGHT.length - 1, a + 1), f = mix - a, res = opt && opt.res, s = res || deviceScale();
+      const L = LIGHT.length - 1, m = mix >= 0 ? (mix <= L ? mix : L) : 0;
+      const a = Math.floor(m), b = Math.min(L, a + 1), f = m - a, res = opt && opt.res, s = res || deviceScale();
       let r = this.warm.get(name);
       if (r === undefined) { r = {name, w: 0, h: 0, res: 0, draw: null, opt: null, used: 0}; this.warm.set(name, r); this.warmList.push(r); }
       r.w = w; r.h = h; r.res = res || 0; r.draw = draw; r.opt = opt; r.used = this.frame;
@@ -122,7 +133,7 @@ const Art = {
       for (let i = 0; i < this.warmList.length; i++) {
         const r = this.warmList[i];
         if (r.draw === null || this.frame - r.used > 3600) continue;
-        const s = r.res || ds, w = Math.max(1, Math.ceil(r.w * s)), h = Math.max(1, Math.ceil(r.h * s));
+        const s = r.res || ds, w = this.side(r.w * s), h = this.side(r.h * s);
         const f = this.fams.get(r.name), e = f && f.map.get(state);
         if (e !== undefined && e.w === w && e.h === h && !e.dirty) continue;
         if (performance.now() - t0 > ms) return false;
@@ -160,7 +171,7 @@ const Art = {
     },
     // Least recently used first, never an entry drawn in this frame (keep: the one just built).
     evict(keep) {
-      while (this.bytes > this.LIMIT) {
+      while (this.bytes + this.ext > this.LIMIT) {
         let best = null, bf = null, bk = null;
         for (const f of this.fams.values()) for (const [k, e] of f.map) if (e !== keep && e.used < this.frame && (best === null || e.used < best.used)) { best = e; bf = f; bk = k; }
         if (best === null) break;
@@ -172,7 +183,7 @@ const Art = {
       const s = this.st;
       return {bytes: this.bytes, entries: this.n, rebuildsThisFrame: this.rebuilt, families: this.fams.size, builds: s.builds, hits: s.hits,
         stale: s.stale, evicted: s.evicted, prewarmed: s.prewarmed, peakBytes: s.peak, buildMs: Math.round(s.ms * 10) / 10,
-        buildMsThisFrame: Math.round(s.msFrame * 100) / 100, limit: this.LIMIT};
+        buildMsThisFrame: Math.round(s.msFrame * 100) / 100, limit: this.LIMIT, screenBytes: this.ext};
     },
     // The zoom bucket for sharp cached art at camera zoom z (B.7): 1 up to z 1.15 (the play focus zoom upscales it a
     // little), 2.6 up to 2.7 (drawn downscaled), 0 above it: draw live.
