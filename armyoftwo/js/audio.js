@@ -32,7 +32,7 @@ function initAudio() {
   master = A.createGain(); master.gain.value = masterGain();
   master.connect(comp); comp.connect(A.destination);
   fifeWaveFor(A);
-  noiseBuf = A.createBuffer(1, A.sampleRate, A.sampleRate);
+  noiseBuf = A.createBuffer(1, A.sampleRate * 4, A.sampleRate);   // 4 s, so long beds can use it too
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = arand() * 2 - 1;
   try {
     // the room: 0.9 s of soft, darkened noise dying away, after 12 ms of silence (the first reflection)
@@ -180,12 +180,15 @@ function newStoryBus(fade = .15) {
 }
 
 // ---- the voices (frozen signatures, B.11) ----
+// A burst of filtered noise from a random place in the shared buffer. The gain is shut before its first automation
+// (R70: a browser may pass the node's default gain of 1 on the start frame, a click).
 function noise(when, dur, type, freq, q, gain, attack = .002, dest) {
   const src = A.createBufferSource(); src.buffer = noiseBuf;
   const f = A.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-  const g = A.createGain(); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + attack);
+  const g = A.createGain(); g.gain.value = 0; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + attack);
   g.gain.exponentialRampToValueAtTime(.0001, when + Math.max(dur, attack + .01));
-  src.connect(f); f.connect(g); g.connect(dest || master); src.start(when, arand() * .5); src.stop(when + dur + .05);
+  src.connect(f); f.connect(g); g.connect(dest || master);
+  src.start(when, arand() * Math.max(0, noiseBuf.duration - dur - .06)); src.stop(when + dur + .05);
 }
 // The fife (bible 10.3: high, bright and breathy). Its tone is one wave with the fife's harmonics (fifeWaveFor: H1 1,
 // H2 .35, H3 .2, H4 .1, H5 .06, H6 .03), scooping up to pitch over 35 ms; long notes (.45 s and more) bloom a vibrato of
@@ -252,7 +255,40 @@ function bassNote(when, midi, dur, dest) {
   g.gain.exponentialRampToValueAtTime(.0001, when + dur);
   o.connect(f); f.connect(g); g.connect(dest || master); o.start(when); o.stop(when + dur + .05);
 }
-function stick(when, dest) { noise(when, .04, 'highpass', 4000, 1, .3, .002, dest); }
+function stick(when, dest, gain = .3) { noise(when, .04, 'highpass', 4000, 1, gain, .002, dest); }
+// Small voices the scenes share with the game, ported from story.js's own copies so they sound the same: a struck
+// bell-like ping, a sawtooth creak through a 900 Hz band (timbers, a door), a triangle sweep (a falling call) and a
+// gull's two cries.
+function ping(when, freq, gain, dest) {
+  const o = A.createOscillator(), g = A.createGain(); o.type = 'sine'; o.frequency.value = freq;
+  g.gain.value = 0; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + .003); g.gain.exponentialRampToValueAtTime(.0001, when + .28);
+  o.connect(g); g.connect(dest || master); o.start(when); o.stop(when + .32);
+}
+function creak(when, f0, f1, dur, gain, dest) {
+  const o = A.createOscillator(), f = A.createBiquadFilter(), g = A.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f1, when + dur);
+  f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2.2;
+  g.gain.value = 0; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + .04);
+  g.gain.setValueAtTime(gain * .8, when + dur * .7); g.gain.exponentialRampToValueAtTime(.0001, when + dur);
+  o.connect(f); f.connect(g); g.connect(dest || master); o.start(when); o.stop(when + dur + .05);
+}
+function sweep(when, f0, f1, dur, gain, dest) {
+  const o = A.createOscillator(), g = A.createGain(); o.type = 'triangle';
+  o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f1, when + dur);
+  g.gain.value = 0; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + .03); g.gain.exponentialRampToValueAtTime(.0001, when + dur + .1);
+  o.connect(g); g.connect(dest || master); o.start(when); o.stop(when + dur + .15);
+}
+function gull(when, dest) {
+  for (let j = 0; j < 2; j++) {
+    const t0 = when + j * .17, o = A.createOscillator(), f = A.createBiquadFilter(), g = A.createGain(), l = A.createOscillator(), lg = A.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(1400 - j * 80, t0); o.frequency.exponentialRampToValueAtTime(900, t0 + .16);
+    l.frequency.value = 19; lg.gain.value = 28; l.connect(lg); lg.connect(o.frequency);
+    f.type = 'bandpass'; f.frequency.value = 1250; f.Q.value = 1.1;
+    g.gain.value = 0; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.032, t0 + .012); g.gain.exponentialRampToValueAtTime(.0001, t0 + .19);
+    o.connect(f); f.connect(g); g.connect(dest || master);
+    o.start(t0); l.start(t0); o.stop(t0 + .22); l.stop(t0 + .22);
+  }
+}
 function sour(when, dest) {
   const o = A.createOscillator(); o.type = 'square';
   o.frequency.setValueAtTime(240, when); o.frequency.exponentialRampToValueAtTime(150, when + .12);
