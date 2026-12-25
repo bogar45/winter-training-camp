@@ -716,7 +716,11 @@ const Scene2D = (() => {
     if (band > 0) horizonBand(c, P, band);
     const o = skyParams(P, SKYO), q = cloudQ(mixQ()), tm = mclock(t), z = VR.k / Math.max(.01, deviceScale()), ds = deviceScale();
     zoomOn = zoomOn ? z > 1.6 : z >= 1.8;
-    CO.res = Math.min(2, Math.max(.25, Math.ceil(ds * 4) / 4)); CZ.res = Math.min(4, Math.ceil(ds * 2.6 * 4) / 4);
+    // the sprites' resolution follows the device scale up at once, and down only past 30% (the governor's x.72 steps
+    // keep the sprites they have, drawn a little downscaled, instead of rebuilding every cloud)
+    const cr = Math.min(2, Math.max(.25, Math.ceil(ds * 4) / 4)), zr = Math.min(4, Math.ceil(ds * 2.6 * 4) / 4);
+    if (cr > CO.res || cr < CO.res * .7) CO.res = cr;
+    if (zr > CZ.res || zr < CZ.res * .7) CZ.res = zr;
     drawStars(c, o.stars, tm);
     drawCirrus(c, o, q, tm);
     drawClouds(c, q, tm);
@@ -830,7 +834,8 @@ const Scene2D = (() => {
     const ds = Math.max(.01, deviceScale()), z = VR.k / ds, k = 1 - sst(1.3, 2.2, z);
     if (k <= .01 || VR.y1 < CHOP_Y[0] || VR.y0 > CHOP_Y[3]) return;
     const ga = c.globalAlpha, q = cloudQ(mixQ()), wind = clamp(num(P.wind, .5), 0, 1);
-    CHOP_O.res = Math.min(1.5, Math.ceil(ds * 4) / 4);
+    const cr = Math.min(1.5, Math.ceil(ds * 4) / 4);   // as the clouds' (skyOverlay): down only past 30%
+    if (cr > CHOP_O.res || cr < CHOP_O.res * .7) CHOP_O.res = cr;
     for (let b = 0; b < 3; b++) {
       const C = CHOP[b]; if (VR.y1 < C.y0 || VR.y0 > C.y0 + C.h) continue;
       const off = fr(tm * (1.2 + (C.y0 + C.h / 2 - HZ) * .045) * (.5 + wind) / W) * W;
