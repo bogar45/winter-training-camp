@@ -113,7 +113,7 @@ const Screens = {
   // press.
   quit() {
     show(`<div class="bd"><h2>Leave this game?</h2><div class="sub">Your score for this game will be lost.</div></div>
-      <div class="ft"><button class="btn big" data-act="go">Keep Playing</button><button class="btn ghost" data-act="home">Quit</button></div>`,
+      <div class="ft"><button class="btn big" data-act="go" data-esc>Keep Playing</button><button class="btn ghost" data-act="home">Quit</button></div>`,
       {go: togglePause, home: () => { S.paused = false; Screens.resumeAudio(); titleScreen(); }}, 'pause');
   },
   // Pausing silences the music without a click: audio.js's audioPause fades the master out and then suspends the
@@ -409,7 +409,7 @@ function truthCard(back, again = true) {
       ${T.sections.map(s => `<section><h3>${s.h}</h3><ul>${s.items.map(i => `<li>${i}</li>`).join('')}</ul></section>`).join('')}
       <section class="srcs"><p class="src">${T.sources}</p><p class="src">${T.credits}</p></section>
     </div>
-    <div class="ft"><button class="btn" data-act="back">${T.buttons.back}</button>${again ? `<button class="btn alt" data-act="again">${T.buttons.again}</button>` : ''}</div>`,
+    <div class="ft"><button class="btn" data-act="back" data-esc>${T.buttons.back}</button>${again ? `<button class="btn alt" data-act="again">${T.buttons.again}</button>` : ''}</div>`,
     {back, again: Screens.newGame}, 'truth');
 }
 function togglePause() {
