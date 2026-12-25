@@ -1897,12 +1897,16 @@ function fgNewPage(lv, h) {
   pg.build = (g, w, hh, key) => { FIG_CVI.set(g.canvas, {p, s: key | 0, f: new Uint8Array(1024)}); };
   FIG_PAGES.push(pg);
 }
-// The canvas of page p for light state st (once per page and state per frame), or null.
+// The canvas of page p for light state st (once per page and state per frame), or null. The pages are soft entries
+// (FIG_PG_OPT): their cells are painted for a size in device px, so a new device scale picks other cells (fgLevel) and
+// the painted pages stay; Art.cache.invalidate('sharp') on a governor step leaves them alone. fgAtlasReset and
+// fgRecyclePage free them by name.
+const FIG_PG_OPT = {soft: true};
 function fgPageCanvas(p, st) {
   const pg = FIG_PAGES[p]; if (!pg) return null;
   let cv = pg.cv[st];
   if (pg.stamp[st] !== FIG_AT.stamp || !cv || cv.width === 0) {
-    cv = Art.cache.get(pg.name, st, FIG_PW, FIG_PH, pg.build); pg.cv[st] = cv; pg.stamp[st] = FIG_AT.stamp;
+    cv = Art.cache.get(pg.name, st, FIG_PW, FIG_PH, pg.build, FIG_PG_OPT); pg.cv[st] = cv; pg.stamp[st] = FIG_AT.stamp;
   }
   return cv && cv.width > 0 ? cv : null;
 }
