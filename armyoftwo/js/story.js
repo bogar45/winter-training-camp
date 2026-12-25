@@ -141,7 +141,9 @@ const STY = {
   fontKey: -1, fellKey: 0, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
-  mc: null, geom: null, capWin: []
+  mc: null, geom: null, capWin: [],
+  mixT0: null, pwEnd: -1e9, pwT: -1e9, pwSi: -1, pwW: null, pwRect: {x0: 0, y0: 0, x1: 0, y1: 0}, pwCam: {x: 0, y: 0, z: 1},
+  pwSh: null, pwFk: -1, pwSlate: null, pwHarbor: false
 };
 
 function styFig(type, seed) {
@@ -218,6 +220,8 @@ const Story = {
     this.active = true; this.id = id; this.t = 0; this.len = sc.length; this.onDone = onDone || null;
     STY.rm = !!Settings.get('reducedMotion');
     STY.sc = sc; STY.id = id; STY.shots = this.shots(id); STY.clock0 = S.clock;
+    STY.mixT0 = S.mixTarget;                              // put back when the scene ends (w6a-9)
+    STY.pwEnd = STY.pwT = -1e9; STY.pwSi = -1; STY.pwW = null; STY.pwSh = null;
     STY.seen = !!store.get('armyoftwo.seenPrologue', false);
     STY.touch = touchUI();
     S.mode = 'story';
@@ -236,6 +240,7 @@ const Story = {
     const d = dt * this.rate;
     this.t = Math.min(this.len, this.t + d);
     styRun(d, dt);
+    if (!STY.seeking && !STY.ff) styPrewarm();
     // N15 (ST3): the parchment plate stands only around the captions: it rises (.25 s) just before a caption group and
     // fades out (.4 s) once the group's last caption has gone, so no empty plate lingers under a card or a long pause
     let want = 0;
@@ -523,6 +528,7 @@ function styCleanup(skipped) {
   if (STY.door) S.house.door = 0;
   STY_HB.sh = null; STY_MIL.on = false; STY_LAB.on = false; STY_PROPS.on = false;
   for (const f of STY_FIGS) f.on = false;
+  S.mixTarget = STY.mixT0; STY.pwSh = null;                // the card views' next light state goes (w6a-9)
   Art.cache.invalidate('story');
 }
 
@@ -533,6 +539,84 @@ function styAbandon() {
   styAudioEnd(true);
   styCleanup(false);
   S0.active = false; S0.onDone = null; STY.shot = null;
+}
+
+// Prewarm before story cuts (w6a-9; AC7, PF7): build what the next shot shows before the cut, so a cut never shows a
+// stale light state or spends a long frame building. Called from update(), never while seeking.
+//   card view (map, chapter, the 1870s card): S.mixTarget names the next world shot's state, every frame, so main.js
+//     prewarms it behind the card; in the last 1.5 s before a world shot the land inside that shot's first frame is
+//     built (LandArt.prewarm);
+//   world shot: the next shot's light states, unless this shot already sits on them (a whole-number mix: the steady
+//     shots of the prologue and the epilogue); a shot mid-crossfade (the interludes) or a change of state (E4 -> E5)
+//     prewarms every registered picture of the coming states, a little each frame, until all are built;
+//   any shot, in its last 1.5 s: the next shot's harbor smoke and its slate, one picture a frame (P2 -> P3).
+// The building runs once per frame: stepGame splits a slow frame into catch-up steps that come within a millisecond
+// of each other, so a step that follows the last prewarm by under 1 ms and under .1 s of story time is skipped (a
+// test loop that steps update() without frames still gets a call every .1 s). It never runs in a shot's first .25 s,
+// which keeps it off the frames right after a cut.
+function styPrewarm() {
+  const i = STY.si, s = STY.shots[i], nx = STY.shots[i + 1];
+  if (!s) return;
+  const card = !!STY_CARD[s.view];
+  if (STY.pwSi !== i) {                                   // the next world shot and its state, once per shot
+    STY.pwSi = i; STY.pwW = null;
+    for (let j = i + 1; j < STY.shots.length && card; j++) if (!STY_CARD[STY.shots[j].view]) { STY.pwW = STY.shots[j]; break; }
+  }
+  const w = STY.pwW, wm = w !== null ? styMixOf(w) : null;
+  if (card) S.mixTarget = wm !== null ? wm : STY.mixT0;
+  const now = performance.now();
+  if ((now - STY.pwEnd < 1 && Story.t - STY.pwT < .1 && Story.t >= STY.pwT) || Story.t - s.t < .25) return;
+  STY.pwT = Story.t;
+  const late = nx !== undefined && nx.t - Story.t <= 1.5;
+  if (card) {
+    if (late && w === nx && !styPrewarmLand(nx, wm)) { STY.pwEnd = performance.now(); return; }
+  } else if (nx) {
+    const m = styMixOf(nx), st = typeof s.mix === 'number' && Math.round(s.mix) === s.mix ? s.mix : -1;
+    if (m !== null) {
+      const hi = Math.ceil(m), lo = Math.floor(m);
+      if (hi !== st || lo !== st) { if (Art.cache.prewarm(hi, 1.5) && lo !== hi) Art.cache.prewarm(lo, .75); }
+    }
+  }
+  if (late) styPrewarmNext(nx);
+  STY.pwEnd = performance.now();
+}
+// A shot's light state at its start (its mix, or mix.from), or null when it keeps the light it finds ('keep', none).
+function styMixOf(s) {
+  const m = s.mix;
+  return typeof m === 'number' ? m : m && typeof m === 'object' && typeof m.from === 'number' ? m.from : null;
+}
+// The last 1.5 s of a card view before the world shot nx: the land inside nx's first frame (w2a's LandArt.prewarm, 3 ms
+// a frame); true once it is all built (or there is no LandArt.prewarm).
+function styPrewarmLand(nx, m) {
+  const c = nx.cam ? styCamAt(nx, 0, STY.pwCam, true) : null;
+  if (!c || typeof LandArt === 'undefined' || !LandArt.prewarm) return true;
+  const R = STY.pwRect, z = c.z || 1, state = Math.round(m === null ? S.mix : m);
+  R.x0 = c.x - 640 / z; R.x1 = c.x + 640 / z; R.y0 = c.y - 305 / z; R.y1 = c.y + 305 / z;
+  return LandArt.prewarm(z >= 1.15 ? 1 : 0, state, 3, R);
+}
+// The last 1.5 s of a shot: the next shot's harbor smoke (styHarbor's pictures) and its slate (stySlate's picture, in
+// the look that shot gives it), one a frame, each flushed (getImageData) so the cut does not pay for rasterizing either.
+function styPrewarmNext(nx) {
+  if (STY.pwSh !== nx || STY.pwFk !== STY.fontKey) {    // worked out once per coming shot
+    STY.pwSh = nx; STY.pwFk = STY.fontKey; STY.pwSlate = null; STY.pwHarbor = false;
+    for (const a of nx.acts || []) if (a.who === 'harbor') STY.pwHarbor = true;
+    if (nx.slate && !(nx.slate === STY.slate && nx.t - STY.slateT0 < 4.5 && STY.slateInk === (nx.view === 'map' || nx.view === 'chapter'))) {
+      const T = nx.slate, ink = nx.view === 'map' || nx.view === 'chapter' ? 1 : 0;
+      STY.pwSlate = {name: 'storyslate:' + T + ink, key: STY.fontKey + '|' + ink + T, w: Math.ceil(styMeasure(STY.F.slate, T)) + 32};
+    }
+  }
+  let cv = null;
+  if (STY.pwHarbor) {
+    const k = Math.min(deviceScale() * 1.65, 2.5), w = 150 * k, h = 360 * k;
+    if (!Art.cache.has('storysmoke0', 0, w, h)) cv = Art.cache.get('storysmoke0', 0, w, h, stySmokeDraw);
+    else if (!Art.cache.has('storysmoke1', 1, w, h)) cv = Art.cache.get('storysmoke1', 1, w, h, stySmokeDraw);
+  }
+  const L = STY.pwSlate;
+  if (cv === null && L !== null) {
+    const k = deviceScale();
+    if (!Art.cache.has(L.name, L.key, L.w * k, 44 * k)) cv = Art.cache.get(L.name, L.key, L.w * k, 44 * k, stySlateDraw);
+  }
+  if (cv !== null) cv.getContext('2d').getImageData(0, 0, 1, 1);
 }
 
 function styCamAt(s, st, o, still) {
