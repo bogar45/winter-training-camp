@@ -144,14 +144,21 @@ function drawHighway(c, t) {
         c.globalAlpha = 1; c.setTransform(1, 0, 0, 1, 0, 0);
         continue;
       }
-      const x = HIT_X + (n.t - t) * PX_PER_S;
-      let a = 1;
-      if (n.st === 2) { a = clamp(1 - (t - n.ht) / .4, 0, 1); if (a <= 0) continue; }
+      const x = HIT_X + (n.t - t) * PX_PER_S, X = HUD_RES.tx + x * s - half;
+      if (n.st === 2 || n.st === 3) {
+        // missed (the grey sprite) or forgiven after a stalled frame (its own color): fades over .4 s, and never shows
+        // left of the strip's edge (HIT_X - 40, where the beat lines end), so it never crosses the row labels. A
+        // pending note is never clipped: a late tap can still hit it about 90 px left of the circle.
+        const a = clamp(1 - (t - n.ht) / .4, 0, 1), im = spr[n.lane + (n.st === 2 ? 2 : 0)], L = HUD_RES.tx + (HIT_X - 40) * s;
+        if (a <= 0 || X + im.width <= L) continue;
+        c.globalAlpha = a;
+        if (X >= L) c.drawImage(im, X, Y - half);
+        else { const cut = L - X; c.drawImage(im, cut, 0, im.width - cut, im.height, L, Y - half, im.width - cut, im.height); }
+        c.globalAlpha = 1;
+        continue;
+      }
       if (x < -30) continue;
-      const im = spr[n.lane + (n.st === 2 ? 2 : 0)];
-      if (a < 1) c.globalAlpha = a;
-      c.drawImage(im, HUD_RES.tx + x * s - half, Y - half);
-      if (a < 1) c.globalAlpha = 1;
+      c.drawImage(spr[n.lane], X, Y - half);
       if (S.round === 0 && n.st === 0 && n.t - S.origin < S.e8 * 32) hints = true;
     }
     c.setTransform(s, 0, 0, s, HUD_RES.tx, HUD_RES.ty);
