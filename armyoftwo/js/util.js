@@ -140,9 +140,9 @@ const Art = {
     // the current device scale, spending at most ms of work per call (the frame loop calls it every frame while a card
     // or a card view is up). Its builds do not use up the frame's own build budget. Returns true when nothing is left.
     // It never thrashes at the cap: a build that would pass LIMIT may only free entries that rank below the one it
-    // builds in the eviction order (evictFor; rank(), below), so it never frees what it built a moment ago for the same
-    // light, nor what the frames around it draw. When those cannot make the room, prewarm stops for this call (true:
-    // nothing it can do); the eviction order then keeps what it built over what ranks lower.
+    // builds in the eviction order (evictFor; rank(), below), so an entry drawn or built in the last OFF_N frames (tier
+    // 5) is never freed for it. When the entries below cannot make the room, prewarm stops for this call (true: nothing
+    // it can do).
     WARM_AGE: 1200,
     prewarm(state, ms = 4) {
       const t0 = performance.now(), ds = deviceScale();
