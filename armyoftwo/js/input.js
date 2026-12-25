@@ -42,12 +42,12 @@ function press(lane, e) {
     scare(perfect ? 1 : .55);
     if (perfect) {
       const sl = laneOfSisters(), tb = S.boats.filter(b => b.st === 'row' && b.lane === sl).sort((a, b) => b.p - a.p)[0];
-      if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: 486, vx: (q.x - sx) / .6, vy: (ty - 486) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', g: '♪'}); }
+      if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: 486, vx: (q.x - sx) / .6, vy: (ty - 486) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', glyph: '♪'}); }
     }
     S.rings.push({x: sx, y: 520, r: 10, life: 1, lane, big: perfect});
     pop(perfect ? 'Huzzah!' : 'Good', S.sisX, 470, perfect ? '#ffe08a' : '#ffffff', perfect ? 30 : 24, true);
     burst(HIT_X, ROW_Y[lane], lane === 0 ? '#ffd36b' : '#ff6b5a', perfect ? 16 : 9);
-    if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', g: perfect ? '♫' : '♪'});
+    if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {
     if (A) { if (lane === 0) fifeTone(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
     S.meter = clamp(S.meter - 1, 0, 100);
@@ -55,11 +55,13 @@ function press(lane, e) {
 }
 
 // The sisters dash between the three dunes (called every frame from update()).
+// S.running 1 while dashing, then decays; S.arriveT: seconds since the pair last arrived at a lane (B.1).
 function updateSisters(dt) {
   const target = LANES[S.lane];
   const dx = target - S.sisX;
+  S.arriveT += dt;
   if (Math.abs(dx) > 1) { S.sisX += Math.sign(dx) * Math.min(Math.abs(dx), 1500 * dt); S.running = 1; }
-  else { S.sisX = target; S.running = Math.max(0, S.running - dt * 6); }
+  else { if (S.running === 1) S.arriveT = 0; S.sisX = target; S.running = Math.max(0, S.running - dt * 6); }
 }
 
 function move(dir, abs) {
@@ -73,7 +75,8 @@ const KEYMAP = {KeyF: () => press(0), KeyD: () => press(0), KeyJ: () => press(1)
   Digit1: () => move(0, 0), Digit2: () => move(0, 1), Digit3: () => move(0, 2), Space: () => grandHuzzah()};
 addEventListener('keydown', e => {
   if (e.repeat) return;
-  if (S.mode === 'story') { e.preventDefault(); Story.skip(e.key); return; }
+  // a playing scene takes every key (B.10); once it has ended (S.mode is never left at 'story'), keys reach the cards
+  if (S.mode === 'story' && Story.active) { e.preventDefault(); Story.skip(e.key); return; }
   if ((e.code === 'Enter' || e.code === 'Space') && !overlay.classList.contains('hide')) {
     const b = card.querySelector('.btn'); if (b) { e.preventDefault(); b.click(); } return;
   }
@@ -83,7 +86,7 @@ addEventListener('keydown', e => {
 
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (S.mode === 'story') { Story.skip('pointer'); return; }
+  if (S.mode === 'story' && Story.active) { if (e.isPrimary !== false) Story.skip('pointer'); return; }   // multi-touch = one press
   const p = toWorld(e), h = Layout.hit(p);
   if (S.mode === 'title') { if (h === 'fife' || h === 'drum') press(h === 'fife' ? 0 : 1, e); return; }
   if (S.mode !== 'play') return;

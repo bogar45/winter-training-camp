@@ -67,7 +67,7 @@ function landBoat(b) {
     const alive = S.schooners.filter(s => !s.burnt).sort((a, c) => Math.abs(a.lane - b.lane) - Math.abs(c.lane - b.lane));
     target = alive[0];
   }
-  if (target) { target.burnt = true; target.burn = .001; }
+  if (target) { target.burnt = true; target.burnT = .001; target.burn = 1; }   // B.1: burnT seconds since ignition, burn 0..1
   pop('They have landed!', LANES[b.lane], 420, '#ff8a6a', 30);
   S.flash = .6;
   if (A) { whoosh(A.currentTime); boom(A.currentTime, .4, 60, .6); }
@@ -162,18 +162,19 @@ function update(dt) {
   S.boats = S.boats.filter(b => !((b.st === 'flee' && b.p <= .01) || (b.st === 'landed' && b.landT > 5) || (b.st === 'demo' && false)));
   }
 
-  // schooner fires
+  // schooner fires (contracts.md B.3: W4's particles are the flames of the gameplay vessels; burn is their intensity)
   for (const s of S.schooners) {
     if (!s.burnt) continue;
-    s.burn += dt;
-    const fierce = s.burn < 7;
+    s.burnT = (s.burnT || 0) + dt;
+    const fierce = s.burnT < 7;
+    s.burn = fierce ? 1 : Math.max(.25, 1 - (s.burnT - 7) / 10);
     if (Math.random() < dt * (fierce ? 40 : 6)) S.parts.push({type: 'smoke', x: s.x + rand(-25, 25), y: s.y - rand(20, 50), vx: rand(5, 18), vy: rand(-30, -18), life: rand(2.5, 4), max: 4, size: rand(8, 16), c: '#3a3434'});
     if (fierce && Math.random() < dt * 60) S.parts.push({type: 'fire', x: s.x + rand(-34, 34), y: s.y - rand(0, 40), vx: rand(-8, 8), vy: rand(-70, -40), life: rand(.5, .9), max: .9, size: rand(6, 12), c: '#ffb040'});
     if (Math.random() < dt * (fierce ? 18 : 4)) S.parts.push({type: 'ember', x: s.x + rand(-30, 30), y: s.y - rand(10, 50), vx: rand(5, 30), vy: rand(-60, -25), life: rand(1.5, 3), max: 3, size: rand(1.2, 2.4), c: '#ffb050', ph: Math.random() * 6});
   }
 
-  // cannon salute from the frigate
-  if (t > S.nextCannon) {
+  // the old repeating salute: never in a scene (N10: one recall gun), except the stub's legacy prologue; W4 deletes it
+  if (t > S.nextCannon && (S.mode !== 'story' || Story.legacySalute)) {
     S.nextCannon = t + rand(10, 18);
     const side = Math.random() < .5 ? -1 : 1;
     for (let i = 0; i < 8; i++) S.parts.push({type: 'smoke', x: SHIP.x + rand(-50, 50), y: SHIP.y - 12, vx: side * rand(10, 30), vy: rand(-12, -4), life: rand(2.5, 4), max: 4, size: rand(5, 10), c: '#e8e2d8'});
@@ -182,7 +183,14 @@ function update(dt) {
   }
 
   // particles
-  for (const p of S.parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'splash') p.vy += 120 * dt; if (p.type === 'hat') { p.vy += 300 * dt; p.rot += p.vr * dt; } if (p.type === 'smoke') { p.size += dt * 9; p.vx += dt * 4; } }
+  // particles (B.3): grav px/s^2 (default by type: splash 120, hat 300, else 0), vr rad/s spins rot
+  for (const p of S.parts) {
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    const gv = p.grav != null ? p.grav : p.type === 'splash' ? 120 : p.type === 'hat' ? 300 : 0;
+    if (gv) p.vy += gv * dt;
+    if (p.vr) p.rot += p.vr * dt;
+    if (p.type === 'smoke') { p.size += dt * 9; p.vx += dt * 4; }
+  }
   S.parts = S.parts.filter(p => p.life > 0);
   if (S.parts.length > 900) S.parts.splice(0, S.parts.length - 900);
   for (const r of S.rings) { r.r += dt * (r.big ? 520 : 380); r.life -= dt * 1.4; }

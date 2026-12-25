@@ -11,7 +11,7 @@ const S = {
   warship: newWarship(), lamp: newLamp(false), house: newHouse(), moon: newMoon(), stars: null, wind: {x: 1, speed: .4},
   sisters: newSisters(),
   // contract: controls state (C4), the pre-warm blend target (R5) and the last frame's camera (written by render)
-  sisV: 0, lean: 0, runPhase: 0, lastLane: 1, mixTarget: null, camView: null
+  sisV: 0, lean: 0, runPhase: 0, lastLane: 1, arriveT: 9, mixTarget: null, camView: null
 };
 // The warship (narrative N3; art-spec 1.8 and 4.3). Gameplay keeps her at anchor: sails furled, cable out. x, y: world
 // position of the waterline amidships; scale .62 in play; alpha; visible; sail 0 furled, (0, .6] loosed, (.6, 1] sheeted
@@ -34,7 +34,8 @@ function newHouse() { return {smoke: .5, windows: 0, door: 0, extras: true}; }
 function newMoon() { return {x: 680, y: 262, a: 0}; }
 // The gameplay sisters (layer 16): alpha 0..1; lower 0 playing .. 1 instruments lowered (the defeat scene).
 function newSisters() { return {alpha: 1, lower: 0}; }
-function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: GEO.VESSELS[i].kind})); }
+// burn 0..1: fire intensity (W4 derives it from burnT, seconds since ignition); burnt: set when a barge lands (B.1, B.3).
+function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnT: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: GEO.VESSELS[i].kind})); }
 S.schooners = newSchooners();
 function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0, closeCalls: 0, closest: 0, huzzahs: 0, boss: false, panic: 0, maxMen: 0}; }
 
@@ -63,11 +64,14 @@ function buildChart(r) {
   return notes;
 }
 
+// A fresh game (contracts.md B.1). It leaves S.mix, S.fog and the camera (S.cam, S.focus) alone: they ease back on
+// their own, scenes set them, and the title resets them (titleScreen).
 function resetGame() {
   const D = DIFFS[S.diff] || DIFFS.recruit; PERFECT = D.perfect; GOOD = D.good;
   S.score = 0; S.combo = 0; S.maxCombo = 0; S.meter = 0; S.round = 0; S.stats = newStats();
   S.schooners = newSchooners(); S.boats = []; S.parts = []; S.pops = [];
   S.warship = newWarship(); S.lamp = newLamp(false); S.house = newHouse(); S.moon = newMoon(); S.stars = null; S.sisters = newSisters();
+  S.mixTarget = null; S.shake = 0; S.flash = 0;
 }
 
 function startRound(r) {

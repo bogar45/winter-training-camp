@@ -12,8 +12,11 @@ function howTo() {
     ? `<div class="how"><b>Fife</b><span>Tap the top music row when a gold note reaches the circle.</span><b>Drum</b><span>Tap the bottom row when a red drum note arrives.</span><b>Run</b><span>Tap a dune on the beach to dash there with your sister.</span><b>Huzzah!</b><span>When the militia meter turns gold, tap it for a Grand Huzzah that frightens every barge.</span></div>`
     : `<div class="how"><b>Fife</b><span><kbd>F</kbd> when a gold note reaches the circle.</span><b>Drum</b><span><kbd>J</kbd> when a red drum note arrives.</span><b>Run</b><span><kbd>←</kbd> <kbd>→</kbd> or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to dash between the dunes (or click a dune).</span><b>Huzzah!</b><span>When the militia meter turns gold, press <kbd>Space</kbd> for a Grand Huzzah that frightens every barge.</span><b>Pause</b><span><kbd>P</kbd> or <kbd>Esc</kbd></span></div>`;
 }
+// The title state (contracts.md B.1): coming back from a game (any mode but 'title') starts a fresh one with the
+// camera at rest; always the afternoon palette and no mist.
 function titleScreen() {
-  S.mode = 'title'; S.best = store.get(bestKey(), 0);
+  if (S.mode !== 'title') { resetGame(); S.cam = {x: W / 2, y: HW_Y / 2, z: 1}; S.focus = null; }
+  S.mode = 'title'; S.mix = 0; S.fog = 0; S.best = store.get(bestKey(), 0);
   S.boats = [{lane: 0, p: .35, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
   show(`<h1>The Army of Two</h1>
     <div class="sub">Scituate Harbor, Massachusetts · 1814</div>
@@ -85,6 +88,7 @@ function gazette(won) {
   return `<div class="gazette"><div class="mast">The South Shore Gazette</div><div class="date">Scituate, September 1814 · ${DIFFS[S.diff].name} edition</div><div class="head">${head}</div><p>${L.join(' ')}</p></div>`;
 }
 function victory() {
+  S.mode = 'between';   // called as the epilogue's onDone: never leave the game in 'story' (contracts.md B.9)
   const rec = saveBest(), st = S.stats, saved = S.schooners.filter(s => !s.burnt).length;
   const hits = st.perfect + st.good, acc = Math.round(100 * hits / Math.max(1, hits + st.miss));
   show(`<h1>Huzzah!</h1><div class="sub">La Hogue weighs anchor and sails away</div>

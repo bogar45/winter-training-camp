@@ -5,7 +5,7 @@
    The stubs draw today's land: the tower, lantern, beam and house all still come from drawLighthouse. */
 // Render-order switch (read by render.js): false = today's order, the lighthouse and house drawn after the shore
 // (layer 12); true = art-spec 4.8, the point, tower, house and the story 'point' band drawn before the harbor vessels
-// (layers 7a-7d). W2 sets it true in the same change that removes the old bluff.
+// (layers 7a-7d), and the fog moved from layer 7 to 12. W2 sets it true in the same change that removes the old bluff.
 const LAND_EARLY = false;
 // Cedar Point land, First Cliff, the bar surf, boulders and the tower's cast shadow (layer 7a). Stub: nothing.
 function drawPoint(c, P, t) {}
@@ -87,7 +87,9 @@ function drawShore(c, P, t) {
   c.lineTo(W, H); c.fill();
 }
 
-function drawBackDune(c, P, t) {
+// between(c, P, t): render's militia layer (14m). W2 calls it between the cedar rows so the ghosts stand among the
+// cedars (art-spec 4.8), and always before the hiding cedar. Stub: after every cedar, as today.
+function drawBackDune(c, P, t, between = null) {
   c.fillStyle = mix(P.dune, P.duneDark, .5);
   c.beginPath(); c.moveTo(0, H);
   for (let x = 0; x <= W; x += 8) c.lineTo(x, backDuneY(x) + (hash(x * .71) - .5) * 2);
@@ -104,6 +106,7 @@ function drawBackDune(c, P, t) {
       c.beginPath(); c.moveTo(cd.x - w, yy); c.lineTo(cd.x + sway * (k + 1) * .3, yy - cd.h * .38); c.lineTo(cd.x + w, yy); c.fill();
     }
   }
+  if (between) between(c, P, t);
 }
 
 function drawFrontDune(c, P, t) {

@@ -100,6 +100,10 @@ function drawSky(c, P, t) {
   }
 }
 // Drawn over the sky and sea whichever painter made them (WebGL or 2D): gulls and the far headland.
+// 2a (contracts.md B.3, N12): the moon, its halo and its broken path on the sea, drawn in 2D right after the sky and sea
+// in both paths (SkySea draws no moon). m = S.moon {x, y, a}: nothing while a is 0. Stub: nothing. W2 implements.
+function drawMoon(c, P, t, m = S.moon) {}
+
 function drawSkyExtras(c, P, t) {
   // gulls
   c.strokeStyle = P.dusk > .5 ? 'rgba(40,30,50,.8)' : 'rgba(60,60,70,.8)'; c.lineWidth = 1.8; c.lineCap = 'round';
@@ -157,16 +161,18 @@ function drawFog(c, P, t) {
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, f.w / 2, 0, Math.PI * 2); c.fill(); c.restore();
   }
 }
-function drawFireGlow(c, t) {
+// The glow of burning vessels (layer 10; B.3): every entry of list with burn > 0, strength min(1, burn). W6 passes its
+// own list (the June harbor, band 'harbor'); entries may carry scale (default 1) and lane (the flicker phase).
+function drawFireGlow(c, t, list = S.schooners) {
   c.save(); c.globalCompositeOperation = 'lighter';
-  for (const s of S.schooners) {
-    if (!s.burnt) continue;
-    const k = s.burn < 7 ? 1 : Math.max(.25, 1 - (s.burn - 7) / 10);
-    const fl = .8 + Math.sin(t * 9 + s.lane) * .12 + Math.sin(t * 23) * .08, r = 170 * k * fl;
-    const g = c.createRadialGradient(s.x, s.y - 20, 0, s.x, s.y - 20, r);
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], k = Math.min(1, s.burn || 0);
+    if (!(k > 0)) continue;
+    const sc = s.scale || 1, fl = .8 + Math.sin(t * 9 + (s.lane != null ? s.lane : i)) * .12 + Math.sin(t * 23) * .08, r = 170 * k * fl * sc;
+    const gy = s.y - 20 * sc, g = c.createRadialGradient(s.x, gy, 0, s.x, gy, r);
     g.addColorStop(0, `rgba(255,140,50,${.35 * k})`); g.addColorStop(1, 'rgba(255,90,20,0)');
-    c.fillStyle = g; c.beginPath(); c.arc(s.x, s.y - 20, r, 0, Math.PI * 2); c.fill();
-    c.save(); c.translate(s.x, s.y - 8); c.scale(1, .16);
+    c.fillStyle = g; c.beginPath(); c.arc(s.x, gy, r, 0, Math.PI * 2); c.fill();
+    c.save(); c.translate(s.x, s.y - 8 * sc); c.scale(sc, .16 * sc);
     const g2 = c.createRadialGradient(0, 0, 0, 0, 0, 220 * k);
     g2.addColorStop(0, `rgba(255,150,60,${.4 * k * fl})`); g2.addColorStop(1, 'rgba(255,150,60,0)');
     c.fillStyle = g2; c.beginPath(); c.arc(0, 0, 220 * k, 0, Math.PI * 2); c.fill(); c.restore();
@@ -195,10 +201,12 @@ function drawRings(c) {
   }
 }
 
+// Particles (B.3). Layer by type unless p.layer says otherwise: front = spark (screen space, the hit line), mid = note,
+// ember, mist, hat, dust; back = the rest. Notes draw p.glyph (the old field name g is still read).
 function drawParticles(c, layer) {
   for (const p of S.parts) {
     const a = clamp(p.life / p.max, 0, 1);
-    const L = p.type === 'spark' ? 'front' : (p.type === 'note' || p.type === 'ember' || p.type === 'mist' || p.type === 'hat' || p.type === 'dust') ? 'mid' : 'back';
+    const L = p.layer || (p.type === 'spark' ? 'front' : (p.type === 'note' || p.type === 'ember' || p.type === 'mist' || p.type === 'hat' || p.type === 'dust') ? 'mid' : 'back');
     if (L !== layer) continue;
     if (p.type === 'ember') { c.fillStyle = rgba(p.c, a); c.beginPath(); c.arc(p.x + Math.sin(p.life * 5 + p.ph) * 4, p.y, p.size, 0, Math.PI * 2); c.fill(); continue; }
     if (p.type === 'hat') { c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = a; c.fillStyle = '#111'; c.beginPath(); c.ellipse(0, 0, p.size, p.size * .45, 0, Math.PI, Math.PI * 2); c.fill(); c.fillStyle = '#d9ad4a'; c.fillRect(-1, -p.size * .38, 2, 2); c.restore(); continue; }
@@ -213,6 +221,6 @@ function drawParticles(c, layer) {
     else if (p.type === 'dust') { c.fillStyle = rgba(p.c, a * .5); c.beginPath(); c.arc(p.x, p.y, p.size, 0, Math.PI * 2); c.fill(); }
     else if (p.type === 'foam') { c.fillStyle = `rgba(255,255,255,${a * .5})`; c.fillRect(p.x, p.y, p.size * 3, Math.max(1, p.size * .6)); }
     else if (p.type === 'splash' || p.type === 'spark') { c.fillStyle = p.type === 'spark' ? rgba(p.c, a) : `rgba(255,255,255,${a})`; c.beginPath(); c.arc(p.x, p.y, p.size * (p.type === 'spark' ? a : 1), 0, Math.PI * 2); c.fill(); }
-    else if (p.type === 'note') { c.fillStyle = rgba(p.c, a); c.font = `${p.size}px Georgia`; c.textAlign = 'center'; c.fillText(p.g, p.x + Math.sin(p.life * 6) * 6, p.y); }
+    else if (p.type === 'note') { c.fillStyle = rgba(p.c, a); c.font = `${p.size}px Georgia`; c.textAlign = 'center'; c.fillText(p.glyph || p.g, p.x + Math.sin(p.life * 6) * 6, p.y); }
   }
 }

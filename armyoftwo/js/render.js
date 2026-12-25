@@ -41,13 +41,14 @@ function render(t) {
 // World layers 1-20, inside the camera transform. (fx, fy, z) is the clamped camera of this frame.
 function renderWorld(c, P, t, fx, fy, z) {
   if (!SkySea.draw(c, P, t, {x: fx, y: fy, z})) { drawSky(c, P, t); drawSea(c, P, t); }   // 1, 2
+  drawMoon(c, P, t);                                                                       // 2a: moon (N12)
   if (!Story.hides('birds')) drawSkyExtras(c, P, t);                                       // 2b: gulls, far headland
   if (!Story.hides('warship')) { drawWarshipReflection(c, P, t); drawWarship(c, P, t); }   // 3, 4
   Story.drawLayer(c, P, t, 'sea');                                                         // 4s
   const boats = Story.hides('boats') ? [] : S.boats.slice().sort((a, b) => a.p - b.p);
   for (const b of boats) if (b.p < .82) drawBoat(c, P, t, b);                              // 5: far boats
   if (!Story.hides('particles')) drawParticles(c, 'back');                                 // 6
-  if (!Story.hides('fog')) drawFog(c, P, t);                                               // 7
+  if (!LAND_EARLY && !Story.hides('fog')) drawFog(c, P, t);                                // 7 (today's place)
   drawPoint(c, P, t);                                                                      // 7a
   if (LAND_EARLY) drawLand(c, P, t);                                                       // 7b-7d
   if (!Story.hides('schooners')) for (const s of S.schooners) drawHarborVessel(c, P, t, s); // 8
@@ -56,9 +57,9 @@ function renderWorld(c, P, t, fx, fy, z) {
   drawFireGlow(c, t);                                                                      // 10
   drawShore(c, P, t);                                                                      // 11
   if (!LAND_EARLY) drawLand(c, P, t);                                                      // 12 (today's place)
+  if (LAND_EARLY && !Story.hides('fog')) drawFog(c, P, t);                                 // 12 (art-spec 4.8)
   Story.drawLayer(c, P, t, 'dune');                                                        // 13
-  drawBackDune(c, P, t);                                                                   // 14
-  if (!Story.hides('militia')) drawMilitia(c, P, t);                                       // 14m
+  drawBackDune(c, P, t, drawMilitiaLayer);                                                 // 14, with 14m inside
   Story.drawLayer(c, P, t, 'ridge');                                                       // 14s
   if (!Story.hides('rings')) drawRings(c);                                                 // 15
   if (!Story.hides('gameSisters')) drawGameSisters(c, P, t);                               // 16
@@ -68,6 +69,9 @@ function renderWorld(c, P, t, fx, fy, z) {
   Story.drawLayer(c, P, t, 'front');                                                       // 19s
   if (!Story.hides('pops')) drawPops(c);                                                   // 20
 }
+// 14m: the gameplay ghost militia. drawBackDune calls it between its cedar rows (contracts.md B.5.1; stub: after them).
+function drawMilitiaLayer(c, P, t) { if (!Story.hides('militia')) drawMilitia(c, P, t); }
+
 // The tower, the house and the story actors standing at the house (layers 7b, 7c, 7d), wherever LAND_EARLY puts them.
 function drawLand(c, P, t) {
   drawLighthouse(c, P, t, S.lamp);                                                         // 7b

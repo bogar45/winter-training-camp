@@ -4,7 +4,10 @@
    sky* colours feed the 2D fallback painter; glSky* colours are the eastern (sea-side) sky for the WebGL painter.
    Every field must exist in every palette: palette() mixes field by field over the lower palette's keys.
    Also here (contracts.md B.6): LIGHT, the lighting states of art-spec.md 2.2; TONES, the material base colours of
-   art-spec 2.4; GEO, the composition contract of art-spec 1.1 (GEO.SHIP_PTS is attached by art-ships.js, W1). */
+   art-spec 2.4; GEO, the composition contract of art-spec 1.1 (GEO.SHIP_PTS is attached by art-ships.js, W1).
+   Literals only: this file loads before util.js, so mix(), shade() and hexToRgb() do not exist yet. Every field is a
+   finite number or a 6-digit '#rrggbb' and is present in all four entries. GEO is a plain object: never freeze it
+   (art-ships.js writes GEO.SHIP_PTS at load, and that write would throw). */
 const PALETTES = [
   {skyTop:'#3f78b8',skyMid:'#8fbde0',skyLow:'#ebe6d2',seaFar:'#5a93b0',seaNear:'#1d4f6e',sun:'#fffbe8',sunGlow:'#fff0b8',
    cloud:'#ffffff',cloudShade:'#c3d2e2',sand:'#e6d2a0',dune:'#d2b97f',duneDark:'#9c8452',grass:'#86973f',cedar:'#2e4a2b',
@@ -58,7 +61,8 @@ const GEO = {
   LANTERN: {x: 1188, y0: 366.5, y1: 386, w: 17},
   HOUSE: {x0: 1081, x1: 1143, ground: 452, eaves: 426, ridge: 399, chimney: 385},
   DOOR: {x: 1112, y: 452}, BENCH: {x: 1094, y: 447}, DRUM: {x: 1117, y: 456},
-  HIDE_CEDAR: {x0: 1122, x1: 1178, y0: 428, y1: 526},    // the cedar the sisters hide behind (N5)
+  HIDE_CEDAR: {x0: 1122, x1: 1178, y0: 428, y1: 526},    // the cedar the sisters hide behind (N5): back-dune plane; its
+                                                          // foliage hides the point behind it (x 1132-1168, y 440-458)
   POINT: {x0: 1020, x1: 1280, y0: 446, y1: 456, water: 458},
   BAR: {x0: 1195, x1: 1280, y0: 438, y1: 452},
   FIRST_CLIFF: {x0: 1212, foot: 448, top: 410},

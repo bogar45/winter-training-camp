@@ -144,11 +144,12 @@ function drawGameSisters(c, P, t) {
 const FIG_FT = {rebecca: 5.25, abigail: 5.05, mother: 5.1, seaman: 5.5, cox: 5.5, marine: 5.7, lieutenant: 5.7,
   midshipman: 4.9, militia: 5.6, militiaCap: 5.6, militiaOfficer: 5.6};
 Art.figH = function (type, y) { return Art.ftAt(y) * (FIG_FT[type] || 5.5); };
-// The figure API (art-spec 4.5): one small person, feet at (f.x, f.y), world space. f = {type, x, y, h (standing
-// height px; null = Art.figH(type, y)), face (1 faces screen right, -1 left), view ('front' | 'back' | 'side'), pose,
-// ph (0..1 cycle phase), seed, alpha, ghost (0..1, the militia treatment), sepia (0..1, for figures on cards), hold,
-// look (-1..1), wrap}. Types and poses: contracts.md B.4. Stub: the sisters and militia are today's drawings scaled to
-// h; other types are placeholder pills; ghost and sepia are not shown yet.
+// The figure API (art-spec 4.5): one small person, feet at (f.x, f.y) in the current transform. f = {type, x, y,
+// h (standing height in the current transform's units, contracts.md B.4.1: required inside a ship or boat transform;
+// null = Art.figH(type, y), right for world space only), face (1 faces screen right, -1 left), view ('front' |
+// 'back' | 'side'), pose, ph (0..1 cycle phase), seed, alpha, ghost (0..1, the militia treatment), sepia (0..1, for
+// figures on cards), hold, look (-1..1), wrap}. Types and poses: contracts.md B.4. Stub: the sisters and militia are
+// today's drawings scaled to h; other types are placeholder pills; ghost and sepia are not shown yet.
 const FIG_COAT = {mother: '#3a3a44', seaman: '#1f2a44', cox: '#1f2a44', marine: '#b3261e', lieutenant: '#19213a', midshipman: '#19213a'};
 const FIG_SIS = {x: 0, y: 0, sc: 1};
 function drawFigure(c, P, t, f) {
@@ -169,6 +170,32 @@ function drawFigure(c, P, t, f) {
     c.fillStyle = '#e8c3a0'; c.beginPath(); c.arc(x, y - h * .9, h * .09, 0, Math.PI * 2); c.fill();
   }
   c.restore();
+}
+
+// The crew atlas (art-spec 5.3; contracts.md B.4.2): the small figures drawn many times a frame (boat crews, deck
+// figures, militia) come from cached sprites. figureSprite(type, pose, frame, seed, view, hBucket) -> a handle
+// {type, pose, frame, seed, view, hb, key, cv, ax, ay, h}: cv the canvas for the current light state (Art.cache
+// family 'crew', integer keys), (ax, ay) the feet and h the standing height in canvas pixels; frame 0..7, seed 0..7,
+// view 'front' | 'back' | 'side', hBucket 1 | 2.6 (B.7's zoom buckets). The handle is reused: never keep cv across
+// frames. drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1): spr with its feet at (x, y), h tall, in the current
+// transform. Stub: no canvas yet (cv null); drawFigureSprite draws the figure live with drawFigure.
+const FIG_TYPES = ['rebecca', 'abigail', 'mother', 'seaman', 'cox', 'marine', 'lieutenant', 'midshipman', 'militia', 'militiaCap', 'militiaOfficer'];
+const FIG_POSES = ['stand', 'walk', 'run', 'crouch', 'hide', 'play', 'carry', 'point', 'lower', 'raise', 'look', 'wave', 'row', 'climb',
+  'aloft', 'haul', 'duck', 'cheer', 'sit', 'steer', 'present', 'spyglass', 'sword', 'march', 'aim'];
+const FIG_SPR = new Map(), FIG_SPR_F = {type: 'seaman', x: 0, y: 0, h: 0, pose: 'stand', ph: 0, seed: 0, view: 'front', alpha: 1, face: 1};
+function figureSprite(type, pose, frame, seed, view, hBucket) {
+  const v = view === 'back' ? 1 : view === 'side' ? 2 : 0;
+  const key = (((((FIG_TYPES.indexOf(type) + 1) * 32 + FIG_POSES.indexOf(pose) + 1) * 8 + (frame & 7)) * 8 + (seed & 7)) * 3 + v) * 2 + (hBucket > 1.5 ? 1 : 0);
+  let s = FIG_SPR.get(key);
+  if (!s) { s = {type, pose, frame: frame & 7, seed: seed & 7, view: view || 'front', hb: hBucket > 1.5 ? 2.6 : 1, key, cv: null, ax: 0, ay: 0, h: 0}; FIG_SPR.set(key, s); }
+  return s;
+}
+function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1) {
+  if (!spr || alpha <= 0) return;
+  const f = FIG_SPR_F;
+  f.type = spr.type; f.pose = spr.pose; f.ph = spr.frame / 8; f.seed = spr.seed; f.view = spr.view;
+  f.x = x; f.y = y; f.h = h; f.alpha = alpha; f.face = face;
+  drawFigure(c, S.P, S.clock, f);
 }
 
 // Props (art-spec 4.6; narrative N6), world space. Fife and spyglass: (x, y) is the centre, len the length, ang the

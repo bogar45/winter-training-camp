@@ -3,7 +3,8 @@
    Owner: W1 (ships). Every function here is a contract (aot/contracts.md B.2); all draw in world space.
    The stubs draw today's pictures; the fields they do not show yet are listed in the contract. */
 // Named points on the warship in ship units (origin at the waterline amidships, +x to the stern, which is screen
-// right; +y down), art-spec 4.3. A world point is shipToWorld(S.warship, u.x, u.y, out).
+// right; +y down), art-spec 4.3. A world point is shipToWorld(S.warship, u.x, u.y, out). This is the one load-time
+// write into another file's object that the contract allows (contracts.md A.3): GEO stays a plain, unfrozen object.
 GEO.SHIP_PTS = {GUN: {x: -40, y: -21}, OFFICER: {x: 137, y: -30}, BOOMS: {x: -20, y: -40}, MAIN_YARDARM: {x: 45, y: -120},
   FORE_YARDARM: {x: -79, y: -110}, DAVIT: {x: 118, y: -36}, HAWSE: {x: -140, y: -14}, STERN_STAFF: {x: 142, y: -80},
   MAIN_TRUCK: {x: 8, y: -258}};
@@ -89,8 +90,10 @@ function drawWarshipReflection(c, P, t, w = S.warship) {
   c.restore();
 }
 // One harbor vessel: the gameplay three (S.schooners, layer 8) and the June harbor of N17. v = {x, y (waterline centre),
-// kind: 'sloop' | 'schooner' | 'chebacco', scale = 1, face = 1 (-1 mirrors), burn = 0 (0..1 on fire), burnt, towed,
-// furled = true, bob = 0 (phase)}. Stub: every kind is drawn as today's schooner; burn and towed are not shown yet.
+// kind: 'sloop' | 'schooner' | 'chebacco', scale = 1, face = 1 (-1 mirrors), burn = 0 (0..1 fire intensity), burnt,
+// flames (true: W1 draws the flames on the hull; only vessels with no fire particles, i.e. the June harbor. The
+// gameplay three burn with W4's particles), towed, furled = true, bob = 0 (phase)}. Stub: every kind is drawn as
+// today's schooner; burn, flames and towed are not shown yet.
 function drawHarborVessel(c, P, t, v) {
   const vb = v.bob || 0, vs = v.scale || 1, vf = v.face || 1;
   const bob = Math.sin(t * 1.3 + vb) * 1.5, burnt = v.burnt;
@@ -123,6 +126,7 @@ function drawHarborVessel(c, P, t, v) {
 
 // One boat (an S.boats entry, gameplay or story): position from boatXY(b), size from boatScale(b); a story boat posed
 // with explicit wx, wy (and ws, yaw) is drawn there. b.tow = {x, y}: draw a tow line to that point (not in the stub).
+// Missing fields take newBoat()'s defaults: no kind = a barge (the title's two demo boats are plain literals).
 function drawBoat(c, P, t, b) {
   const {x, y} = boatXY(b), s = boatScale(b);
   const dir = b.st === 'flee' ? -1 : 1;
