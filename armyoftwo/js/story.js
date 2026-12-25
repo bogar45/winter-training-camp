@@ -548,7 +548,7 @@ function styCleanup(skipped) {
   if (STY.door) S.house.door = 0;
   STY_HB.sh = null; STY_MIL.on = false; STY_LAB.on = false; STY_PROPS.on = false;
   for (const f of STY_FIGS) f.on = false;
-  S.mixTarget = STY.mixT0; STY.pwSh = null;                // the card views' next light state goes (w6a-9)
+  S.mixTarget = STY.mixT0; STY.pwSh = null;                // S.mixTarget as it was before the scene (w6a-9)
   Art.cache.invalidate('story');
 }
 
@@ -569,7 +569,7 @@ function styAbandon() {
 //   world shot: the next shot's light states, unless this shot already sits on them (a whole-number mix: the steady
 //     shots of the prologue and the epilogue); a shot mid-crossfade (the interludes) or a change of state (E4 -> E5)
 //     prewarms every registered picture of the coming states, a little each frame, until all are built;
-//   any shot, in its last 1.5 s: the next shot's harbor smoke and its slate, one picture a frame (P2 -> P3).
+//   any shot, in its last 1.5 s: the next shot's harbor smoke, fire tint and slate, one picture a frame (P2 -> P3).
 // The building runs once per frame: stepGame splits a slow frame into catch-up steps that come within a millisecond
 // of each other, so a step that follows the last prewarm by under 1 ms and under .1 s of story time is skipped (a
 // test loop that steps update() without frames still gets a call every .1 s). It never runs in a shot's first .25 s,
