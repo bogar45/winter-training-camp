@@ -25,14 +25,26 @@
    Internal names start with sty or STY (one global scope). The draw functions read state and never change it; every
    act, camera move and sound is run from Story.update. */
 
-// B.9.1: everything the code stages differently from the data, applied by Story.shots(id). cam (an addition to B.9.1)
-// sets fields of a shot's camera ends outright, after the zoom factors.
+// B.9.1: everything the code stages differently from the data, applied by Story.shots(id). cam (an addition to B.9.1,
+// contract note 17) sets fields of a shot's camera ends outright, after the zoom factors, and its at, dur and ease.
 const STORY_STAGE = {
   zoom: {P6: 1.4, P7: 1.4, P8: 1.4, P9: 1.4, E4: 1.4},
   zoomFrom: {P10: 1.4},
-  // D1 pushes in closer and lower than the data (y 419 at z 1.6 is already the lowest framing z 1.6 allows): the
-  // burning ships and the sisters, whole, fill the frame, with no half warship (or its reflection) along the top
-  cam: {D1: {to: {y: 457, z: 2}}, D2: {from: {y: 457, z: 2}}},
+  cam: {
+    // ST4: the lighthouse close-ups frame the keeper's door (x 1112) in the middle of the picture, with vessel 3's
+    // hull pushed off the left third, and P9 holds still on the door so P10 pulls out from where P9 ends
+    P6: {from: {x: 1085}, to: {x: 1100}}, P7: {from: {x: 1100}, to: {x: 1110}}, P8: {from: {x: 1110}, to: {x: 1112}},
+    P9: {from: {x: 1112}, to: {x: 1112}}, P10: {from: {x: 1112}}, E4: {from: {x: 1100}, to: {x: 1106}},
+    // ST11: I1.1 pushes in all the way to the officer and his spyglass; I1.3 opens on the hoisted barges and only
+    // then pulls back wide; I2.1 keeps the chebacco's hull and the lantern above the bar; I2.2 pushes in on the launch
+    'I1.1': {from: {x: 680, y: 240, z: 2.5}, to: {x: 707, y: 222, z: 6.5}, at: 0, dur: 4.2, ease: 'io'},
+    'I1.3': {from: {x: 640, y: 258, z: 2.4}, to: {x: 640, y: 305, z: 1}, at: 1.6, dur: 2.4, ease: 'io'},
+    'I2.1': {from: {y: 398}, to: {y: 396}},
+    'I2.2': {from: {x: 640, y: 225, z: 2.4}, to: {x: 700, y: 262, z: 4.6}, at: 0, dur: 5.0, ease: 'io'},
+    // D1 pushes in closer and lower than the data (y 419 at z 1.6): the three burning ships, whole, and the sisters
+    // fill the frame, with no half warship along the top (y 440 is the lowest framing z 1.8 allows)
+    D1: {to: {y: 440, z: 1.8}}, D2: {from: {y: 440, z: 1.8}}
+  },
   cut: ['P6', 'I1.2', 'I1.3', 'I2.2', 'I2.3', 'E4'],
   mix: {'I2.1': {from: 1.8, to: 1.9}, 'I2.2': {from: 1.9, to: 1.95}, 'I2.3': {from: 1.95, to: 2.0}},
   acts: {
@@ -169,7 +181,13 @@ const Story = {
       const z = T.zoom[s.id], zf = T.zoomFrom[s.id], cm = T.cam[s.id];
       if (s.cam && z) { s.cam.from.z *= z; s.cam.to.z *= z; }
       if (s.cam && zf) s.cam.from.z *= zf;
-      if (s.cam && cm) { if (cm.from) Object.assign(s.cam.from, cm.from); if (cm.to) Object.assign(s.cam.to, cm.to); }
+      if (s.cam && cm) {
+        if (cm.from) Object.assign(s.cam.from, cm.from);
+        if (cm.to) Object.assign(s.cam.to, cm.to);
+        if (cm.at != null) s.cam.at = cm.at;
+        if (cm.dur != null) s.cam.dur = cm.dur;
+        if (cm.ease) s.cam.ease = cm.ease;
+      }
       if (T.cut.includes(s.id)) s.cut = true;
       if (T.mix[s.id] != null) s.mix = JSON.parse(JSON.stringify(T.mix[s.id]));
       for (const a of s.acts || []) { const o = T.acts[s.id + ' ' + a.who + '.' + a.do]; if (o) Object.assign(a, JSON.parse(JSON.stringify(o))); }
@@ -364,10 +382,11 @@ function styEnter(e) {
       b.yaw = boatYaw(b); S.boats.push(b); n++;
     }
   }
-  // the defeat camera's 'burnt' x: the mean x of the burnt harbor ships, or 735 when none is burnt (B.9)
-  let sx = 0, sn = 0;
-  for (const v of S.schooners) if (v.burnt) { sx += v.x; sn++; }
-  STY.burntMean = sn ? sx / sn : 735;
+  // the defeat camera's 'burnt' x (contract note 22): the midpoint of the burnt harbor ships' least and greatest x, or
+  // 735 when none is burnt, so the frame holds every burning ship (styBurntX still clamps it to the camera's range)
+  let x0 = 1e9, x1 = -1e9;
+  for (const v of S.schooners) if (v.burnt) { if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x; }
+  STY.burntMean = x1 >= x0 ? (x0 + x1) / 2 : 735;
 }
 
 // Every act and cue of the scene on one clock: start s = shot.t + at, end e = s + dur, sorted by start.
