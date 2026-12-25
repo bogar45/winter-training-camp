@@ -285,7 +285,14 @@ function render(t) {
   let z = S.cam.z; if (Math.abs(z - 1) < .002) z = 1;
   const hx = CX / z, hy = CY / z;
   F.z = z; F.fx = clamp(S.cam.x, hx, W - hx); F.fy = clamp(S.cam.y, hy, HW_Y - hy);
-  if (S.camView) { S.camView.fx = F.fx; S.camView.fy = F.fy; S.camView.z = z; } else S.camView = {fx: F.fx, fy: F.fy, z};
+  // S.camView (contracts.md, w5-15): the world-to-device mapping of this frame, device = ox + shake·ds + ds·(C + z·(world -
+  // f)) with C = (CX, CY): fx, fy and z the camera, ds the device px per world unit at z 1, ox and oy the picture's
+  // whole-pixel origin, shake the shake offset's length in world px (0 when none; shakeX, shakeY its parts), ctx the
+  // context the camera was applied to
+  let V = S.camView;
+  if (!V || V.ds === undefined) V = S.camView = {fx: 0, fy: 0, z: 1, ds: 1, ox: 0, oy: 0, shake: 0, shakeX: 0, shakeY: 0, ctx: null};
+  V.fx = F.fx; V.fy = F.fy; V.z = z; V.ds = k; V.ox = X0; V.oy = Y0;
+  V.shake = shaking ? Math.hypot(shx, shy) : 0; V.shakeX = shx; V.shakeY = shy; V.ctx = cx;
   // layers 1-21s, on the world canvas; each layer guarded (worldRecover)
   worldClip(cx);
   worldCamera(cx);
