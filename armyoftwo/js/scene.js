@@ -875,57 +875,107 @@ const Scene2D = (() => {
     SURF.sheen = hexOr(P.horizon, P.skyLow);
     return SURF;
   }
-  // A broken row of foam along a centre line (rowY): tapered dashes lo..hi long in cells of cw, each grown or shrunk by
-  // its hash against the set's strength there (so none pops), w at most wide; one path, filled by the caller.
-  const RY = {yb: 0, amp: 0, sd: 0, tm: 0, ph: 0, sw: false};
-  const YS = new Float32Array(200), HS = new Float32Array(200);
-  function rowY(x) {
-    if (RY.sw) return swashY(x, RY.ph) + RY.yb;
-    const sd = RY.sd, tm = RY.tm;
-    return RY.yb + RY.amp * (1.4 * Math.sin(x * .011 + sd * 2.1 + tm * .21) + .9 * Math.sin(x * .031 + sd * 1.3 - tm * .33)) + .4 * Math.sin(x * .21 + sd + tm * .9) + .22 * Math.sin(x * .53 + sd * 3 - tm * 1.3);
+  // Allocation (perf PF11): V8 boxes a double each time one crosses a call it has not inlined, a canvas call included.
+  // So the surf hands its paths to the canvas as integers on a grid of 1/SQ world px (the context is scaled by 1/SQ
+  // for it: `v * SQ | 0`), samples the swash once per world px per frame into SWY (read, interpolated, by every loop
+  // that follows the swash), hashes with ihi (an integer; times IH it is ih's value to within 1e-9) and keeps its
+  // inner-loop math inline. At play zoom the foam dots behind the breakers are one cached strip per seed.
+  const SQ = 64, IH = 1 / 1073741824;
+  function ihi(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 2; }
+  const SWY = new Float64Array(1600), SWX = {i0: 0, n1: 0};
+  // GEO's numbers for the surf, read on first use (nobody changes GEO at run time, contracts A.3). Read from GEO every
+  // frame they cost a deopt loop: GEO.POINT's map gets deprecated by field generalizations in objects elsewhere that
+  // share its map tree, is never migrated, and each optimized surf deopted at its first GEO.POINT read.
+  let geoQ = false, gY0 = 471, gY1 = 484, gSw0 = 480, gSw1 = 490, gWet = 497, gPer = 10.5;
+  let gBx0 = 0, gBx1 = 0, gBy0 = 0, gBy1 = 0, gPx0 = 0, gPx1 = 0, gPw = 0;
+  function surfGeo() {
+    const G = GEO.SURF, B = GEO.BAR, P = GEO.POINT;
+    gY0 = G.y0; gY1 = G.y1; gSw0 = G.swash0; gSw1 = G.swash1; gWet = G.wet; gPer = num(G.period, 10.5);
+    gBx0 = B.x0; gBx1 = B.x1; gBy0 = B.y0; gBy1 = B.y1; gPx0 = P.x0; gPx1 = P.x1; gPw = P.water; geoQ = true;
   }
+  function swashFill(x0, x1, ph) {      // swashY(x, ph) at the integers x0 - 48 .. x1 + 48
+    const m = (gSw0 + gSw1) / 2, a = (gSw1 - gSw0) * .46, i0 = Math.floor(x0) - 48;
+    const n = Math.min(SWY.length, Math.ceil(x1) + 49 - i0);
+    SWX.i0 = i0; SWX.n1 = n - 1;
+    for (let i = 0; i < n; i++) { const x = i0 + i; SWY[i] = m + a * Math.sin(ph - x * .0042) + .8 * Math.sin(x * .021 + 1.3) + .45 * Math.sin(x * .057 + ph * .3); }
+  }
+  // A broken row of foam along a centre line (RY: the swash plus yb when sw, else a wobbling line at yb): tapered
+  // dashes lo..hi long in cells of cw, each grown or shrunk by its hash against the set's strength there (so none
+  // pops), w at most wide; one path (on the 1/SQ grid), filled by the caller.
+  const RY = {yb: 0, amp: 0, sd: 0, tm: 0, sw: false};
+  const YS = new Float32Array(200), HS = new Float32Array(200);
   function foamRow(c, x0, x1, cw, lo, hi, w, on, seed, setPh, step, xcut) {
     const c0 = Math.floor(x0 / cw) - Math.ceil(hi / cw) - 1, c1 = Math.ceil(x1 / cw);
+    const sw = RY.sw, yb = RY.yb, amp = RY.amp, sd = RY.sd, tm = RY.tm, i0 = SWX.i0, u1 = SWX.n1 - 1;
     for (let ci = c0; ci <= c1; ci++) {
-      const h1 = ih(ci, seed), h2 = ih(ci, seed + 1), xs = (ci + ih(ci, seed + 2) * .7) * cw, len = lo + (hi - lo) * h1 * h1, xe = xs + len;
+      const h1 = ihi(ci, seed) * IH, h2 = ihi(ci, seed + 1) * IH, xs = (ci + ihi(ci, seed + 2) * IH * .7) * cw, len = lo + (hi - lo) * h1 * h1, xe = xs + len;
       if (xe < x0 || xs > x1 || xe > xcut) continue;
-      const e = .5 + .5 * Math.sin(TAU * (setPh + xs * .002)), g = clamp((on * (.3 + .7 * e) - h2) * 5, 0, 1);
+      const e = .5 + .5 * Math.sin(TAU * (setPh + xs * .002)), gs = (on * (.3 + .7 * e) - h2) * 5, g = gs < 0 ? 0 : gs > 1 ? 1 : gs;
       if (g <= .05) continue;
       const ww = .5 * w * (.6 + .8 * e) * g, n = Math.min(199, Math.max(2, Math.ceil(len / step)));
       for (let j = 0; j <= n; j++) {
         const s = j / n, x = xs + len * s;
-        YS[j] = rowY(x); HS[j] = ww * Math.pow(Math.sin(Math.PI * s), .55) * (1 + .4 * Math.sin(x * .37 + seed) * Math.sin(x * .13 + ci));
-        j ? c.lineTo(x, YS[j] - HS[j]) : c.moveTo(x, YS[j] - HS[j]);
+        let y;
+        if (sw) { let u = x - i0; u = u < 0 ? 0 : u > u1 ? u1 : u; const k = u | 0; y = SWY[k] + (SWY[k + 1] - SWY[k]) * (u - k) + yb; }
+        else y = yb + amp * (1.4 * Math.sin(x * .011 + sd * 2.1 + tm * .21) + .9 * Math.sin(x * .031 + sd * 1.3 - tm * .33)) + .4 * Math.sin(x * .21 + sd + tm * .9) + .22 * Math.sin(x * .53 + sd * 3 - tm * 1.3);
+        const hh = ww * Math.pow(Math.sin(Math.PI * s), .55) * (1 + .4 * Math.sin(x * .37 + seed) * Math.sin(x * .13 + ci));
+        YS[j] = y; HS[j] = hh;
+        if (j) c.lineTo(x * SQ | 0, (y - hh) * SQ | 0); else c.moveTo(x * SQ | 0, (y - hh) * SQ | 0);
       }
-      for (let j = n; j >= 0; j--) c.lineTo(xs + len * j / n, YS[j] + HS[j] * .8);
+      for (let j = n; j >= 0; j--) c.lineTo((xs + len * j / n) * SQ | 0, (YS[j] + HS[j] * .8) * SQ | 0);
       c.closePath();
     }
   }
-  // dots on a hashed grid: cells of cw x rh between rows y0 and y1, each on with probability p, radius r0..r1
-  function dots(c, x0, x1, y0, y1, cw, rh, p, r0, r1, seed, drift) {
-    const c0 = Math.floor((x0 - drift) / cw) - 1, c1 = Math.ceil((x1 - drift) / cw);
-    for (let row = 0, y = y0; y <= y1; row++, y += rh) {
+  // The foam the breakers leave behind: dots on a hashed grid (cells 7 x 2.2 from y 476 to 484, on with p .3, radius
+  // .35-.8) for each of the 8 seeds the sets cycle through. DOTS[k]: x, y, r per dot, built once per seed. At play
+  // zoom they are drawn from a cached strip per seed and light state (DOT_DRAW), else live (dotsLive, on the grid).
+  const DOTS = [], DOT_X0 = -16, DOT_W = W + 32, DOT_Y0 = 472, DOT_H = 16, DOT_O = {res: 1};
+  const DOT_NM = [0, 1, 2, 3, 4, 5, 6, 7].map(k => 'surfdots:' + k);
+  function dotList(k) {
+    if (DOTS[k]) return DOTS[k];
+    const seed = 9 + k * 11, cw = 7, rh = 2.2, p = .3, r0 = .35, r1 = .8, out = [];
+    const c0 = Math.floor(DOT_X0 / cw) - 1, c1 = Math.ceil((DOT_X0 + DOT_W) / cw);
+    for (let row = 0, y = 476; y <= 484; row++, y += rh) {
       for (let ci = c0; ci <= c1; ci++) {
         const h = ih(ci, seed + row); if (h > p) continue;
-        const h2 = ih(ci + 31, seed + row), x = (ci + h2) * cw + drift, r = r0 + (r1 - r0) * (h / p), yy = y + (ih(ci, seed + row + 77) - .5) * rh;
-        c.moveTo(x + r * 1.6, yy); c.ellipse(x, yy, r * 1.6, r, 0, 0, TAU);
+        out.push((ci + ih(ci + 31, seed + row)) * cw, y + (ih(ci, seed + row + 77) - .5) * rh, r0 + (r1 - r0) * (h / p));
       }
     }
+    return (DOTS[k] = new Float32Array(out));
   }
+  function dotsLive(c, k, x0, x1) {
+    const D = dotList(k);
+    for (let i = 0; i < D.length; i += 3) {
+      const x = D[i]; if (x < x0 - 2 || x > x1 + 2) continue;
+      const y = D[i + 1] * SQ | 0, r = D[i + 2];
+      c.moveTo((x + r * 1.6) * SQ | 0, y); c.ellipse(x * SQ | 0, y, r * 1.6 * SQ | 0, r * SQ | 0, 0, 0, TAU);
+    }
+  }
+  const DOT_DRAW = DOT_NM.map((nm, k) => (g, w, h, st) => {
+    const D = dotList(k), sx = w / DOT_W, sy = h / DOT_H;
+    g.setTransform(sx, 0, 0, sy, -DOT_X0 * sx, -DOT_Y0 * sy);
+    g.fillStyle = LIGHT[Math.max(0, Math.min(LIGHT.length - 1, st | 0))].whitecap; g.beginPath();
+    for (let i = 0; i < D.length; i += 3) { const x = D[i], y = D[i + 1], r = D[i + 2]; g.moveTo(x + r * 1.6, y); g.ellipse(x, y, r * 1.6, r, 0, 0, TAU); }
+    g.fill();
+  });
   function surf(c, P, t) {
-    const G = GEO.SURF, B = GEO.BAR, PT_ = GEO.POINT, SETP = num(G.period, 10.5);
+    if (!geoQ) surfGeo();
+    const SETP = gPer;
     visRect(c);
-    if (VR.y1 < B.y0 - 4 || VR.y0 > G.wet + 2 || VR.x1 < -16 || VR.x0 > W + 16) return;
+    if (VR.y1 < gBy0 - 4 || VR.y0 > gWet + 2 || VR.x1 < -16 || VR.x0 > W + 16) return;
     const L = light(), sc = surfColours(L, P), tm = mclock(t), ph = TAU * tm / SETP, ga = c.globalAlpha, foam = sc.foam;
     const z = VR.k / Math.max(.01, deviceScale()), step = clamp(6 / z, 1.5, 8), x0 = Math.max(-16, VR.x0 - 4), x1 = Math.min(W + 16, VR.x1 + 4);
-    const beach = VR.y1 >= G.y0 - 4 && VR.y0 <= G.wet + 2;
+    const beach = VR.y1 >= gY0 - 4 && VR.y0 <= gWet + 2;
+    swashFill(x0, x1, ph);
+    const i0 = SWX.i0;
+    c.save(); c.scale(1 / SQ, 1 / SQ);
     if (beach) {
       // the beach break: three lines, the wave face first, then its broken foam
       RY.sw = false; RY.tm = tm;
       for (let i = 0; i < 3; i++) {
-        const v = tm / SETP + i / 3, u = fr(v), cyc = Math.floor(v), a = Math.pow(Math.sin(Math.PI * u), .8), yb = G.y0 + u * (G.y1 - G.y0);
+        const v = tm / SETP + i / 3, u = fr(v), cyc = Math.floor(v), a = Math.pow(Math.sin(Math.PI * u), .8), yb = gY0 + u * (gY1 - gY0);
         if (a < .04) continue;
-        const seed = 101 + i * 37 + cyc * 13, xcut = yb < 476 ? PT_.x0 - 10 : 1e9, setPh = tm / SETP + i * .29;
+        const seed = 101 + i * 37 + cyc * 13, xcut = yb < 476 ? gPx0 - 10 : 1e9, setPh = tm / SETP + i * .29;
         RY.yb = yb + 1.6; RY.amp = .55 + .25 * u; RY.sd = i * 2.1 + cyc * .7;
         c.globalAlpha = ga * a * .4; c.fillStyle = sc.face; c.beginPath();
         foamRow(c, x0, x1, 30, 14, 48, 2.8, .95, seed, setPh, step, xcut); c.fill();
@@ -933,62 +983,73 @@ const Scene2D = (() => {
         c.globalAlpha = ga * a * .85; c.fillStyle = foam; c.beginPath();
         foamRow(c, x0, x1, 22, 6, 40, 1.3 + 1.3 * u, .9, seed, setPh, step, xcut); c.fill();
       }
-      // the foam left behind the breakers, drifting in
-      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath();
-      dots(c, x0, x1, 476, 484, 7, 2.2, .3, .35, .8, 9 + (Math.floor(tm / SETP) & 7) * 11, 0); c.fill();
-      // wet sand behind the retreating swash, with a sky sheen just below its edge
-      c.globalAlpha = ga; c.fillStyle = sc.wet; c.beginPath(); c.moveTo(x0, G.wet);
-      for (let x = x0; x <= x1 + step; x += step * 1.5) c.lineTo(x, swashY(x, ph) + 1);
-      c.lineTo(x1 + step * 1.5, G.wet); c.closePath(); c.fill();
-      RY.sw = true; RY.ph = ph; RY.yb = 2.2;
+      // the foam left behind the breakers, drifting in (the strip is drawn in world units, outside the grid)
+      const dk = Math.floor(tm / SETP) & 7;
+      if (z < 1.05) {
+        const dr = Math.min(2, Math.max(.5, Math.ceil(deviceScale() * 4) / 4));   // as the clouds': down only past 30%
+        if (dr > DOT_O.res || dr < DOT_O.res * .7) DOT_O.res = dr;
+        c.restore(); c.globalAlpha = ga * .3;
+        Art.cache.crossfade(c, DOT_NM[dk], LA + LF, DOT_X0, DOT_Y0, DOT_W, DOT_H, DOT_DRAW[dk], DOT_O);
+        c.globalAlpha = ga; c.save(); c.scale(1 / SQ, 1 / SQ);
+      } else { c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); dotsLive(c, dk, x0, x1); c.fill(); }
+      // wet sand behind the retreating swash, with a sky sheen just below its edge (outlines every s15 px)
+      const s15 = Math.max(1, Math.round(step * 1.5)) | 0, xa = Math.floor(x0) | 0;
+      let xb = xa;
+      c.globalAlpha = ga; c.fillStyle = sc.wet; c.beginPath(); c.moveTo(xa * SQ, gWet * SQ | 0);
+      for (let x = xa; x <= x1 + s15; x += s15) { c.lineTo(x * SQ, (SWY[x - i0] + 1) * SQ | 0); xb = x; }
+      c.lineTo(xb * SQ, gWet * SQ | 0); c.closePath(); c.fill();
+      RY.sw = true; RY.yb = 2.2;
       c.globalAlpha = ga * .38; c.fillStyle = sc.sheen; c.beginPath();
       foamRow(c, x0, x1, 26, 10, 44, 1.5, .8, 401, tm / SETP, step, 1e9); c.fill();
       // the thin sheet of the swash, and its lace of foam on the leading edge (brightest as it runs up)
       const run = Math.cos(ph);
-      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath();
-      for (let x = x0; x <= x1 + step; x += step * 1.5) { const y = swashY(x, ph) - 2.9; x > x0 ? c.lineTo(x, y) : c.moveTo(x, y); }
-      for (let x = x1 + step * 1.5; x >= x0 - step; x -= step * 1.5) c.lineTo(x, swashY(x, ph) + .2);
+      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); c.moveTo(xa * SQ, (SWY[xa - i0] - 2.9) * SQ | 0);
+      for (let x = xa + s15; x <= xb; x += s15) c.lineTo(x * SQ, (SWY[x - i0] - 2.9) * SQ | 0);
+      for (let x = xb; x >= xa; x -= s15) c.lineTo(x * SQ, (SWY[x - i0] + .2) * SQ | 0);
       c.closePath(); c.fill();
       c.globalAlpha = ga * (.5 + .35 * Math.max(0, run)); c.beginPath();
       RY.yb = 0;
       foamRow(c, x0, x1, 9, 3, 11, 1, .85, 433, tm / SETP, step, 1e9);
-      for (let x = Math.floor(x0 / 3.5) * 3.5; x <= x1; x += 3.5) {
-        const h = ih(Math.round(x / 3.5), 811); if (h > .6) continue;
-        const y = swashY(x, ph) - .6 - 1.8 * ih(Math.round(x / 3.5), 812), r = .35 + .35 * h;
-        c.moveTo(x + r * 1.5, y); c.ellipse(x, y, r * 1.5, r, 0, 0, TAU);
+      for (let k = Math.floor(x0 / 3.5); k * 3.5 <= x1; k++) {
+        const h = ihi(k, 811) * IH; if (h > .6) continue;
+        const u = k * 3.5 - i0, ku = u | 0, r = .35 + .35 * h;
+        const y = (SWY[ku] + (SWY[ku + 1] - SWY[ku]) * (u - ku) - .6 - 1.8 * ihi(k, 812) * IH) * SQ | 0;
+        c.moveTo((k * 3.5 + r * 1.5) * SQ | 0, y); c.ellipse(k * 224, y, r * 1.5 * SQ | 0, r * SQ | 0, 0, 0, TAU);
       }
       c.fill();
     }
     // the bar at the harbor mouth: short broken crests over blue-green faces, arriving with the sets
-    if (VR.x1 >= B.x0 && VR.y1 >= B.y0 - 2 && VR.y0 <= B.y1 + 4) {
+    if (VR.x1 >= gBx0 && VR.y1 >= gBy0 - 2 && VR.y0 <= gBy1 + 4) {
       RY.sw = false; RY.amp = .25; RY.tm = tm;
       for (let pass = 0; pass < 2; pass++) {
         c.fillStyle = pass ? sc.bar : sc.faceBar; c.globalAlpha = ga * (pass ? .85 : .45); c.beginPath();
         for (let i = 0; i < 3; i++) {
           const v = tm / SETP + .45 + i / 3, u = fr(v), cyc = Math.floor(v), a = Math.sin(Math.PI * u);
           if (a < .08) continue;
-          RY.yb = B.y0 + 2 + u * (B.y1 - B.y0 - 2) + (pass ? 0 : 1.1); RY.sd = i * 1.7 + cyc;
-          foamRow(c, Math.max(B.x0, x0), Math.min(B.x1 + 4, x1), 9, 3, 14, (pass ? .9 : 1.9) * (.5 + .5 * a), .9, 601 + i * 19 + cyc * 7, v + .2, step, B.x1 + 6);
+          RY.yb = gBy0 + 2 + u * (gBy1 - gBy0 - 2) + (pass ? 0 : 1.1); RY.sd = i * 1.7 + cyc;
+          foamRow(c, Math.max(gBx0, x0), Math.min(gBx1 + 4, x1), 9, 3, 14, (pass ? .9 : 1.9) * (.5 + .5 * a), .9, 601 + i * 19 + cyc * 7, v + .2, step, gBx1 + 6);
         }
         c.fill();
       }
     }
     // the point's waterline, and spray where the sets break on its boulders
-    if (VR.x1 >= PT_.x0 && VR.y1 >= PT_.water - 4 && VR.y0 <= PT_.water + 3) {
-      RY.sw = false; RY.yb = PT_.water + .6; RY.amp = .3; RY.sd = 5.3; RY.tm = tm;
+    if (VR.x1 >= gPx0 && VR.y1 >= gPw - 4 && VR.y0 <= gPw + 3) {
+      RY.sw = false; RY.yb = gPw + .6; RY.amp = .3; RY.sd = 5.3; RY.tm = tm;
       c.globalAlpha = ga * .5; c.fillStyle = foam; c.beginPath();
-      foamRow(c, Math.max(PT_.x0, x0), Math.min(PT_.x1 + 4, x1), 14, 5, 22, 1, .9, 701, tm / SETP + .2, step, PT_.x1 + 6);
+      foamRow(c, Math.max(gPx0, x0), Math.min(gPx1 + 4, x1), 14, 5, 22, 1, .9, 701, tm / SETP + .2, step, gPx1 + 6);
       for (let k = 0; k < 7; k++) {
-        const bx = PT_.x0 + 22 + k * 37 + 11 * ih(k, 709), e = Math.sin(TAU * (tm / SETP + bx * .002 + .2));
+        const bx = gPx0 + 22 + k * 37 + 11 * ihi(k, 709) * IH, e = Math.sin(TAU * (tm / SETP + bx * .002 + .2));
         if (e < .35 || bx < x0 - 6 || bx > x1 + 6) continue;
-        const s = (e - .35) / .65;
-        for (let j = 0; j < 4; j++) { const dx = (ih(k, 710 + j) - .5) * 7, dy = -s * (1 + 2.6 * ih(k, 720 + j)), r = .45 + .4 * s; c.moveTo(bx + dx + r, PT_.water + dy); c.arc(bx + dx, PT_.water + dy, r, 0, TAU); }
+        const s = (e - .35) / .65, r = .45 + .4 * s;
+        for (let j = 0; j < 4; j++) {
+          const x = bx + (ihi(k, 710 + j) * IH - .5) * 7, y = (gPw - s * (1 + 2.6 * ihi(k, 720 + j) * IH)) * SQ | 0;
+          c.moveTo((x + r) * SQ | 0, y); c.arc(x * SQ | 0, y, r * SQ | 0, 0, TAU);
+        }
       }
       c.fill();
     }
-    c.globalAlpha = ga;
+    c.restore(); c.globalAlpha = ga;
   }
-
   /* ---------------- the moon (N12) ---------------- */
   // GEO.MOON: it rises from the sea at x 680 (centre y0 262, clipped at the horizon), amber at first and pale gold by
   // y1 224, with its halo, a glow low in the east and its broken path on the sea. A cloud passing it hides the disc.
