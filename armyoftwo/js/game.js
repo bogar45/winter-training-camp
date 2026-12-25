@@ -352,7 +352,8 @@ function update(dt) {
     const gv = p.grav != null ? p.grav : p.type === 'splash' ? 120 : p.type === 'hat' ? 300 : 0;
     if (gv) p.vy += gv * dt;
     if (p.vr) p.rot = (p.rot || 0) + p.vr * dt;
-    if (p.type === 'smoke') { p.size += dt * 9; p.vx += dt * 4; }
+    // smoke swells by p.grow px/s when the spawner sets it (B.3), else 9 px/s and drifts downwind (+4 px/s per s)
+    if (p.type === 'smoke') { p.size += dt * (p.grow != null ? p.grow : 9); if (p.grow == null) p.vx += dt * 4; }
     P[n++] = p;
   }
   if (n > 900) { const cut = n - 900; for (let i = 0; i < 900; i++) P[i] = P[i + cut]; n = 900; }
