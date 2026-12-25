@@ -78,9 +78,10 @@ const Art = {
      The rebuild policy (binding for every cache user): key by the INTEGER light state, crossfade fractional mixes, at
      most perFrame (1) builds per frame (a family's first build is always immediate; otherwise the entry's own older
      canvas, or else the newest canvas of its family, is returned stale until a later frame builds it), sharp layers at
-     the zoom buckets zb(z) = 1 | 2.6 and live above z 2.7, soft layers at z 1, LIMIT 64 MB with least-recently-used
-     eviction. A hit allocates nothing (two Map lookups). LIMIT also covers W5's screen caches (the paper overlay, the
-     HUD and strip caches: ext, set by render() every frame), so the D budget "caches <= 64 MB" holds for the sum. */
+     the zoom buckets zb(z) = 1 | 2.6 and live above z 2.7, soft layers at z 1, LIMIT 64 MB with eviction in priority
+     order, least recently used within a priority (pick(), below). A hit allocates nothing (two Map lookups). LIMIT
+     also covers W5's screen caches (the paper overlay, the HUD and strip caches: ext, set by render() every frame), so
+     the D budget "caches <= 64 MB" holds for the sum. */
   cache: {
     LIMIT: 64 * 1024 * 1024, perFrame: 1, left: 1, rebuilt: 0, bytes: 0, ext: 0, n: 0, frame: 0, MAXSIDE: 8192, warned: false,
     fams: new Map(),                 // name -> {name, map: Map(key -> entry), newest}
@@ -96,9 +97,9 @@ const Art = {
       let f = this.fams.get(name);
       if (f === undefined) { f = {name, map: new Map(), newest: null}; this.fams.set(name, f); }
       let e = f.map.get(key);
-      if (e !== undefined && e.w === w && e.h === h && !e.dirty) { e.used = this.frame; e.zb = this.zbNow; this.st.hits++; return e.cv; }
+      if (e !== undefined && e.w === w && e.h === h && !e.dirty) { e.used = this.frame; e.zb = this.zbNow; e.seg = this.seg; this.st.hits++; return e.cv; }
       if (this.left <= 0 && (e !== undefined || f.newest !== null)) {
-        const old = e !== undefined ? e : f.newest; old.used = this.frame; old.zb = this.zbNow; this.st.stale++; return old.cv;
+        const old = e !== undefined ? e : f.newest; old.used = this.frame; old.zb = this.zbNow; old.seg = this.seg; this.st.stale++; return old.cv;
       }
       this.left--; this.rebuilt++; this.st.builds++;
       if (e !== undefined) this.free(f, key, e);
@@ -106,7 +107,7 @@ const Art = {
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       draw(cv.getContext('2d'), w, h, key);
       const dt = performance.now() - t0; this.st.ms += dt; this.st.msFrame += dt;
-      e = {cv, w, h, key, soft: !!(opt && opt.soft), dirty: false, used: this.frame, zb: this.zbNow};
+      e = {cv, w, h, key, soft: !!(opt && opt.soft), dirty: false, used: this.frame, zb: this.zbNow, seg: this.seg};
       f.map.set(key, e); f.newest = e; this.n++; this.bytes += w * h * 4;
       if (this.bytes > this.st.peak) this.st.peak = this.bytes;
       if (this.bytes + this.ext > this.LIMIT) this.evict(e);
@@ -138,10 +139,11 @@ const Art = {
     // Builds the given light state of every name registered by crossfade() and drawn in the last WARM_AGE frames, at
     // the current device scale, spending at most ms of work per call (the frame loop calls it every frame while a card
     // or a card view is up). Its builds do not use up the frame's own build budget. Returns true when nothing is left.
-    // It never thrashes at the cap: a build that would pass LIMIT first frees entries not drawn in the last OLD_AGE
-    // frames (evictOld); when those cannot make the room, prewarm stops for this call (true: nothing it can do), so it
-    // never evicts what the frames around it draw, nor what it built a moment ago.
-    WARM_AGE: 1200, OLD_AGE: 600,
+    // It never thrashes at the cap: a build that would pass LIMIT may only free entries that rank below the one it
+    // builds in the eviction order (evictFor; rank(), below), so it never frees what it built a moment ago for the same
+    // light, nor what the frames around it draw. When those cannot make the room, prewarm stops for this call (true:
+    // nothing it can do); the eviction order then keeps what it built over what ranks lower.
+    WARM_AGE: 1200,
     prewarm(state, ms = 4) {
       const t0 = performance.now(), ds = deviceScale();
       for (let i = 0; i < this.warmList.length; i++) {
@@ -152,22 +154,33 @@ const Art = {
         if (e !== undefined && e.w === w && e.h === h && !e.dirty) continue;
         if (performance.now() - t0 > ms) return false;
         const need = w * h * 4 - (e !== undefined ? e.w * e.h * 4 : 0);
-        if (this.bytes + this.ext + need > this.LIMIT && !this.evictOld(need, this.OLD_AGE, e)) return true;
+        if (this.bytes + this.ext + need > this.LIMIT) {
+          this.setRank();
+          if (!this.evictFor(need, this.rank(true, state, s / ds < 1.3 ? 1 : 2.6, this.seg, this.frame), e)) return true;
+        }
         const left = this.left, rebuilt = this.rebuilt;
         this.left = 1; this.get(r.name, state, w, h, r.draw, r.opt);
         this.left = left; this.rebuilt = rebuilt; this.st.prewarmed++;
       }
       return true;
     },
-    // Frees entries last drawn before frame - age (never keep: the entry about to be rebuilt), in eviction order, until
-    // need more bytes fit under LIMIT. Frees nothing and returns false when all such entries together cannot make room.
-    evictOld(need, age, keep) {
-      const lim = this.frame - age, over = this.bytes + this.ext + need - this.LIMIT;
+    // Frees entries that rank below rmax (never keep, nor one drawn in this frame), in eviction order, until need more
+    // bytes fit under LIMIT. Frees nothing and returns false when all such entries together cannot make the room.
+    evictFor(need, rmax, keep) {
+      const over = this.bytes + this.ext + need - this.LIMIT;
       if (over <= 0) return true;
-      let avail = 0;
-      for (const f of this.fams.values()) for (const e of f.map.values()) if (e !== keep && e.used < lim) avail += e.w * e.h * 4;
+      this.setRank();
+      const ds = deviceScale(); let avail = 0;
+      for (const f of this.fams.values()) {
+        const r = this.warm.get(f.name), zf = r === undefined ? -1 : (r.res > 0 ? r.res / ds : 1) < 1.3 ? 1 : 2.6;
+        for (const e of f.map.values()) {
+          if (e === keep || e.used >= this.frame) continue;
+          const k = e.key;
+          if (this.rank(zf > 0 && (k === 0 || k === 1 || k === 2 || k === 3), k, zf < 0 ? e.zb : zf, e.seg, e.used) < rmax) avail += e.w * e.h * 4;
+        }
+      }
       if (avail < over) return false;
-      while (this.bytes + this.ext + need > this.LIMIT && this.pick(keep, lim)) this.drop();
+      while (this.bytes + this.ext + need > this.LIMIT && this.pick(keep, this.frame, rmax)) this.drop();
       return this.bytes + this.ext + need <= this.LIMIT;
     },
     // what undefined or 'all' = everything, or the names that start with what: freed now (and dropped from prewarm).
@@ -199,55 +212,78 @@ const Art = {
     // Frees entries in eviction order until the cache is under LIMIT; never one drawn in this frame (nor keep: the one
     // just built).
     evict(keep) { while (this.bytes + this.ext > this.LIMIT && this.pick(keep, this.frame)) this.drop(); },
-    /* The eviction order, least recently used first within each tier (what the next frames will draw goes last):
-       0. an entry in a light state that is neither the floor nor the ceil of S.mix or of S.mixTarget (the families
-          crossfade() draws are keyed by the light state, contracts.md B.7);
-       1. an entry of a zoom bucket that is neither the camera's, zb(S.camView.z), nor one between it and z 1;
-       2. under a live close-up (bucket 0), an entry of the 2.6 bucket, its neighbour toward z 1;
-       3. an entry of another bucket that was drawn in the last frame (a zoom crossing a bucket edge);
-       4. an entry of bucket 1, the play zoom's, when the camera is elsewhere: every scene cuts back to it, and losing
-          those entries under a close-up made the cut back rebuild them all (m1, DPR 2: 650 stale returns at I1.3);
-       5. an entry of the camera's bucket: what this shot draws.
-       An entry's bucket: for a family that crossfade() draws, its resolution over the device scale (under 1.3: bucket
-       1, the ships' .62 included; else 2.6); for any other family, the camera's bucket when it was last drawn.
-       pick() stores the victim in vf (its family), ve and vt (its tier): no allocation; false when there is none.
-       stats().evictedByTier counts the evictions of each tier: a tier-5 eviction means nothing else could go. */
-    vf: null, ve: null, vt: 0, zbNow: 1,
-    pick(keep, lim) {
-      const m = S.mix, mt = S.mixTarget, cb = this.zbNow, ds = deviceScale(), hot = this.frame - 1;
-      let need = 0;
-      if (m >= 0 && m <= 3) need |= (1 << Math.floor(m)) | (1 << Math.ceil(m));
-      if (mt !== null && mt !== undefined && mt >= 0 && mt <= 3) need |= (1 << Math.floor(mt)) | (1 << Math.ceil(mt));
-      if (need === 0) need = 15;
-      let bf = null, be = null, bt = 9;
+    /* The eviction order, least recently used first within each tier. It keeps what the next frames draw, judged by
+       what the cache can see: the light (S.mix and S.mixTarget only move forward within a game, from state 0 on the
+       title to 3 in the epilogue), the camera's zoom bucket and the shot. lo and hi: the floor of the lower and the
+       ceil of the higher of S.mix and S.mixTarget.
+       0. a light state below lo (the families crossfade() draws are keyed by the light state, contracts.md B.7): the
+          light has passed it, so only a new game draws it again;
+       1. an entry of a close-up bucket (2.6, or 0 above z 2.7) that is not this shot's: of another bucket than the
+          camera's, or of the camera's but last drawn in an earlier shot (a shot: below);
+       2. a light state above hi + 1, the furthest first (hi + 1, the next state, is what the card prewarm builds for
+          the next scene: it ranks with tier 4);
+       3. under a close-up, an entry of the camera's bucket not drawn in the last OFF_N frames: zoomed or panned off
+          the screen as the shot moves on;
+       4. an entry of bucket 1 (the play zoom) not drawn in the last OFF_N frames: under a close-up, what the cut back
+          to the play zoom draws (every scene ends there; keeping these over tier 3 saves about 500 stale returns at
+          the I1.3 cut, DPR 2), and what the cards prewarmed;
+       5. an entry drawn in the last OFF_N frames: what the shot draws.
+       Within tiers 3 and 4 the state the light is heading to (hi, while the mix is between lo and hi) goes last: the
+       light only moves on toward it. An entry's bucket: for a family that crossfade() draws, its resolution over the
+       device scale (under 1.3: bucket 1, the ships' .62 included; else 2.6); for any other family, the camera's
+       bucket when it was last drawn. A shot (seg) begins when the camera's bucket or S.mode changes, or the zoom
+       jumps by more than 12% in one frame (a cut); tick() keeps it. rank() gives tier * 8 + the order within it;
+       pick() finds the victim of lowest rank below rmax (default: any) and stores it in vf (its family), ve and vt
+       (its tier): no allocation; false when there is none. stats().evictedByTier counts the evictions of each tier:
+       a tier-5 eviction means nothing else could go. */
+    vf: null, ve: null, vt: 0, zbNow: 1, seg: 0, segZ: 1, segMode: '', OFF_N: 8,
+    rk: {lo: 0, hi: 0, cb: 1, seg: 0, off: 0},
+    setRank() {
+      const R = this.rk, L = LIGHT.length - 1, m = S.mix, mt = S.mixTarget;
+      let a = m >= 0 && m <= L ? m : 0, b = a;
+      if (mt !== null && mt !== undefined && mt >= 0 && mt <= L) { if (mt < a) a = mt; if (mt > b) b = mt; }
+      R.lo = Math.floor(a); R.hi = Math.ceil(b); R.cb = this.zbNow; R.seg = this.seg; R.off = this.frame - this.OFF_N;
+    },
+    // lk: the entry is keyed by the light state k (a family crossfade() draws); z its bucket, seg its shot, u its last
+    // use. Uses rk (setRank()).
+    rank(lk, k, z, seg, u) {
+      const R = this.rk;
+      if (lk && k < R.lo) return 4;
+      if (z !== 1 && (z !== R.cb || seg !== R.seg)) return 12;
+      if (lk && k > R.hi + 1) return 20 - k;
+      if (u >= R.off) return 44;
+      return (z === R.cb && R.cb !== 1 ? 28 : 36) + (lk && k === R.hi && R.hi > R.lo ? 1 : 0);
+    },
+    pick(keep, lim, rmax = 64) {
+      this.setRank();
+      const ds = deviceScale();
+      let bf = null, be = null, br = rmax;
       for (const f of this.fams.values()) {
         const r = this.warm.get(f.name), zf = r === undefined ? -1 : (r.res > 0 ? r.res / ds : 1) < 1.3 ? 1 : 2.6;
         for (const e of f.map.values()) {
           if (e === keep || e.used >= lim) continue;
-          const k = e.key, z = zf < 0 ? e.zb : zf;
-          let t;
-          if (zf > 0 && (k === 0 || k === 1 || k === 2 || k === 3) && (need & (1 << k)) === 0) t = 0;
-          else if (z === cb) t = 5;
-          else if (z === 1) t = 4;
-          else if (e.used >= hot) t = 3;
-          else t = cb === 0 && z === 2.6 ? 2 : 1;
-          if (t < bt || (t === bt && e.used < be.used)) { bt = t; bf = f; be = e; }
+          const k = e.key, q = this.rank(zf > 0 && (k === 0 || k === 1 || k === 2 || k === 3), k, zf < 0 ? e.zb : zf, e.seg, e.used);
+          if (q < br || (q === br && be !== null && e.used < be.used)) { br = q; bf = f; be = e; }
         }
       }
-      this.vf = bf; this.ve = be; this.vt = bt;
+      this.vf = bf; this.ve = be; this.vt = br >> 3;
       return be !== null;
     },
     drop() { const e = this.ve; this.free(this.vf, e.key, e); this.st.evT[this.vt]++; this.vf = this.ve = null; this.st.evicted++; },
-    // render() calls it once per frame. The camera's zoom bucket comes from the last frame's S.camView.
+    // render() calls it once per frame. The camera's zoom bucket comes from the last frame's S.camView; a new shot
+    // begins when that bucket or S.mode changes or the zoom jumps by more than 12% (NaN counts as a jump).
     tick() {
       this.left = this.perFrame; this.rebuilt = 0; this.frame++; this.st.msFrame = 0;
-      const v = S.camView; this.zbNow = this.zb(v !== null && v !== undefined && v.z > 0 ? v.z : 1);
+      const v = S.camView, z = v !== null && v !== undefined && v.z > 0 ? v.z : 1, b = this.zb(z), q = z / this.segZ;
+      if (b !== this.zbNow || S.mode !== this.segMode || !(q <= 1.12 && q >= 1 / 1.12)) { this.seg++; this.segMode = S.mode; }
+      this.zbNow = b; this.segZ = z;
     },
+    // evictedByTier is the live count array (read it; it is not a copy, so stats() allocates nothing for it).
     stats() {
       const s = this.st;
       return {bytes: this.bytes, entries: this.n, rebuildsThisFrame: this.rebuilt, families: this.fams.size, builds: s.builds, hits: s.hits,
         stale: s.stale, evicted: s.evicted, prewarmed: s.prewarmed, peakBytes: s.peak, buildMs: Math.round(s.ms * 10) / 10,
-        buildMsThisFrame: Math.round(s.msFrame * 100) / 100, limit: this.LIMIT, screenBytes: this.ext, evictedByTier: s.evT.slice()};
+        buildMsThisFrame: Math.round(s.msFrame * 100) / 100, limit: this.LIMIT, screenBytes: this.ext, evictedByTier: s.evT};
     },
     // The zoom bucket for sharp cached art at camera zoom z (B.7): 1 up to z 1.15 (the play focus zoom upscales it a
     // little), 2.6 up to 2.7 (drawn downscaled), 0 above it: draw live.
