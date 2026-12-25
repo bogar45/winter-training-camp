@@ -1164,10 +1164,20 @@ const LandArt = {
     // dry beachgrass tufts on the dune face; shrubs: bayberry (grey-green, waxy grey berries) and beach plum (dusky
     // purple fruit); goldenrod clumps
     if (this.yin(505, 580)) { this.tufts(g, p, this.DTB, 1, p.gb3, p.gb5, p.seedD); this.shrubs(g, p, this.SHB); this.golds(g, p, this.GCB, 0, 0, this.live); }
-    // a bleached driftwood log
-    if (!this.live || this.vis(610, 527, 670, 535)) {
-      g.fillStyle = p.dnHL; g.beginPath(); g.moveTo(612, 532); g.quadraticCurveTo(640, 528.6, 668, 531.4); g.lineTo(667, 533.4); g.quadraticCurveTo(640, 531, 613, 534); g.closePath(); g.fill();
-      g.strokeStyle = p.dnHD; g.lineWidth = .5; g.beginPath(); g.moveTo(614, 533.6); g.quadraticCurveTo(640, 531.2, 666, 533.2); g.stroke();
+    // a bleached driftwood log half sunk in the dune's face, between the stations and below the sisters' hands (AP10:
+    // more than 80 px from every LANES[i]): seated on a contact shadow, rounded and tapering to the left, a sawn end
+    // to the right, a broken stub, its underside and the cracks of its grain in the dark tone
+    if (!this.live || this.vis(748, 540, 800, 551)) {
+      g.fillStyle = p.shCol; g.globalAlpha = Math.max(.14, p.shA * .7);
+      g.beginPath(); g.ellipse(775, 548.7, 24.5, 1.4, -.02, 0, 6.283); g.fill(); g.globalAlpha = 1;
+      g.fillStyle = p.dnHL; g.beginPath(); g.moveTo(753, 546.1); g.quadraticCurveTo(774, 543, 796.6, 544.4); g.lineTo(797, 547.9);
+      g.quadraticCurveTo(774, 546.9, 753, 548.6); g.quadraticCurveTo(750.6, 547.4, 753, 546.1);
+      g.moveTo(782.4, 544.4); g.lineTo(785.8, 541.9); g.lineTo(786.9, 542.5); g.lineTo(785, 544.2); g.fill();
+      g.strokeStyle = p.dnHD; g.lineWidth = .5; g.beginPath(); g.moveTo(753.4, 548.3); g.quadraticCurveTo(774, 546.6, 796.4, 547.6);
+      g.moveTo(785, 544.2); g.lineTo(786.9, 542.5); g.stroke();
+      g.globalAlpha = .4; g.lineWidth = .3; g.beginPath(); g.moveTo(758, 546.3); g.quadraticCurveTo(768, 545.1, 779, 545.2);
+      g.moveTo(766, 547.3); g.quadraticCurveTo(778, 546.3, 791, 546.4); g.moveTo(788, 545); g.lineTo(794.5, 544.9); g.stroke();
+      g.fillStyle = p.dnHD; g.globalAlpha = .5; g.beginPath(); g.ellipse(796.8, 546.15, .75, 1.7, 0, 0, 6.283); g.fill(); g.globalAlpha = 1;
     }
   },
   // the shrubs, batched by layer across all of them (8 fills): SH = [x, y, w, h, kind]; kind > .62 is beach plum.
@@ -1506,6 +1516,19 @@ LandArt.puffSprite = (g, w, h, key) => {
     return G;
   };
   A.GF = blades(51, 430, frontDuneY, 3, 12, 25, 12);
+  // The grass is trampled at the three stations (AP8): a front blade whose sweep (root to tip, with its lean and the
+  // widest sway of drawFrontDune's amp 4) comes within the sisters' reach there, LANES[i] - 50 to LANES[i] + 58 (S.sisX
+  // takes the LANES values; Rebecca's fife reaches 48 px left of it, Abigail's drum 56 px right), rises at most 10 px
+  // above the crest under its tip, so no tall blade crosses the sisters, the fife or the drum; the cap eases off over
+  // the next 16 px.
+  for (let k = 0; k < A.GF.x.length; k++) {
+    const x = A.GF.x[k], h = A.GF.h[k], tx = x + A.GF.lean[k], lo = Math.min(x, tx - .1 * h), hi = Math.max(x, tx + .22 * h);
+    let d = 1e9;
+    for (let i = 0; i < LANES.length; i++) { const a = LANES[i] - 50, b = LANES[i] + 58; d = Math.min(d, hi < a ? a - hi : lo > b ? lo - b : 0); }
+    if (d >= 16) continue;
+    const cap = A.GF.y[k] - Math.max(frontDuneY(Math.min(tx - .1 * h, x)), frontDuneY(tx + .22 * h)) + 9;
+    if (h > cap) A.GF.h[k] = cap + (h - cap) * A.ss(d / 16);
+  }
   A.GB = blades(52, 230, backDuneY, 2, 6, 11, 8);
   // goldenrod clumps on the front dune [x, h]
   const gcf = [72, 24, 186, 20, 418, 26, 506, 22, 772, 24, 846, 19, 1086, 25, 1214, 21];
