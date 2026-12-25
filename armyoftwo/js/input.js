@@ -25,6 +25,10 @@ function inputClock(e) {
 }
 function beatPulse() { if (S.mode !== 'play') return 0; const x = (S.clock - S.origin) / (S.e8 * 2); if (x < -4) return 0; return Math.max(0, 1 - (x - Math.floor(x)) * 3.5); }
 function laneOfSisters() { let best = 0; for (let i = 1; i < 3; i++) if (Math.abs(LANES[i] - S.sisX) < Math.abs(LANES[best] - S.sisX)) best = i; return best; }
+// Where a press shows: the far end of Rebecca's fife (lane 0) or Abigail's drum head (lane 1) as drawn in the last
+// frame (heroAnchor, B.4; before the pair's first frame, its estimate at S.sisX). The rings and the notes start there.
+// One point, refilled per press.
+const RING_PT = {x: 0, y: 0};
 
 function press(lane, e) {
   if (S.mode === 'title') {
@@ -32,7 +36,8 @@ function press(lane, e) {
     if (lane === 0) { S.animF = 1; let k = S.toyK % 64; while (MEL[k] == null) k = (k + 1) % 64; S.toyK = k + 1; if (A) playerFife(A.currentTime, MEL[k] + 12, .28, .2); }
     else { S.animD = 1; if (A) snare(A.currentTime, .35); }
     S.toy = Math.min(70, S.toy + 9);
-    S.rings.push({x: S.sisX + (lane ? 36 : -84), y: 520, r: 10, life: 1, lane, big: false});
+    heroAnchor(lane, RING_PT);
+    S.rings.push({x: RING_PT.x, y: RING_PT.y, r: 10, life: 1, lane, big: false});
     return;
   }
   if (S.mode !== 'play' || S.paused) return;
@@ -46,7 +51,8 @@ function press(lane, e) {
     const d = Math.abs(n.t - t);
     if (d < bd) { bd = d; best = n; }
   }
-  const sx = S.sisX + (lane === 0 ? -84 : 36);
+  heroAnchor(lane, RING_PT);
+  const sx = RING_PT.x, sy = RING_PT.y;
   if (best && bd <= GOOD) {
     const perfect = bd <= PERFECT;
     best.st = 1; best.ht = S.clock;
@@ -72,12 +78,12 @@ function press(lane, e) {
       // a note flies to the lead barge of the lane the sisters chose (C4: intent, not where they happen to be)
       let tb = null;
       for (const b of S.boats) if (b.st === 'row' && !b.story && b.lane === S.lane && (!tb || b.p > tb.p)) tb = b;
-      if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: 486, vx: (q.x - sx) / .6, vy: (ty - 486) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', glyph: '♪'}); }
+      if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: sy, vx: (q.x - sx) / .6, vy: (ty - sy) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', glyph: '♪'}); }
     }
-    S.rings.push({x: sx, y: 520, r: 10, life: 1, lane, big: perfect});
+    S.rings.push({x: sx, y: sy, r: 10, life: 1, lane, big: perfect});
     pop(perfect ? 'Huzzah!' : 'Good', S.sisX, 470, perfect ? '#ffe08a' : '#ffffff', perfect ? 30 : 24, true);
     burst(HIT_X, ROW_Y[lane], lane === 0 ? '#ffd36b' : '#ff6b5a', perfect ? 16 : 9);
-    if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
+    if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: sy, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {
     if (A) { if (lane === 0) playerFife(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
     if (!(resumeLeft() > 0)) meterLoss(1);                       // drumming along with a resume count-in is free
