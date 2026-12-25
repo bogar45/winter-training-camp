@@ -118,7 +118,7 @@ const STY = {
   fontKey: -1, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
-  mc: null, geom: null
+  mc: null, geom: null, capWin: []
 };
 
 function styFig(type, seed) {
@@ -206,7 +206,11 @@ const Story = {
     const d = dt * this.rate;
     this.t = Math.min(this.len, this.t + d);
     styRun(d, dt);
-    STY.plateA = Math.min(1, STY.plateA + dt * 4);      // N15: the plate stands for the whole scene; captions fade on it
+    // N15 (ST3): the parchment plate stands only around the captions: it rises (.25 s) just before a caption group and
+    // fades out (.4 s) once the group's last caption has gone, so no empty plate lingers under a card or a long pause
+    let want = 0;
+    for (let i = 0, M = STY.capWin; i < M.length; i++) if (this.t >= M[i][0] && this.t <= M[i][1]) { want = 1; break; }
+    STY.plateA = want ? Math.min(1, STY.plateA + dt * (STY.rm ? 6.67 : 4)) : Math.max(0, STY.plateA - dt * (STY.rm ? 6.67 : 2.5));
     if (A && !STY.bus) styAudioStart();
     styAudio();
     if (this.t >= this.len) this.finish(false);
@@ -379,6 +383,14 @@ function styTimeline() {
   }
   STY.acts.sort((p, q) => p.s - q.s);
   STY.cues.sort((p, q) => p.s - q.s);
+  // the caption groups the plate stands for (ST3), [rise, end] on the scene clock: every caption window, merged with the
+  // next one when the gap is under .85 s, so the plate never blinks between two captions. A group's plate starts to rise
+  // .35 s before its first caption, but never before that caption's shot, so it arrives with the shot, not under a card.
+  const W = [];
+  for (const sh of STY.shots) for (const c of sh.captions || []) W.push([sh.t + c.from, sh.t + c.to, Math.max(sh.t, sh.t + c.from - .35)]);
+  W.sort((p, q) => p[0] - q[0]);
+  const M = STY.capWin = [];
+  for (const w of W) { const m = M[M.length - 1]; if (m && w[0] - m[1] < .85) m[1] = Math.max(m[1], w[1]); else M.push([w[2], w[1]]); }
   // the last shot that shows each big cached picture, so its canvas is freed as soon as the scene is done with it
   const L = STY.lastUse = {};
   for (let i = 0; i < STY.shots.length; i++) {
