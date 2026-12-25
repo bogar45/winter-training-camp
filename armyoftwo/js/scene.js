@@ -868,6 +868,10 @@ const Scene2D = (() => {
     if (SURF.q === L.mix && SURF.P === P) return SURF;
     SURF.q = L.mix; SURF.P = P; SURF.foam = L.whitecap; SURF.bar = mixHex(L.whitecap, '#f4f2ea', .5);
     SURF.face = toneOf('#6fa3a0', .7); SURF.faceBar = toneOf('#6fa3a0', .8); SURF.wet = toneOf('wetSand', .85);
+    // at night the toned wet sand would take the warm key's amber; there it is the state's own sand with N12's blue
+    // cast (halfway to the night tint), 15% darker than dry sand (no change before the night blend starts)
+    const nt = clamp(num(P.night, 0), 0, 1);
+    if (nt > 0) SURF.wet = mixHex(SURF.wet, mixHex(mixHex(P.sand, P.tint, .5), '#000000', .15), nt);
     SURF.sheen = hexOr(P.horizon, P.skyLow);
     return SURF;
   }
