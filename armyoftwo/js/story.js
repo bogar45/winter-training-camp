@@ -115,7 +115,7 @@ const STY = {
   cam: {x: 640, y: 305, z: 1}, tmp: {x: 0, y: 0, z: 1}, pt: {x: 0, y: 0},
   holdKey: null, holdLc: '', holdT0: 0, gameShot: false, hintTx: '', hintFk: -1, hintW: 0, seen: false,
   plateA: 0, caps: [], slate: null, slateT0: 0, touch: false, lastUse: {}, sepiaVg: null, sepiaCtx: null,
-  fontKey: -1, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
+  fontKey: -1, fellKey: 0, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
   mc: null, geom: null, capWin: []
@@ -203,6 +203,7 @@ const Story = {
   update(dt) {
     if (!this.active) return;
     if (STY.holdKey !== null && S.clock - STY.holdT0 >= STY_HOLD) { this.finish(true); return; }   // K1: held .6 s
+    if ((view.s < .75) !== ((STY.fontKey & 4) !== 0) && styFontSet() && STY.shot) STY.caps = styCaps(STY.shot);   // ST7 resize
     const d = dt * this.rate;
     this.t = Math.min(this.len, this.t + d);
     styRun(d, dt);
@@ -865,7 +866,9 @@ function styFont(style, px, sc) {
   return (sc && !STY.fellSC ? 'small-caps ' : '') + (style ? style + ' ' : '') + px + 'px ' + (sc ? STY.scf : STY.serif);
 }
 // At play(): IM Fell English joins the stack only if both its roman and italic faces have loaded (a face still loading
-// would swap in mid-scene), its small caps face only if loaded; fontKey (0-3) keys the cached text pictures.
+// would swap in mid-scene), its small caps face only if loaded. fontKey (0-7) keys the cached text pictures: bit 0 IM
+// Fell, bit 1 its small caps, bit 2 a phone-sized view (view.s < .75), where the honesty tags and the skip hint are
+// 1.25 times larger (ST7). A resize mid-scene changes only bit 2 (styFontSet from update()), never the typeface.
 function styFonts() {
   let ro = false, it = false, sc = false;
   try {
@@ -875,13 +878,20 @@ function styFonts() {
       if (n === 'IM Fell English') { if (f.style === 'italic') it = true; else ro = true; } else if (n === 'IM Fell English SC') sc = true;
     });
   } catch (e) {}
-  const fell = ro && it, key = (fell ? 1 : 0) + (sc ? 2 : 0);
-  if (key === STY.fontKey) return;
+  STY.fellKey = (ro && it ? 1 : 0) + (sc ? 2 : 0);
+  styFontSet();
+}
+// The fonts for fontKey = fellKey + 4 when the view is phone-sized; false when the key has not changed.
+function styFontSet() {
+  const small = view.s < .75, key = STY.fellKey + (small ? 4 : 0);
+  if (key === STY.fontKey) return false;
+  const fell = (STY.fellKey & 1) !== 0, sc = (STY.fellKey & 2) !== 0, ts = small ? 1.25 : 1;
   STY.fontKey = key; STY.fellSC = sc;
   STY.serif = fell ? '"IM Fell English", ' + STY_SYS : STY_SYS;
   STY.scf = sc ? '"IM Fell English SC", ' + STY.serif : STY.serif;
   const F = STY.F;
-  F.tag = styFont('', 13, true); F.slate = styFont('italic', 20, false); F.hint = styFont('italic', 14, false);
+  // ST7: the honesty tags 16 px (small caps) and the skip hint 18 px, read at a glance (1.25 times on a phone)
+  F.tag = styFont('', 16 * ts, true); F.slate = styFont('italic', 20, false); F.hint = styFont('italic', 18 * ts, false);
   F.label = styFont('', 16, false); F.ch1 = styFont('', 64, false); F.ch2 = styFont('italic', 28, false);
   F.title = styFont('italic', 44, false); F.bay = styFont('italic', 30, false); F.small = styFont('italic', 13, false);
   F.compass = styFont('', 16, false); F.card34 = styFont('', 34, true);
@@ -891,6 +901,7 @@ function styFonts() {
   for (const ch of STY_BAY) { xs.push(w); w += g.measureText(ch).width + 4; }
   w -= 4; F.bayX = xs.map(x => 1030 - w / 2 + x); F.bayW = w;
   g.font = F.card34; STY_C70.lineW = g.measureText('AMERICAN ARMY OF TWO').width;
+  return true;
 }
 function styMC() { if (!STY.mc) STY.mc = document.createElement('canvas').getContext('2d'); return STY.mc; }
 function styMeasure(font, text) { const g = styMC(); g.font = font; return g.measureText(text).width; }
@@ -924,7 +935,7 @@ function styCaps(s) {
     let px = v.px, font = styFont(v.style, px, v.sc), lines = styWrap(text, font, 930);
     while (lines.length > 2 && px > 19) { px--; font = styFont(v.style, px, v.sc); lines = styWrap(text, font, 930); }
     const tag = cp.tag || null;
-    out.push({from: cp.from, to: cp.to, lines, font, px, color: v.color, tag, tagW: tag ? styMeasure(STY.F.tag, tag) + 18 : 0,
+    out.push({from: cp.from, to: cp.to, lines, font, px, color: v.color, tag, tagW: tag ? styMeasure(STY.F.tag, tag) + 22 : 0,
       fill: STY_TAGFILL[tag] || '#1d2f4f', gold: tag === STORY.TAGS.QUOTE});
   }
   return out;
@@ -1431,9 +1442,9 @@ function styBar(c, st) {
     for (let i = 0; i < n; i++) c.fillText(cp.lines[i], 640, y0 + i * 32);
     if (cp.tag) {
       const w = cp.tagW, x = 1130 - w;
-      c.fillStyle = cp.fill; rr(c, x, 612, w, 20, 10); c.fill();
+      c.fillStyle = cp.fill; rr(c, x, 611, w, 23, 11.5); c.fill();
       if (cp.gold) { c.strokeStyle = '#c9a646'; c.lineWidth = 1.5; c.stroke(); }
-      c.font = STY.F.tag; c.fillStyle = '#f6eedc'; c.fillText(cp.tag, x + w / 2, 626.5);
+      c.font = STY.F.tag; c.fillStyle = '#f6eedc'; c.fillText(cp.tag, x + w / 2, 628);
     }
   }
   c.globalAlpha = 1;
@@ -1490,18 +1501,18 @@ function styHint(c) {
   if (!STY.sc || STY.sc.skippable === false) return;
   const sk = (STORY.text && STORY.text.skip) || {}, held = STY.holdKey !== null;
   const text = STY.touch ? sk.touch || 'Hold to skip' : sk.keys || 'Hold any key to skip';
-  let a = .7;
+  let a = .85;
   if (held) a = 1;
-  else if (!STY.seen && STY.id === 'prologue') { const e = Story.t; a = e < 3 ? 0 : e < 5 ? .35 * (e - 3) : .7; }
+  else if (!STY.seen && STY.id === 'prologue') { const e = Story.t; a = e < 3 ? 0 : e < 5 ? .425 * (e - 3) : .85; }
   if (a <= 0) return;
   c.globalAlpha = a; c.font = STY.F.hint; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillStyle = '#eadfc6';
   c.fillText(text, 1270, 714);
   if (held) {
     if (STY.hintTx !== text || STY.hintFk !== STY.fontKey) { STY.hintTx = text; STY.hintFk = STY.fontKey; STY.hintW = styMeasure(STY.F.hint, text); }
-    const x = 1270 - STY.hintW - 14, u = clamp((S.clock - STY.holdT0) / STY_HOLD, 0, 1);
-    c.strokeStyle = '#eadfc6'; c.lineWidth = 2; c.lineCap = 'butt';
-    c.globalAlpha = .25; c.beginPath(); c.arc(x, 708, 8, 0, STY_TAU); c.stroke();
-    if (u > 0) { c.globalAlpha = 1; c.beginPath(); c.arc(x, 708, 8, -Math.PI / 2, -Math.PI / 2 + u * STY_TAU); c.stroke(); }
+    const ts = STY.fontKey & 4 ? 1.25 : 1, r = 8 * ts, x = 1270 - STY.hintW - 14 * ts, u = clamp((S.clock - STY.holdT0) / STY_HOLD, 0, 1);
+    c.strokeStyle = '#eadfc6'; c.lineWidth = 2 * ts; c.lineCap = 'butt';
+    c.globalAlpha = .25; c.beginPath(); c.arc(x, 708, r, 0, STY_TAU); c.stroke();
+    if (u > 0) { c.globalAlpha = 1; c.beginPath(); c.arc(x, 708, r, -Math.PI / 2, -Math.PI / 2 + u * STY_TAU); c.stroke(); }
   }
   c.globalAlpha = 1;
 }
