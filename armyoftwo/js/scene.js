@@ -245,7 +245,7 @@ const Scene2D = (() => {
   // skyGradient (gl-sky-sea.js) is the same formula.
   const SC = {top: col3(), mid: col3(), low: col3(), haze: col3(), belt: col3(), shad: col3(), cl: col3(), cb: col3(), cs: col3(),
     far: col3(), near: col3(), shallow: col3(), seaHaze: col3(), s252: col3(), s300: col3(), s400: col3(),
-    t0: col3(), t1: col3(), t2: col3(), tg: col3(), tr: col3()};
+    t0: col3(), t1: col3(), t2: col3(), tg: col3(), tr: col3(), tc: col3()};
   function skyAt(o, h, az, out) {
     const m = o.midH;
     mix3(out, SC.low, SC.mid, sst(-.04, m + .14, h)); mix3(out, out, SC.top, sst(m - .04, 1.06, h));
@@ -263,7 +263,11 @@ const Scene2D = (() => {
   // The mean colour of a sea row as the water makes it: body colour, the fresnel reflection of the (blurred, cloudy)
   // sky, the shallows tint and the horizon haze, as the sea shader averages out (calibrated against it: TILT, BLUR).
   const TILT = .045, BLUR = 38;
-  function seaRow(o, y, out) {
+  // The WebGL sea mirrors less from CALM.y down (k of its fresnel reflection, eased in over CALM.y +- CALM.h): a calmer
+  // play sea. seaRow(..., true) models that, and seaCalm gives the WebGL rows the difference back, so they still
+  // average the 2D strip's (which keeps the full reflection: its waves are strokes, not reflections).
+  const CALM = {y: 330, h: 18, k: .55};
+  function seaRow(o, y, out, calm) {
     const d = Math.max(y - HZ, .3), dl = d / FOC, k = clamp((y - HZ) / (BEACH - HZ), 0, 1);
     const hp = d + 2 * TILT * FOC * (1 - .35 * k);   // the sky height (px) the mean wave face reflects
     const r = SC.t0; r[0] = r[1] = r[2] = 0; let ws = 0;
@@ -275,7 +279,7 @@ const Scene2D = (() => {
     r[0] /= ws; r[1] /= ws; r[2] /= ws;
     const cosT = (dl + TILT) / Math.sqrt((1 + dl * dl) * (1 + TILT * TILT)), fres = .02 + .98 * Math.pow(1 - cosT, 5);
     mix3(out, SC.far, SC.near, k);
-    mix3(out, out, r, clamp(fres * .85, 0, 1));
+    mix3(out, out, r, clamp(fres * .85 * (calm ? 1 + (CALM.k - 1) * sst(CALM.y - CALM.h, CALM.y + CALM.h, y) : 1), 0, 1));
     mix3(out, out, SC.shallow, .45 * sst(BEACH - 50, BEACH + 6, y));
     return mix3(out, out, SC.seaHaze, .3 * Math.exp(-d * .2));
   }
@@ -304,19 +308,21 @@ const Scene2D = (() => {
   }
   // The per-row offsets the WebGL sea adds (rgb 0..1 and y in w, at GRADE_Y), for palette P
   const GRADE_Y = [250, 258, 270, 290, 320, 360, 410, 446, 466, 512];
-  const GR = {P: null, v: new Float32Array(GRADE_Y.length * 4)};
+  const GR = {P: null, v: new Float32Array(GRADE_Y.length * 4), c: new Float32Array(GRADE_Y.length * 4)};
   function seaGrade(P) {
     if (GR.P === P) return GR.v;
     GR.P = P;
     const o = skyParams(P, SKYG); loadColours(P, o);
     for (let i = 0; i < GRADE_Y.length; i++) {
-      const y = GRADE_Y[i]; seaRow(o, y, SC.tr); seaTarget(y, SC.tg);
+      const y = GRADE_Y[i]; seaRow(o, y, SC.tr); seaTarget(y, SC.tg); seaRow(o, y, SC.tc, true);
       const gw = gradeW(y);
-      for (let ch = 0; ch < 3; ch++) GR.v[i * 4 + ch] = (SC.tg[ch] - SC.tr[ch]) * gw;
-      GR.v[i * 4 + 3] = y;
+      for (let ch = 0; ch < 3; ch++) { GR.v[i * 4 + ch] = (SC.tg[ch] - SC.tr[ch]) * gw; GR.c[i * 4 + ch] = SC.tr[ch] - SC.tc[ch]; }
+      GR.v[i * 4 + 3] = GR.c[i * 4 + 3] = y;
     }
     return GR.v;
   }
+  // what the calm costs the WebGL rows at GRADE_Y (rgb 0..1, y in w): the mean the reflection no longer gives
+  function seaCalm(P) { seaGrade(P); return GR.c; }
 
   /* ---------------- the sky and sea strip (2D) ---------------- */
   const NS = 128, NE = 256, STRIP_H = NS + NE + 4;
@@ -386,8 +392,8 @@ const Scene2D = (() => {
     const cd = {type, x0: u * CSPAN - CPAD, yb, w, h, f, v: (1.5 + 1.5 * f) * (.85 + .3 * r()), seed: 1 + Math.floor(r() * 1e6), ord: 0,
       name: 'cloud2d:' + k, zname: 'cloud2dz:' + k, shape: null, draw: null, zdraw: null, has: false, zhas: false, vis: 0, x: 0, zf: false, seen: -1e9, cb: 0};
     // every build bumps cloudGen, so the sea's reflection of the clouds (cloudEnv) is redrawn with the new sprite
-    cd.draw = (g, cw, ch, st) => { cloudGen++; cd.has = true; cd.cb |= 1 << st; skyBuilds++; paintCloud(g, cd, st, cw); };
-    cd.zdraw = (g, cw, ch, st) => { cd.zhas = true; skyBuilds++; paintCloud(g, cd, st, cw); };
+    cd.draw = (g, cw, ch, st) => { cloudGen++; cd.has = true; cd.cb |= 1 << st; skyBuilds++; paintCloud(g, cd, st, cw, false); };
+    cd.zdraw = (g, cw, ch, st) => { cd.zhas = true; skyBuilds++; paintCloud(g, cd, st, cw, true); };
     return cd;
   }
   const CLOUDS = (() => {
@@ -468,15 +474,15 @@ const Scene2D = (() => {
   // the body: the union of the lobes in a half-lit tone; then, lobe by lobe from the top, a soft cool shadow on the
   // side away from the light and a soft sunlit cap toward it, so the lit top of each lower lobe stands in front of the
   // shaded underside of the one above it (the folds). Only the silhouette is crisp; no lobe is outlined.
-  function lobes(g, sh, lit, base, shade, lx, ly, streak) {
+  function lobes(g, sh, lit, base, shade, lx, ly, streak, zoom) {
     const pf = sh.pf;
-    if (streak) {                       // soft puffs, lit along the top, feathered all round
+    if (streak) {                       // soft puffs, lit along the top (not in close-ups), feathered all round
       const sb = mixHex(lit, base, .4), sd = mixHex(lit, base, .75);
       for (let i = 0; i < pf.length; i += 4) {
         const x = pf[i], y = pf[i + 1], rx = pf[i + 2], ry = pf[i + 3];
         g.save(); g.translate(x, y); g.scale(rx, ry);
         const gr = g.createRadialGradient(0, -.25, 0, 0, 0, 1);
-        gr.addColorStop(0, lit); gr.addColorStop(.42, sb); gr.addColorStop(.72, rgba(sd, .8)); gr.addColorStop(.86, rgba(sd, .45)); gr.addColorStop(1, rgba(sd, 0));
+        gr.addColorStop(0, zoom ? sb : lit); gr.addColorStop(.34, rgba(sb, .96)); gr.addColorStop(.6, rgba(sd, .68)); gr.addColorStop(.8, rgba(sd, .3)); gr.addColorStop(1, rgba(sd, 0));
         g.fillStyle = gr; g.fillRect(-1, -1, 2, 2); g.restore();
       }
       return;
@@ -503,7 +509,7 @@ const Scene2D = (() => {
     gr.addColorStop(0, rgba(base, 0)); gr.addColorStop(.45, rgba(base, .32)); gr.addColorStop(.72, rgba(base, .72)); gr.addColorStop(.84, rgba(base, .95)); gr.addColorStop(1, rgba(dk, 1));
     g.fillStyle = gr; g.fillRect(sh.x0, top, sh.x1 - sh.x0, 3 - top);
   }
-  function paintCloud(g, cd, st, cw) {
+  function paintCloud(g, cd, st, cw, zoom) {
     const sh = cloudShape(cd), Pk = PALETTES[st], s = cw / (sh.x1 - sh.x0), streak = cd.type === 1;
     const ll = Math.hypot(CL_LX[st], CL_LY[st]) || 1, lx = CL_LX[st] / ll, ly = CL_LY[st] / ll;
     let lit = Pk.cloud, base = hexOr(Pk.cloudBase, Pk.cloudShade), shade = Pk.cloudShade;
@@ -517,9 +523,13 @@ const Scene2D = (() => {
     // dusk: the Earth's shadow takes the low clouds first (art-spec 2.3, 2.6): greys below its edge, pink above, the
     // edge soft over 2 * DUSK_F px as on the sky's shadow band
     const line = st === 2 ? SHADOW_Y - cd.yb : 1e9, allLow = line < sh.y0 - DUSK_F;
-    const someLow = !allLow && line - DUSK_F < (streak ? sh.y1 : 1);
+    let someLow = !allLow && line - DUSK_F < (streak ? sh.y1 : 1);
     if (allLow) { lit = DUSK_LOW[0]; base = DUSK_LOW[1]; shade = DUSK_LOW[2]; }
-    lobes(g, sh, lit, base, shade, lx, ly, streak);
+    else if (someLow && streak) {       // a streak is thin: one blend of both, by where its middle lies in the edge
+      const k = sst(line - DUSK_F, line + DUSK_F, (sh.y0 + sh.y1) / 2);
+      lit = mixHex(lit, DUSK_LOW[0], k); base = mixHex(base, DUSK_LOW[1], k); shade = mixHex(shade, DUSK_LOW[2], k); someLow = false;
+    }
+    lobes(g, sh, lit, base, shade, lx, ly, streak, zoom);
     if (someLow) {                      // the cloud again in the shadow's greys, faded in down through the edge
       const w = g.canvas.width, h = g.canvas.height;
       if (!duskCv) duskCv = document.createElement('canvas');
@@ -527,7 +537,7 @@ const Scene2D = (() => {
       const d = duskCv.getContext('2d');
       d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(0, 0, w, h);
       d.setTransform(s, 0, 0, s, -sh.x0 * s, -sh.y0 * s);
-      lobes(d, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak);
+      lobes(d, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak, zoom);
       const gr = d.createLinearGradient(0, line - DUSK_F, 0, line + DUSK_F);
       gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000');
       d.globalCompositeOperation = 'destination-in'; d.fillStyle = gr; d.fillRect(sh.x0 - 1, sh.y0 - 1, sh.x1 - sh.x0 + 2, sh.y1 - sh.y0 + 2);
@@ -560,13 +570,23 @@ const Scene2D = (() => {
       const cd = CLOUDS[i]; if (!cd.vis) continue;
       if (!cd.has && gate && skyBuilds > 0) { cd.vis = 0; continue; }   // joins on a later frame
       const sh = cd.shape, y = cd.yb + sh.y0, w = sh.x1 - sh.x0, h = sh.y1 - sh.y0;
-      c.globalAlpha = ga * cd.vis;
       // zoomed: the sharper copy once it exists (one new one a frame), the z-1 sprite upscaled until then
       cd.zf = zoomOn && (cd.zhas || skyBuilds === 0);
-      if (cd.zf) Art.cache.crossfade(c, cd.zname, q, cd.x, y, w, h, cd.zdraw, CZ);
-      else Art.cache.crossfade(c, cd.name, q, cd.x, y, w, h, cd.draw, CO);
+      cloudSprite(c, cd, q, ga * cd.vis, cd.x, y, w, h);
     }
     c.globalAlpha = ga;
+  }
+  // One cloud's sprite at alpha a, the light states crossfaded. A streak is soft all over, so the usual crossfade (the
+  // later state at alpha f over the earlier one, opaque) would thicken its edges into a rim; it gets each state at its
+  // own share instead, (1 - f) and f, which keeps the edges and leaves the middle a little thinner while the mix moves.
+  function cloudSprite(c, cd, q, a, x, y, w, h) {
+    const nm = cd.zf ? cd.zname : cd.name, dr = cd.zf ? cd.zdraw : cd.draw, op = cd.zf ? CZ : CO, s0 = Math.floor(q), f = q - s0;
+    if (cd.type === 1 && f > 0 && s0 < 3) {
+      c.globalAlpha = a * (1 - f); Art.cache.crossfade(c, nm, s0, x, y, w, h, dr, op);
+      c.globalAlpha = a * f; Art.cache.crossfade(c, nm, s0 + 1, x, y, w, h, dr, op);
+      return;
+    }
+    c.globalAlpha = a; Art.cache.crossfade(c, nm, q, x, y, w, h, dr, op);
   }
   // The clouds drawn again over the moon's disc (centre x, y, radius R; clipped at the horizon), with the moon's halo
   // sprite over them (alpha ha, radius HR) as on the sky around the disc
@@ -579,8 +599,7 @@ const Scene2D = (() => {
       const sh = cd.shape, cy = cd.yb + sh.y0, cw = sh.x1 - sh.x0, ch = sh.y1 - sh.y0;
       if (cd.x > bx + bw || cd.x + cw < bx || cy > by + bh || cy + ch < by) continue;
       if (!any) { c.save(); c.beginPath(); c.rect(bx, by, bw, bh); c.clip(); c.beginPath(); c.arc(x, y, R + .5, 0, TAU); c.clip(); any = true; }
-      c.globalAlpha = ga * cd.vis;
-      if (cd.zf) Art.cache.crossfade(c, cd.zname, q, cd.x, cy, cw, ch, cd.zdraw, CZ); else Art.cache.crossfade(c, cd.name, q, cd.x, cy, cw, ch, cd.draw, CO);
+      cloudSprite(c, cd, q, ga * cd.vis, cd.x, cy, cw, ch);
     }
     if (any) { c.globalAlpha = ga * ha; c.drawImage(halo, x - HR, y - HR, 2 * HR, 2 * HR); c.restore(); }
     c.globalAlpha = ga;
@@ -770,12 +789,63 @@ const Scene2D = (() => {
     }
     c.globalAlpha = ga;
   }
+  // Chop (play zoom, fading out as the ripples come in): short wave strokes over y 280-460, lighter ones from sea252
+  // and darker ones from sea400, longer, taller and denser toward the beach. Three bands, each one cached tile per
+  // light state ('chop2d:i', crossfaded like the sea's colours) as wide as the world and drifting right at its depth's
+  // speed: two drawImage calls a band.
+  const CHOP_Y = [280, 340, 400, 460], CHOP_N = [150, 130, 110], CHOP_O = {soft: true, res: 1};
+  const CHOP = CHOP_N.map((n, b) => {
+    // nearer the beach some come in short broken runs along a crest (up to three strokes of one tone, end to end with
+    // uneven gaps); each stroke has one of three strengths, the dark ones fading toward the horizon
+    const r = Art.rng(4211 + b), y0 = CHOP_Y[b], bh = CHOP_Y[b + 1] - y0, a = new Float32Array(n * 4);
+    for (let i = 0; i < n;) {
+      const v = Math.pow(r(), .8), y = y0 + 2 + v * (bh - 4), u = (y - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]), dark = r() < .5 ? 0 : 3;
+      let x = r() * W;
+      for (let m = 1 + Math.floor(r() * (1 + 2 * u)); m > 0 && i < n; m--, i++) {
+        const l = (4 + 11 * u) * (.45 + .8 * r());
+        a[i * 4] = x + l; a[i * 4 + 1] = y - y0 + (r() - .5) * .8; a[i * 4 + 2] = l; a[i * 4 + 3] = dark + Math.floor(r() * 3);
+        x += 2 * l + (1 + 8 * u) * (.3 + 1.4 * r());
+      }
+    }
+    const name = 'chop2d:' + b, draw = (g, w, h, st) => {
+      const Pk = PALETTES[st], k = w / W, lt = mixHex(hexOr(Pk.sea252, Pk.seaFar), '#ffffff', .2), dk = mixHex(hexOr(Pk.sea400, Pk.seaNear), '#000000', .28);
+      const uc = (y0 + bh / 2 - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]);
+      g.setTransform(k, 0, 0, k, 0, 0);
+      for (let pass = 0; pass < 6; pass++) {
+        g.fillStyle = pass > 2 ? dk : lt; g.globalAlpha = (pass > 2 ? .3 + .25 * uc : .42) * (.5 + .25 * (pass % 3)); g.beginPath();
+        for (let i = 0; i < n; i++) {
+          if (a[i * 4 + 3] !== pass) continue;
+          const y = a[i * 4 + 1], l = a[i * 4 + 2], u = (y + y0 - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]), th = 1.2 + .7 * u;
+          for (let x = a[i * 4] - W; x < W + l; x += W) {
+            if (x + l < 0 || x - l > W) continue;
+            g.moveTo(x - l, y); g.quadraticCurveTo(x, y - th * 2, x + l, y); g.quadraticCurveTo(x, y + th * .6, x - l, y);
+          }
+        }
+        g.fill();
+      }
+    };
+    return {name, draw, y0, h: bh};
+  });
+  function drawChop(c, P, tm) {
+    const ds = Math.max(.01, deviceScale()), z = VR.k / ds, k = 1 - sst(1.3, 2.2, z);
+    if (k <= .01 || VR.y1 < CHOP_Y[0] || VR.y0 > CHOP_Y[3]) return;
+    const ga = c.globalAlpha, q = cloudQ(mixQ()), wind = clamp(num(P.wind, .5), 0, 1);
+    CHOP_O.res = Math.min(1.5, Math.ceil(ds * 4) / 4);
+    for (let b = 0; b < 3; b++) {
+      const C = CHOP[b]; if (VR.y1 < C.y0 || VR.y0 > C.y0 + C.h) continue;
+      const off = fr(tm * (1.2 + (C.y0 + C.h / 2 - HZ) * .045) * (.5 + wind) / W) * W;
+      c.globalAlpha = ga * k * (.8 + .2 * Math.sin(tm * .6 + b * 2.1));
+      for (let x = off - W; x < VR.x1; x += W) if (x + W > VR.x0) Art.cache.crossfade(c, C.name, q, x, C.y0, W, C.h, C.draw, CHOP_O);
+    }
+    c.globalAlpha = ga;
+  }
   // the 2D sea without its surf (gl-sky-sea.js paints it under its fades), and with it
   function seaBody(c, P, t) {
     seaStrip(c, P);
     visRect(c);
     if (VR.y1 < HZ || VR.y0 > SEA_Y1) return;
     const tm = mclock(t);
+    drawChop(c, P, tm);
     drawWaves(c, P, tm);
     drawRipples(c, P, tm);
   }
@@ -1343,7 +1413,7 @@ const Scene2D = (() => {
 
   return {palette, light, tone: toneOf, contactShadow, skyParams, skyAt, starAmount, sky: sky2D, sea: sea2D, surf, moon,
     extras, fog, fireGlow, rings, particles, motion, mclock, mixQ, cloudQ, CLOUDS, CIRRUS, skyStrip, seaStrip, seaBody,
-    skyOverlay, seaGrade, GRADE_Y, cloudEnv, cloudGen: () => cloudGen, beginFrame, visRect};
+    skyOverlay, seaGrade, seaCalm, CALM, GRADE_Y, cloudEnv, cloudGen: () => cloudGen, beginFrame, visRect};
 })();
 
 function palette() { return Scene2D.palette(); }
