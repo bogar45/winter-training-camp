@@ -59,8 +59,8 @@ const STORY_STAGE = {
     'P6 rebecca.walk': {to: {x: 1090, y: 454}},
     'P6 abigail.walk': {to: {x: 1104, y: 455}},
     'P10 sisters.run': {to: {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}}},
-    // AC18: the three phantom militia read at z 1 without zooming in
-    'P11 militia.ghosts': {alpha: .55},
+    // AC18: the three phantom militia read at z 1 without zooming in, up by P11 +1.7 s (the data fades them in over 3 s)
+    'P11 militia.ghosts': {alpha: .55, at: .2, dur: 1.5},
     'E1 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}},
     // ST15: the player's sisters stay a moment into the epilogue (seen at +.8 s, gone by +2 s) while the militia
     // their music conjures holds the dunes; ST9: the gun flashes 1.4 s into E2, once the push has settled (the boom
@@ -68,10 +68,12 @@ const STORY_STAGE = {
     'E1 gameSisters.fadeOut': {at: .6, dur: 1.4},
     'E2 warship.fireOne': {at: 1.4},
     'E3 warship.standOut': {toScale: .3, toAlpha: .45},         // "and is gone": she fades into the haze offshore
+    // ST4 (w6a-8): from the hiding spot behind the cedar's solid foliage (N5) the sisters rise and walk out by dx -48
+    // to (1092, 455) and (1108, 456): a brisk walk while the cedar hides them, then slowing to a stop by the house over
+    // the last 1.2 s, so each is seen walking in the open (left of x 1125) for 1.3 s or more (0.35-3.1 s); AU11: the fife
+    // comes down at 3.3 s, as her phrase ends
     'E4 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}},
-    // ST4: the sisters rise and walk out from behind the cedar over 2 s; AU11: the fife comes down at 3.3 s, as her
-    // phrase ends
-    'E4 sisters.stand': {dur: 2.0, dx: -40},
+    'E4 sisters.stand': {at: .1, dur: 3.0, rise: .25, stop: 1.2, dx: -48},
     'E4 rebecca.lowerFife': {at: 3.3}
   }
 };
@@ -661,6 +663,12 @@ function styCamAt(s, st, o, still) {
 }
 function styBurntX(z) { const hx = 640 / z; return clamp(STY.burntMean, hx, 1280 - hx); }
 function styEase(e, u) { return e === 'io' ? u * u * (3 - 2 * u) : e === 'out' ? 1 - (1 - u) * (1 - u) : e === 'in' ? u * u : u; }
+// Progress 0..1 of a walk at a steady pace that slows evenly to a stop over its last b (0..1) of the time.
+function styStopK(w, b) {
+  if (b <= 0 || w < 1 - b) return w / (1 - b / 2);
+  const q = w - 1 + b;
+  return (1 - b + q - q * q / (2 * b)) / (1 - b / 2);
+}
 function styEaseD(e, u) { return e === 'io' ? 6 * u * (1 - u) : e === 'out' ? 2 * (1 - u) : e === 'in' ? 2 * u : 1; }
 function styToward(v, to, step) { return v < to ? Math.min(to, v + step) : Math.max(to, v - step); }
 // narrative 2.9: with reduced motion every fade is at most .15 s (caption timings stay as they are)
@@ -806,14 +814,18 @@ const STY_VERBS = {
   'sisters.stand': {dur: .8,
     b(x) { const dx = x.a.dx || 0; x.r = [STY_R, STY_A].map(f => ({f, x0: f.x, x1: f.x + dx})); },
     s(x, u, d) {
-      // N5: they rise (the first 30%), then step out by dx
+      // N5: they rise (for the act's rise seconds, else the first 30%), then walk out by dx (ST4): at a steady pace
+      // while the cedar still hides them, slowing to a stop over its last stop seconds (else 40% of the walk), their
+      // steps quicker the faster they go
+      const T = x.e - x.s, r = T > 0 ? clamp((x.a.rise != null ? x.a.rise : .3 * T) / T, 0, .9) : 0;
+      const b = T > 0 && x.a.stop != null ? clamp(x.a.stop / (T * (1 - r)), 0, 1) : .4;
       for (const m of x.r) {
         const f = m.f;
-        if (u < .3) { f.pose = 'stand'; f.ph = 0; continue; }
-        const k = styEase('io', (u - .3) / .7);
-        f.x = lerp(m.x0, m.x1, k); f.pose = u < 1 ? 'walk' : 'stand'; f.view = 'side';
+        if (u < r) { f.pose = 'stand'; f.ph = 0; continue; }
+        const nx = lerp(m.x0, m.x1, styStopK((u - r) / (1 - r), b)), sp = d > 0 ? Math.abs(nx - f.x) / d : 0;
+        f.x = nx; f.pose = u < 1 ? 'walk' : 'stand'; f.view = 'side';
         if (m.x1 !== m.x0) f.face = m.x1 > m.x0 ? 1 : -1;
-        f.ph = (f.ph + d * 1.8) % 1;
+        f.ph = (f.ph + d * clamp(.7 + sp / 22, .7, 1.6)) % 1;
       }
     },
     e(x) {
