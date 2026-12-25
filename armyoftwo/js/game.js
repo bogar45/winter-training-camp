@@ -67,7 +67,8 @@ function flee(b) {
 function meterLoss(x) { S.meter = S.meter >= 99 ? Math.max(99, S.meter - x) : clamp(S.meter - x, 0, 100); }
 function grandHuzzah() {
   if (S.mode !== 'play' || S.paused || S.meter < 99) return;
-  S.meter = 0; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
+  // the meter keeps 15 (the men stay; the barges do not speed up at once, nor does the HUD warn, CT4)
+  S.meter = 15; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
   // its own fanfare first, so the barges it routs play none of theirs
   if (A) { gridFanfare([67, 71, 74, 79, 83, 86], .16, true); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
   for (const b of S.boats) if (b.st === 'row' && !b.story) { b.fear += .34 / b.tough; b.shiver = .8; if (b.fear >= 1) flee(b); }
@@ -287,7 +288,8 @@ function update(dt) {
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
     // spawns
     for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane, s.boss); }
-    if (!hold && S.meter < 99) S.meter = Math.max(0, S.meter - dt * 2);       // a full meter holds (meterLoss)
+    // a full meter holds (meterLoss), and none drains while the Grand Huzzah rings (S.huzzahT)
+    if (!hold && S.meter < 99 && !(S.huzzahT > 0)) S.meter = Math.max(0, S.meter - dt * 2);
     S.stats.maxMen = Math.max(S.stats.maxMen, Math.round(S.meter * 9.5));
   } else {
     // out of a round (its end, a quit from the pause card, a card): silence what the band had queued
