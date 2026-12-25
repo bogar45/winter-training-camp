@@ -58,7 +58,7 @@ function press(lane, e) {
     S.score += Math.round((perfect ? 300 : 120) * mult);
     S.stats[perfect ? 'perfect' : 'good']++;
     S.meter = clamp(S.meter + (perfect ? 3.6 : 2.2) + Math.min(2, S.combo * .04), 0, 100);
-    if (A) { if (lane === 0) fifeTone(A.currentTime, best.midi + 12, S.e8 * 1.5, .2); else snare(A.currentTime, .38); }
+    if (A) { if (lane === 0) { duckGuide(Math.round((best.t - S.origin) / S.e8)); fifeTone(A.currentTime, best.midi + 12, S.e8 * 1.5, .2); } else snare(A.currentTime, .38); }
     scare(perfect ? 1 : .55);
     if (perfect) {
       // a note flies to the lead barge of the lane the sisters chose (C4: intent, not where they happen to be)
@@ -72,19 +72,25 @@ function press(lane, e) {
     if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {
     if (A) { if (lane === 0) fifeTone(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
-    S.meter = clamp(S.meter - 1, 0, 100);
+    if (!(resumeLeft() > 0)) S.meter = clamp(S.meter - 1, 0, 100);     // drumming along with a resume count-in is free
   }
 }
 
 // The sisters dash between the three dunes (called every step from update()): an exact, frame-rate independent
-// damped spring toward the chosen dune (controls-perf C4: w 26, zeta .8, at most 3600 px/s, settling within 4 px),
-// so the new lane counts in about 67 ms (one lane) or 150 ms (two), and a move settles in 170-250 ms.
+// damped spring toward the chosen dune (controls-perf C4: w 26, at most 3600 px/s), so the new lane counts in about
+// 67 ms (one lane) or 150-167 ms (two). Damping .9 rather than C4's .8: the dash ends without overshooting (.8 skidded
+// 5 px past the dune and then snapped back in one frame), settling within 1 px in about 230 ms (one lane) or 320 ms
+// (two), where it snaps. Turning back mid-dash sheds most of the speed, so the pair answers the new direction at once.
 // S.running 1 while dashing, then decays at 6/s; S.arriveT: seconds since the pair last arrived at a lane (B.1);
 // S.lean: radians about the feet, + = head to screen right; S.runPhase: the run cycle in cycles, wrapping at 1.
-const SIS = {w: 26, z: .8, vmax: 3600, snap: 4};
+const SIS = {w: 26, z: .9, vmax: 3600, snap: 1, snapV: 60, turn: .35};
 function updateSisters(dt) {
   const target = LANES[S.lane];
-  if (S.lastLane !== S.lane) { S.lastLane = S.lane; if (S.mode === 'play') kickDust(S.sisX, -Math.sign(target - S.sisX)); }
+  if (S.lastLane !== S.lane) {
+    S.lastLane = S.lane;
+    if (S.sisV * (target - S.sisX) < 0 && Math.abs(S.sisV) > 1000) S.sisV *= SIS.turn;      // turning back mid-dash
+    if (S.mode === 'play') kickDust(S.sisX, -Math.sign(target - S.sisX));
+  }
   S.arriveT += dt;
   if ((S.sisX !== target || S.sisV !== 0) && dt > 0) {
     const w = SIS.w, z = SIS.z, wd = w * Math.sqrt(1 - z * z);
@@ -94,7 +100,7 @@ function updateSisters(dt) {
     S.sisV = a * (-z * w * (e * cs + B * sn) + wd * (B * cs - e * sn));
     const lim = SIS.vmax * dt; nx = S.sisX + clamp(nx - S.sisX, -lim, lim); S.sisV = clamp(S.sisV, -SIS.vmax, SIS.vmax);
     S.sisX = nx;
-    if (Math.abs(S.sisX - target) < SIS.snap && Math.abs(S.sisV) < 150) { S.sisX = target; S.sisV = 0; S.arriveT = 0; }
+    if (Math.abs(S.sisX - target) < SIS.snap && Math.abs(S.sisV) < SIS.snapV) { S.sisX = target; S.sisV = 0; S.arriveT = 0; }
   }
   const sp = Math.abs(S.sisV);
   S.running = sp > 40 ? 1 : Math.max(0, S.running - dt * 6);
@@ -114,17 +120,30 @@ function move(dir, abs) {
 const KEYMAP = {KeyF: e => press(0, e), KeyD: e => press(0, e), KeyJ: e => press(1, e), KeyK: e => press(1, e),
   ArrowLeft: () => move(-1), ArrowRight: () => move(1), KeyA: () => move(-1), KeyL: () => move(1),
   Digit1: () => move(0, 0), Digit2: () => move(0, 1), Digit3: () => move(0, 2), Space: () => grandHuzzah()};
+// keyNav: the player is using the keyboard (the last input was a key, not a pointer), so a card that redraws itself
+// gives the focus back to the control that was pressed (Settings.open).
+let keyNav = false;
+addEventListener('pointerdown', () => { keyNav = false; }, true);
 addEventListener('keydown', e => {
   if (!inputReady || e.repeat) return;                         // key repeats never reach the game (K1)
   if (e.ctrlKey || e.metaKey || e.altKey) return;              // browser shortcuts pass through, never judged (C1)
+  keyNav = true;
   // a playing scene takes every key (B.10); once it has ended (S.mode is never left at 'story'), keys reach the cards
   if (S.mode === 'story' && Story.active) { e.preventDefault(); Story.skip(e.key); return; }
   if (S.mode === 'calibrate') { Settings.calKey(e); return; }
   const tg = e.target;
   if (tg && tg.tagName === 'INPUT') return;                    // a settings slider keeps its keys
-  if ((e.code === 'Enter' || e.code === 'Space') && !overlay.classList.contains('hide')) {
-    const b = card.querySelector('.btn'); if (b) { e.preventDefault(); b.click(); } return;
-  }
+  const a = document.activeElement;
+  if (!overlay.classList.contains('hide')) {
+    // B.10: Enter or Space presses the control the player has focused (Tab), by the browser's own activation, or else
+    // the card's first button; Escape presses the card's way back (data-esc), if it has one
+    const focused = a && a !== document.body && card.contains(a) && /^(BUTTON|A|SELECT|TEXTAREA)$/.test(a.tagName);
+    if (e.code === 'Enter' || e.code === 'Space') {
+      if (focused) return;
+      const b = card.querySelector('.btn'); if (b) { e.preventDefault(); b.click(); } return;
+    }
+    if (e.code === 'Escape') { const b = card.querySelector('[data-esc]'); if (b) { e.preventDefault(); b.click(); return; } }
+  } else if (a && a !== document.body && card.contains(a)) a.blur();   // a hidden card's button never takes a key
   if ((e.code === 'Escape' || e.code === 'KeyP') && S.mode === 'play') { togglePause(); return; }
   const f = KEYMAP[e.code]; if (f) { e.preventDefault(); f(e); }
 });
@@ -134,7 +153,7 @@ addEventListener('blur', () => { if (inputReady && S.mode === 'play' && !S.pause
 // Pointers (C5). The music rows answer at once and take several fingers; the dunes follow a finger or the mouse
 // (captured, so a drag may leave the canvas), and a quick flick moves one lane. On a phone whose letterbox bars are
 // wide enough, the left bar is a fife pad and the right bar a drum pad (W5 draws them).
-const drags = new Map();                                       // pointerId -> {x0, lx, lt, v, moved}
+const drags = new Map();                                       // pointerId -> {x0, lx, lt, v, moved, lane0}
 function padHit(p, touch) {
   if (!touch || (p.x >= 0 && p.x <= W) || W * view.s >= innerWidth - 120) return null;
   return p.x < 0 ? 'fife' : 'drum';
@@ -154,8 +173,8 @@ cv.addEventListener('pointerdown', e => {
   if (h === 'field') {
     const q = toScene(p);                                      // through the camera of the last frame (focus zooms)
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-    drags.set(e.pointerId, {x0: q.x, lx: q.x, lt: eventTime(e), v: null, moved: false});
-    move(0, Layout.lane(q.x));
+    drags.set(e.pointerId, {x0: q.x, lx: q.x, lt: eventTime(e), v: null, moved: false, lane0: S.lane});
+    move(0, Layout.lane(q.x));                                 // provisional: a flick replaces it
   }
 }, {passive: false});
 cv.addEventListener('pointermove', e => {
@@ -175,10 +194,11 @@ function endDrag(e) {
   const d = drags.get(e.pointerId); if (!d) return;
   drags.delete(e.pointerId);
   if (e.type !== 'pointerup' || d.moved || S.mode !== 'play' || S.paused) return;
-  // a flick moves one lane: 50 world px or more, still moving at .8 px/ms or more when the finger lifts
+  // a flick moves one lane from where the pair stood when the finger came down (it replaces the tap's move): 50 world
+  // px or more, still moving at .8 px/ms or more when the finger lifts
   const x = toScene(toWorld(e)).x, t = eventTime(e); dragSpeed(d, x, t);
   const dx = x - d.x0, v = t - d.lt < 80 && d.v != null ? d.v : 0;
-  if (Math.abs(dx) > 50 && Math.abs(v) > .8 && Math.sign(v) === Math.sign(dx)) move(Math.sign(dx));
+  if (Math.abs(dx) > 50 && Math.abs(v) > .8 && Math.sign(v) === Math.sign(dx)) move(0, clamp(d.lane0 + Math.sign(dx), 0, 2));
 }
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag); cv.addEventListener('lostpointercapture', endDrag);
 cv.addEventListener('contextmenu', e => e.preventDefault());

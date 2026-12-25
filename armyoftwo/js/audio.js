@@ -106,6 +106,27 @@ function stopBand(fade = .25) {
   if (!A || A.state !== 'running') { old.disconnect(); return; }    // a suspended context would play them on resume
   old.gain.setTargetAtTime(0, A.currentTime, fade / 3); setTimeout(() => old.disconnect(), fade * 1000 + 400);
 }
+// One eighth of the band at AudioContext time at: eighth q of the song (the tune repeats every 64). The guide fife
+// plays the melody softly at the player's own octave (bible 10.3: one fife, high and bright), so a hit joins it in
+// unison; each guide note has its own gain, and a hit on the note it is sounding hands it to the player (duckGuide).
+// Under it the soft bass (a modern addition, kept quiet) and the low drum on each downbeat.
+const GUIDE = {gain: .04, ring: [], i: 0};                       // ring: the last 16 guide notes {k0, k1 eighths, g}
+for (let i = 0; i < 16; i++) GUIDE.ring.push({k0: -1, k1: -1, g: null});
+function bandEighth(at, q, dest) {
+  const pos = q % 64, e = q % 8, m = Math.floor(pos / 8);
+  if (MEL[pos] != null) {
+    const g = A.createGain(); g.connect(dest);
+    fifeTone(at, MEL[pos] + 12, MEL_LEN[pos] * S.e8 * .92, GUIDE.gain, g);
+    const r = GUIDE.ring[GUIDE.i = (GUIDE.i + 1) % 16]; r.k0 = q; r.k1 = q + MEL_LEN[pos] - 1; r.g = g;
+  }
+  if (e === 0 || e === 4) bassNote(at, ROOTS[m][e / 4], S.e8 * 3.6, dest);
+  if (e === 0) boom(at, .16, 65, .3, dest);
+}
+// A hit on the fife note at eighth k: the guide note sounding there fades out at once (or never starts), so the
+// player's note is the one fife heard.
+function duckGuide(k) {
+  for (const r of GUIDE.ring) if (r.g && k >= r.k0 && k <= r.k1) { r.g.gain.setTargetAtTime(0, A.currentTime, .012); r.g = null; }
+}
 // The story bus (narrative 2.8): every cutscene sound plays into storyBus, one GainNode into master, so a skip can
 // silence them all at once. newStoryBus(fade) fades the old bus out over fade seconds, drops it, and returns a new one.
 let storyBus = null;
@@ -124,8 +145,9 @@ function noise(when, dur, type, freq, q, gain, attack = .002, dest) {
   g.gain.exponentialRampToValueAtTime(.0001, when + Math.max(dur, attack + .01));
   src.connect(f); f.connect(g); g.connect(dest || master); src.start(when, arand() * .5); src.stop(when + dur + .05);
 }
-// The fife: a breathy scoop up to pitch, the octave above, vibrato that blooms on long notes, a chiff of breath at
-// the start and a little breath under the tone. The level eases off through the note and releases smoothly.
+// The fife (bible 10.3: high, bright and breathy): a breathy scoop up to pitch, the octave above, vibrato that blooms
+// on long notes, a chiff of breath at the start and a band of breath above the tone. The level eases off through the
+// note and releases smoothly.
 function fifeTone(when, midi, dur, gain, dest) {
   const f0 = mtof(midi), out = dest || master, hold = Math.max(.04, dur - .05);
   const o = A.createOscillator(); o.type = 'triangle';
@@ -144,17 +166,18 @@ function fifeTone(when, midi, dur, gain, dest) {
   const end = when + dur + .12;
   o.start(when); o.stop(end); o2.start(when); o2.stop(end); lfo.start(when); lfo.stop(end);
   noise(when, .07, 'bandpass', f0 * 2, 2, gain * .25, .008, dest);
-  noise(when, dur + .04, 'bandpass', f0 * 3, 4, gain * .05, .03, dest);
+  noise(when, dur + .04, 'bandpass', f0 * 3, 2, gain * .12, .03, dest);
 }
-// The field drum: the stick's crack, the gut snares' rattle and the shell's body.
+// The field drum (bible 10.3: a rope-tension drum with gut snares, deeper and woolier than a modern snare): the
+// stick's crack, the gut snares' rattle in two bands (the lower one rings on, which is the wool), and the shell's body.
 function snare(when, gain, dest) {
-  noise(when, .03, 'highpass', 4200, .7, gain * .45, .001, dest);
-  noise(when, .17, 'bandpass', 2300, .6, gain * .95, .002, dest);
-  noise(when, .09, 'bandpass', 3800, 1, gain * .35, .002, dest);
+  noise(when, .035, 'highpass', 3000, .7, gain * 1.2, .001, dest);
+  noise(when, .26, 'bandpass', 1800, .9, gain * 1.9, .002, dest);
+  noise(when, .14, 'bandpass', 3500, 1.1, gain * .9, .002, dest);
   const o = A.createOscillator(); o.type = 'triangle';
-  o.frequency.setValueAtTime(200, when); o.frequency.exponentialRampToValueAtTime(118, when + .11);
-  const g = A.createGain(); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain * .85, when + .002);
-  g.gain.exponentialRampToValueAtTime(.0001, when + .16);
+  o.frequency.setValueAtTime(185, when); o.frequency.exponentialRampToValueAtTime(140, when + .1);
+  const g = A.createGain(); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain * .6, when + .002);
+  g.gain.exponentialRampToValueAtTime(.0001, when + .17);
   o.connect(g); g.connect(dest || master); o.start(when); o.stop(when + .2);
 }
 function boom(when, gain, f = 70, dur = .35, dest) {
@@ -180,14 +203,17 @@ function sour(when, dest) {
   g.gain.exponentialRampToValueAtTime(.0001, when + .14);
   o.connect(f); f.connect(g); g.connect(dest || master); o.start(when); o.stop(when + .2);
 }
-// The recall gun (N10), heard from a mile off: the crack is lost over the water, leaving a deep thump, a rolling
-// rumble and, most of a second later, its echo off the shore.
+// The recall gun (N10), heard from a mile off: the high crack is lost over the water, leaving a dull report and thud
+// (kept in the 100-600 Hz a tablet or phone speaker can play), a deep boom under them, a rolling rumble and, most of
+// a second later, its echo off the shore.
 function cannonSound(when, dest) {
-  boom(when, .75, 42, 1.4, dest);
-  noise(when, 2.4, 'lowpass', 260, .7, .5, .03, dest);
-  noise(when + .12, 3.2, 'lowpass', 140, .8, .3, .35, dest);
-  noise(when + .85, 1.9, 'lowpass', 200, .7, .16, .12, dest);
-  boom(when + .85, .22, 38, 1.0, dest);
+  noise(when, .45, 'bandpass', 520, .7, 1.05, .004, dest);
+  noise(when, .25, 'bandpass', 170, 1, .42, .003, dest);
+  boom(when + .03, .12, 58, 1.1, dest);
+  noise(when + .03, 2.3, 'lowpass', 480, .7, .26, .05, dest);
+  noise(when + .15, 3, 'lowpass', 190, .8, .12, .3, dest);
+  noise(when + .85, 1.7, 'lowpass', 420, .7, .11, .1, dest);
+  boom(when + .85, .05, 70, .7, dest);
 }
 function whoosh(when, dest) { noise(when, 1.2, 'bandpass', 700, .6, .35, .25, dest); noise(when + .1, 1.6, 'lowpass', 300, .7, .3, .1, dest); }
 function fanfare(when, notes, gain = .16, dest) { for (let i = 0; i < notes.length; i++) fifeTone(when + i * .14, notes[i], i === notes.length - 1 ? .5 : .13, gain, dest); }

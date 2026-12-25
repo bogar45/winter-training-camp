@@ -77,7 +77,7 @@ function resetGame() {
   S.warship = newWarship(); S.lamp = newLamp(false); S.house = newHouse(); S.moon = newMoon(); S.stars = null; S.sisters = newSisters();
   S.mixTarget = null; S.shake = 0; S.flash = 0;
   S.sisV = 0; S.lean = 0; S.lastLane = S.lane;          // C4: no dust puff for a lane chosen before the game
-  S.songCtx0 = null; S.graceUntil = -1; fled = 0;
+  S.songCtx0 = null; S.graceUntil = -1; fled = 0; resetClockState();
 }
 
 function startRound(r) {
@@ -87,9 +87,10 @@ function startRound(r) {
   // the lead-in is longer than the player's audio offset, so the first count-in click is never in the past (C3)
   S.origin = S.clock + beat * 4 + .5 + Math.max(0, Settings.audioOffset());
   S.notes = buildChart(r); S.ni = 0; S.schedK = 0; S.endT = -1; S.graceUntil = -1;
-  // the song clock (C2): a fresh band bus, and the chart pinned to the music heard when this frame is seen
-  S.songCtx0 = null;
-  if (A) { newBandBus(); Sync.sample(performance.now()); if (Sync.ok && frameTrust) anchorSong(lastFrameTs); }
+  // the song clock (C2): a fresh band bus, and the chart pinned to the music heard when this frame is seen (unless the
+  // player's settings ask for the old frame clock: clock 'legacy')
+  S.songCtx0 = null; resetClockState(); legacyClock = Settings.get('clock') === 'legacy';
+  if (A) { newBandBus(); Sync.sample(performance.now()); if (Sync.ok && frameTrust && !legacyClock) anchorSong(lastFrameTs); }
   S.boats = S.boats.filter(b => b.st === 'landed');
   S.spawns = [];
   const order = r === 0 ? [1, 0, 2, 1] : [];

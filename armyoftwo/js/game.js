@@ -2,9 +2,16 @@
 /* The Army of Two: game logic: scaring, boats, the clock and the update step. Owner: W4 (controls, timing and audio).
    See aot/contracts.md B.1 and B.2 for update()'s hooks (Story.update, shipsUpdate, peopleUpdate) and the boat fields.
    Pop words of story moments come from STORY.text.pops (W6); Story.beat marks those moments for the director. */
-// Where the sisters count as standing when they frighten the barges (C4, intent first): where they will be in 0.1 s,
-// never past the dune they are running to, so a hit right after a move scares the lane the player chose.
-function sistersAim() { const d = LANES[S.lane] - S.sisX; return S.sisX + Math.sign(d) * Math.min(Math.abs(d), Math.abs(S.sisV * .1)); }
+// Where the sisters count as standing when they frighten the barges (C4, intent first): where they will be in 0.1 s
+// (the same spring as updateSisters, from where they are, how fast they run and the dune they are running to), never
+// past that dune, so a hit right after a move scares the lane the player chose, even in the same frame as the move.
+function sistersAim() {
+  const target = LANES[S.lane], e = S.sisX - target;
+  if (e === 0) return target;
+  const w = SIS.w, z = SIS.z, wd = w * Math.sqrt(1 - z * z), h = .1, B = (S.sisV + z * w * e) / wd, lim = SIS.vmax * h;
+  const nx = S.sisX + clamp(target + Math.exp(-z * w * h) * (e * Math.cos(wd * h) + B * Math.sin(wd * h)) - S.sisX, -lim, lim);
+  return (nx - target) * e <= 0 ? target : nx;
+}
 function scare(power) {
   const xs = sistersAim();
   for (const b of S.boats) {
@@ -29,7 +36,7 @@ function flee(b) {
   for (let i = 0; i < 12; i++) S.parts.push({type: 'splash', x: q.x + rand(-50, 50) * s, y: q.y + 6 * s, vx: rand(-40, 40), vy: rand(-90, -30), life: .7, max: .7, size: 1.5 + s, c: '#fff'});
   const words = STORY.text.pops, first = fled === 0; fled++;
   const word = b.boss ? words.bossFlee : first ? words.firstFlee : words.flee[(fled - 2) % words.flee.length];
-  pop(word, q.x, q.y - 70 * s, '#ffffff', word.length > 20 ? 30 : 34);
+  bark(word, q.x, word.length > 20 ? 30 : 34);
   if (b.boss) Story.beat('bossFlee', {x: q.x, y: q.y}); else if (first) Story.beat('firstFlee', {x: q.x, y: q.y});
   if (A) fanfare(A.currentTime + .05, [74, 79, 83]);
   for (let i = 0; i < 3; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 30, life: 1, lane: 2, big: true});
@@ -55,17 +62,18 @@ function boatXY(b) {
   return {x: lerp(SHIP.x + (b.lane - 1) * 46, LANES[b.lane] - 10, p), y: lerp(SHIP.y + 6, BEACH - 4, e)};
 }
 function boatScale(b) { return b.ws != null ? b.ws : .32 + .88 * Math.pow(b.p, 1.05); }
-// A new boat at the warship, rowing (no side effects). kind 'barge' | 'launch' (the great launch, the round-3 boss).
-// Story boats (N18) are made with it too, then given st: 'demo' and story: true.
+// A new boat at the warship, rowing (no side effects). kind 'barge' (the default) | 'launch' (the great launch, the
+// round-3 boss: boss and tougher) | 'cutter' (B.2: the smaller boat a story hoist may use). Story boats (N18) are made
+// with it too, then given st: 'demo' and story: true.
 function newBoat(lane, kind) {
   const launch = kind === 'launch';
   return {lane, p: 0, fear: 0, st: 'row', t: 0, shiver: 0, ph: Math.random() * 6, landT: 0, alpha: 0, boss: launch, tough: launch ? 1.9 : 1,
-    kind: launch ? 'launch' : 'barge', yaw: 0, row: 1, sync: 1, hats: 0};
+    kind: launch || kind === 'cutter' ? kind : 'barge', yaw: 0, row: 1, sync: 1, hats: 0};
 }
 function spawnBoat(lane, boss) {
   S.boats.push(newBoat(lane, boss ? 'launch' : 'barge'));
   if (boss) {
-    pop(STORY.text.pops.bossSpawn, SHIP.x, SHIP.y - 60, '#ffe08a', 34);
+    bark(STORY.text.pops.bossSpawn, SHIP.x, 34);
     S.focus = {x: SHIP.x, y: SHIP.y, until: S.clock + 1.6};
     Story.beat('bossSpawn', {x: SHIP.x, y: SHIP.y});
     if (A) boom(A.currentTime, .45, 55, .8);
@@ -80,35 +88,53 @@ function landBoat(b) {
   let target = S.schooners[b.lane];
   if (target.burnt) { target = null; for (const s of S.schooners) if (!s.burnt && (!target || Math.abs(s.lane - b.lane) < Math.abs(target.lane - b.lane))) target = s; }
   if (target) { target.burnt = true; target.burnT = .001; target.burn = 1; }   // B.1: burnT seconds since ignition, burn 0..1
-  pop(STORY.text.pops.landed, LANES[b.lane], 420, '#ff8a6a', 30);
+  bark(STORY.text.pops.landed, LANES[b.lane], 30);
   Story.beat('landed', {x: LANES[b.lane], y: 420});
   S.flash = .6;
   if (A) { whoosh(A.currentTime); boom(A.currentTime, .4, 60, .6); }
   let all = true; for (const s of S.schooners) if (!s.burnt) all = false;
   if (all) S.endT = S.clock + 3;
 }
-// C4: a puff of sand kicked up behind the sisters' heels as they set off (dir +1 = the puff goes to screen right).
+// C4: a puff of sand kicked up behind the sisters' heels as they set off (dir +1 = the puff goes to screen right), at
+// most one every .15 s (quick double presses and turnabouts raise one puff).
+let dustT = -1;
 function kickDust(x, dir) {
-  // pale sand of the hour (the palettes' sand, half way to white), so the puff reads on the dune by day and at dusk;
+  if (Math.abs(S.clock - dustT) < .15) return;
+  dustT = S.clock;
+  // the sand of the hour, lightened (half way to white by day, a fifth at dusk, where a pale puff would read as a
+  // smudge) and fainter at dusk (a longer max makes the particle's life / max alpha smaller without shortening it);
   // y 584 is the dune face at the sisters' shins, where it shows over the front dune and its grass
-  const pb = palBlend(), c = shade(mix(PALETTES[pb.a].sand, PALETTES[pb.b].sand, pb.f), .5);
-  for (let i = 0; i < 10; i++) S.parts.push({type: 'dust', x: x + rand(-36, 30), y: 584 + rand(-6, 6), vx: dir * rand(30, 120) + rand(-15, 15), vy: rand(-40, -10), grav: 30, life: rand(.55, .9), max: .9, size: rand(5, 11), c});
+  const pb = palBlend(), dusk = lerp(PALETTES[pb.a].dusk, PALETTES[pb.b].dusk, pb.f);
+  const c = shade(mix(PALETTES[pb.a].sand, PALETTES[pb.b].sand, pb.f), .5 - .3 * dusk), max = .9 / (1 - .5 * dusk);
+  for (let i = 0; i < 10; i++) S.parts.push({type: 'dust', x: x + rand(-36, 30), y: 584 + rand(-6, 6), vx: dir * rand(30, 120) + rand(-15, 15), vy: rand(-40, -10), grav: 30, life: rand(.55, .9), max, size: rand(5, 11), c});
 }
 
 // ---- the clock (B.1, controls-perf C2) ----
 // frameTrust: false once a rAF timestamp lies in the future of performance.now() (a synthetic clock, as in the test
 // tools, or an engine whose frame times use another time base). Then the game never follows the audio clock and
-// judges input as it did before. wasHidden: the page was hidden since the last frame. holdT: how long the music has
-// been missing in a round whose song clock runs (a resume takes a moment: the game waits for it, up to .5 s).
-// pausedSeen: S.paused as the last frame saw it; resumeWait: after a pause, the game holds until the music runs again;
-// resumeAt: the performance.now() time at which the picture moves again after the resume count-in (0 = none).
-let frameTrust = true, frameNow = 0, frameFresh = false, wasHidden = false, holdT = 0, pausedSeen = false, resumeWait = false, resumeAt = 0;
+// judges input as it did before; legacyClock does the same when the player's settings hold clock: 'legacy' (C2's way
+// back to the old clock, read when a round starts). wasHidden: the page was hidden since the last frame. holdT: how
+// long the music has been missing in a round whose song clock runs (a resume takes a moment: the game waits for it, up
+// to .5 s). pausedSeen: S.paused as the last frame saw it; resumeWait: after a pause, the game holds until the music
+// runs again; resumeEnd: the chart time at which the band comes back in after a pause (-1 = none); resumeTicks: the
+// chart times of the resume count's strokes still to come. graceFrom, with S.graceUntil: the chart time a frozen
+// picture skipped; graceOpen: the last frame that moved was frozen; clockBehind: the last frame's step was capped, so
+// the picture is still catching up with the music. FREEZE_S: a frame this long (s) froze the picture.
+let frameTrust = true, frameNow = 0, frameFresh = false, wasHidden = false, holdT = 0, pausedSeen = false, resumeWait = false;
+let legacyClock = false, resumeEnd = -1, graceFrom = -1, graceOpen = false, clockBehind = false;
+const resumeTicks = [], FREEZE_S = .3;
 document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
+// A new round, a new game or leaving play: no resume pending, no frozen span.
+function resetClockState() {
+  resumeWait = false; holdT = 0; resumeEnd = -1; resumeTicks.length = 0; graceFrom = -1; graceOpen = false; clockBehind = false;
+}
 // clockDt(raw, now): the game seconds to advance for a frame whose rAF interval was raw seconds, now its rAF
 // timestamp; always in [0, .5]. During a round it follows the music: S.clock becomes the chart time that will be heard
 // when this frame is seen, so the notes on screen, the band and the judging agree even when frames hitch, and the
-// round never drifts. A stall is caught up at once (in sub-steps), and notes whose window closed during it are
-// forgiven (S.graceUntil). The first frame after a hidden page (or a stall over 1 s) advances nothing.
+// round never drifts. A stall is caught up at once (in sub-steps of update). The first frame after a hidden page (or a
+// stall over 1 s) advances nothing. A frozen picture (a frame of FREEZE_S or more, with the catch-up after it) marks
+// the chart time it skipped (graceFrom to S.graceUntil): update forgives the notes whose whole window lay in it, which
+// the player never saw. Slow but steady frames freeze nothing: their notes are judged and missed as usual.
 function clockDt(raw, now) {
   const perf = performance.now();
   if (now > perf + 20) frameTrust = false;
@@ -117,9 +143,9 @@ function clockDt(raw, now) {
   if (!(raw > 0)) raw = 0;
   if (S.paused !== pausedSeen) { pausedSeen = S.paused; if (S.mode === 'play') pauseBand(S.paused); }
   if (wasHidden || raw > 1) { wasHidden = false; holdT = 0; return 0; }
-  let dt = raw < .5 ? raw : .5;
-  if (S.mode !== 'play' || S.paused) return dt;
-  if (frameTrust && A) {
+  let dt = raw < .5 ? raw : .5, capped = false;
+  if (S.mode !== 'play' || S.paused) { graceOpen = clockBehind = false; return dt; }
+  if (frameTrust && A && !legacyClock) {
     if (resumeWait) {                                           // back from a pause: hold until the music runs again
       if (!Sync.ok && (holdT += raw) < .5) return 0;
       resumeWait = false; holdT = 0;
@@ -129,37 +155,48 @@ function clockDt(raw, now) {
       holdT = 0;
       if (S.songCtx0 == null) anchorSong(lastFrameTs);        // the music came (back): pick it up from the last frame
       const d = songAt(now + VIS_LAT) - S.clock;
-      dt = d > 0 ? (d < .5 ? d : .5) : 0;
+      dt = d > 0 ? (d < .5 ? d : .5) : 0; capped = d > .5;
     } else if (S.songCtx0 != null) {
       if ((holdT += raw) < .5) dt = 0;                          // the music is starting again: wait for it
       else S.songCtx0 = null;                                   // no music: frame time, until it is back
     }
   }
-  if (raw > .1 || dt > .1) S.graceUntil = S.clock + dt;
+  if (dt > 0) {
+    const frozen = raw >= FREEZE_S || dt >= FREEZE_S || clockBehind;
+    if (frozen) { if (!graceOpen) graceFrom = S.clock; S.graceUntil = S.clock + dt; }
+    graceOpen = frozen; clockBehind = capped;
+  }
   return dt;
 }
 // Pause drops the band notes already queued (the context suspends a moment after the pause, and would play them, and
-// carry the song on, when it resumes); resume schedules the band again from where the game stopped, on a new anchor,
-// so the picture carries on exactly where it paused.
+// carry the song on, when it resumes); resume schedules the band again from where it stopped, after a count-in.
 function pauseBand(paused) {
-  if (paused) { stopBand(.03); S.songCtx0 = null; resumeAt = 0; return; }
+  if (paused) { stopBand(.03); S.songCtx0 = null; resumeWait = false; holdT = 0; resumeTicks.length = 0; return; }
   S.schedK = Math.max(0, Math.ceil((S.clock - S.origin) / S.e8 - 1e-6));
-  resumeWait = frameTrust && !!A; holdT = 0;
+  resumeWait = frameTrust && !!A && !legacyClock; holdT = 0;
 }
-// The resume count-in: the drummer strikes the two beats before the moment the game paused at, on the song's own beat
-// grid, and the picture holds still until the song reaches that moment (clockDt advances nothing while the song clock
-// is behind S.clock), so the player hears the tempo again before the notes move. Called once the music runs again.
+// The resume count-in, called once the music runs again: the chart waits while the world goes on. The music point M
+// (where the band stopped: S.clock, or the end of a count-in that was itself paused) is moved later by L, with the
+// notes still to play, the count-in times and the barges still to come, so the notes come up the highway again; the
+// drummer strikes the two beats before M on the song's own beat grid (the first after a short lead, so it is never in
+// the past however late the sound is), and the band comes back in at M. Rowing barges hold their way meanwhile (update).
 function resumeCount(now) {
-  const beat = S.e8 * 2, since = S.clock - S.origin, g = since > 0 ? since % beat : 0;   // seconds since the last beat
-  const heard = Sync.heardCtx(now + VIS_LAT);
-  S.songCtx0 = heard + 2 * beat + g + (S.origin - S.clock);
+  const beat = S.e8 * 2, P = S.clock, M = Math.max(P, resumeEnd), since = M - S.origin, g = ((since % beat) + beat) % beat;
+  const heard = Sync.heardCtx(now + VIS_LAT), lead = Math.max(.3, A.currentTime + .05 - heard), L = P + lead + beat + g - M;
+  S.origin += L;
+  for (let i = S.ni; i < S.notes.length; i++) S.notes[i].t += L;
+  for (let i = 0; i < S.countIn.length; i++) S.countIn[i] += L;
+  S.schedK = Math.max(0, Math.ceil((M + L - S.origin) / S.e8 - 1e-6));
+  anchorSong(now);                                              // S.clock (P) is heard now; the first stroke after the lead
   newBandBus();
-  stick(heard + beat, bandBus); stick(heard + 2 * beat, bandBus);
-  for (const ct of S.countIn) if (ct > S.clock) stick(atSong(ct), bandBus);   // paused in the opening count-in
-  resumeAt = now + VIS_LAT + (2 * beat + g) * 1000;
+  const b1 = P + lead, b2 = b1 + beat;
+  resumeTicks.length = 0; resumeTicks.push(b1, b2);
+  stick(atSong(b1), bandBus); stick(atSong(b2), bandBus);
+  for (const ct of S.countIn) if (ct > b2 + .01) { stick(atSong(ct), bandBus); resumeTicks.push(ct); }   // in the count-in
+  resumeEnd = M + L;
 }
-// Seconds until the picture moves again after a pause (0 when it is not holding), for a "Ready" cue on the HUD.
-function resumeLeft() { const x = (resumeAt - performance.now()) / 1000; return x > 0 ? x : 0; }
+// Seconds until the band comes back in after a pause (0 when no resume count-in is playing), for a "Ready" cue.
+function resumeLeft() { const x = resumeEnd - S.clock; return S.mode === 'play' && !S.paused && resumeEnd >= 0 && x > 0 ? x : 0; }
 // stepGame(dt): advance the game by dt in sub-steps of at most 1/30 s.
 function stepGame(dt) {
   const n = Math.max(1, Math.ceil(dt * 30 - 1e-9)), h = dt / n;
@@ -176,11 +213,8 @@ function scheduleBand(t) {
   while (S.origin + S.schedK * S.e8 < t + LOOK) {
     const tt = S.origin + S.schedK * S.e8, at = live ? atSong(tt) : tt + k;
     if (at > now + LOOK + .25) break;                         // the game ran ahead of the music (tests): wait for it
-    const q = S.schedK++, pos = q % 64, e = q % 8, m = Math.floor(pos / 8);
-    if (at < now + .002) continue;
-    if (MEL[pos] != null) fifeTone(at, MEL[pos], MEL_LEN[pos] * S.e8 * .92, .045, bandBus);
-    if (e === 0 || e === 4) bassNote(at, ROOTS[m][e / 4], S.e8 * 3.6, bandBus);
-    if (e === 0) boom(at, .16, 65, .3, bandBus);
+    const q = S.schedK++;
+    if (at >= now + .002) bandEighth(at, q, bandBus);
   }
 }
 
@@ -212,15 +246,21 @@ function update(dt) {
   }
   if (Math.random() < dt * 5) S.parts.push({type: 'mist', x: rand(0, W), y: BEACH - rand(0, 14), vx: rand(8, 22), vy: rand(-14, -6), life: rand(1.5, 3), max: 3, size: rand(1, 2.4), c: '#ffffff'});
 
-  // 6. gameplay
+  // 6. gameplay; hold: a resume count-in is playing (the chart waits, rowing barges hold their way, the men keep heart)
+  const hold = S.mode === 'play' && resumeEnd > t;
   if (S.mode === 'play') {
     if (A) scheduleBand(t);
-    // misses; a note whose window closed while the game stalled is forgiven (st 3: no sour note, the combo stays)
+    while (resumeTicks.length && t >= resumeTicks[0]) { resumeTicks.shift(); S.animD = 1; }   // the drummer counts in
+    if (resumeEnd >= 0 && !hold) resumeEnd = -1;
+    // misses: a note is missed once no tap could still be judged a hit (its window, the player's stored tap offset and
+    // the frame's own latency all past). A note whose whole window lay in a frozen picture is forgiven (st 3: no sour
+    // note, the combo stays).
+    const late = GOOD + Math.max(0, Settings.inputOffset()) + VIS_LAT / 1000;
     for (let i = S.ni; i < S.notes.length; i++) {
       const n = S.notes[i];
-      if (n.t > t - GOOD) break;
+      if (n.t > t - late) break;
       if (n.st !== 0) continue;
-      if (n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
+      if (n.t - GOOD >= graceFrom && n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
       n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; S.meter = clamp(S.meter - 3.5, 0, 100);
       pop('Miss', S.sisX, 470, '#d9c7a6', 22, true);
       if (A) sour(A.currentTime);
@@ -228,12 +268,12 @@ function update(dt) {
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
     // spawns
     for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane, s.boss); }
-    S.meter = Math.max(0, S.meter - dt * 2);
+    if (!hold) S.meter = Math.max(0, S.meter - dt * 2);
     S.stats.maxMen = Math.max(S.stats.maxMen, Math.round(S.meter * 9.5));
   } else {
     // out of a round (its end, a quit from the pause card, a card): silence what the band had queued
     if (bandBus) stopBand(.3);
-    S.songCtx0 = null;
+    S.songCtx0 = null; resetClockState();
     if (S.mode === 'title') { S.toy = Math.max(0, S.toy - dt * 10); S.meter = clamp(30 + Math.sin(t * .4) * 25 + S.toy, 0, 100); }
   }
 
@@ -244,7 +284,7 @@ function update(dt) {
     for (const b of S.boats) {
       if (b.story) { S.boats[w++] = b; continue; }
       b.t += dt; b.shiver = Math.max(0, b.shiver - dt); b.alpha = Math.min(1, b.alpha + dt * 2);
-      if (b.st === 'row' && S.mode === 'play') {
+      if (b.st === 'row' && S.mode === 'play' && !hold) {
         b.fear = Math.min(.99, b.fear + dt * (b.lane === creep ? 1 : 0) * S.meter / 100 * .014 / b.tough);
         b.sync = 1 - .6 * b.fear;
         b.p += dt / (R.travel * DIFFS[S.diff].travel * (b.boss ? 1.15 : 1)) * (1 - Math.min(b.fear, .95) * .55) * (S.meter < 15 ? 1.2 : 1);
@@ -302,7 +342,7 @@ function update(dt) {
   for (const r of S.rings) { r.r += dt * (r.big ? 520 : 380); r.life -= dt * 1.4; if (r.life > 0) S.rings[n++] = r; }
   S.rings.length = n;
   n = 0;
-  for (const p of S.pops) { p.life -= dt; p.y -= dt * 34; if (p.life > 0) S.pops[n++] = p; }
+  for (const p of S.pops) { p.life -= dt; p.y -= dt * (p.rise != null ? p.rise : 34); if (p.life > 0) S.pops[n++] = p; }
   S.pops.length = n;
 
   // round end
@@ -315,19 +355,27 @@ function update(dt) {
   }
 }
 
-// A text pop in world space (drawn by W5). judge: a timing word, which replaces the previous one. Long words are
-// kept inside the screen, and a word that would land on another one still showing (two barges turning back at once)
-// goes a line higher.
-function pop(text, x, y, c, size, judge) {
+// A text pop in world space (drawn by W5), rising 34 px/s. judge: a timing word, which replaces the previous one and
+// lasts .7 s; any other stays long enough to read (about 14 characters a second, 1.4 to 3.2 s). Long words are kept
+// inside the screen, and a word that would land on another one still showing (two barges turning back at once) moves
+// a line away: up, or down for a bark. bark (optional): a story line (bark()), which rises only 8 px/s.
+function pop(text, x, y, c, size, judge, bark) {
   if (judge) { let n = 0; for (const p of S.pops) if (!p.judge) S.pops[n++] = p; S.pops.length = n; }
   const half = text.length * size * .28;
-  if (half * 2 < W - 20) x = clamp(x, half + 10, W - half - 10);
+  if (bark) x = half * 2 < BARK_X1 - BARK_X0 ? clamp(x, BARK_X0 + half, BARK_X1 - half) : W / 2;
+  else if (half * 2 < W - 20) x = clamp(x, half + 10, W - half - 10);
   if (!judge) for (let k = 0; k < 3; k++) {
     let hit = false;
     for (const p of S.pops) if (!p.judge && Math.abs(p.y - y) < (p.size + size) * .45 && Math.abs(p.x - x) < half + p.text.length * p.size * .28) { hit = true; break; }
     if (!hit) break;
-    y -= size * 1.05;
+    y += (bark ? 1.1 : -1.05) * size;
   }
-  S.pops.push({text, x, y, c, size, life: judge ? .7 : 1.4, judge});
+  S.pops.push({text, x, y, c, size, life: judge ? .7 : clamp(.8 + .07 * text.length, 1.4, 3.2), judge, rise: bark ? 8 : 34});
 }
+// A story bark (narrative 3.4, the words from STORY.text.pops): in the band of sky under the HUD at the moment's x, not
+// over the warship, and inked for the hour: dark by day, parchment against the dusk. BARK_Y is world y: under a focus
+// zoom (1.09, camera clamped) its line still lies between the HUD panels and the warship's hull; x within BARK_X0 ..
+// BARK_X1 stays on screen under that zoom.
+const BARK_Y = 165, BARK_X0 = 110, BARK_X1 = 1170;
+function bark(text, x, size) { pop(text, x, BARK_Y, S.mix < 1.5 ? '#2b1a0c' : '#fff4d4', size, false, true); }
 function burst(x, y, c, n) { for (let i = 0; i < n; i++) { const a = rand(0, Math.PI * 2), v = rand(60, 220); S.parts.push({type: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, .6), max: .6, size: rand(2, 4), c}); } }
