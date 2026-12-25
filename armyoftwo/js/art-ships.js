@@ -948,9 +948,11 @@ function wsFall(c, x0, y0, x1, y1) {
 // and put down with one blit (wsGroup), so that parts drawn over each other (sails over spars, the hull's bands) fade
 // as one picture; past WS_GRP_MAX device pixels each part takes the alpha instead. grp: that inner pass.
 // Sharp layers use the nearest zoom bucket at or above the zoom, downscaled (art-spec 5.3): bucket 1 at zoom 1, the
-// 2.6 bucket above WS_B26 (a hair above 1, so that float noise at zoom 1 keeps the 1:1 sprite); a downscaled blit asks
-// for mipmapped smoothing so the thin rigging stays continuous.
-const WS_B26 = 1.02, WS_PLAYZ = 1.15;   // WS_PLAYZ: the play zooms, where a missing 2.6 sprite shows bucket 1 meanwhile
+// 2.6 bucket above WS_B26. WS_B26 sits above the play focus zoom (1.09, game.js), so play never switches buckets in
+// the middle of a zoom (AP21): up to 1.12 the bucket-1 sprite is drawn a little enlarged, as soft as the land around
+// her, and float noise at zoom 1 keeps the 1:1 sprite. A downscaled blit asks for mipmapped smoothing so the thin
+// rigging stays continuous. drawHarborVessel uses the same two constants.
+const WS_B26 = 1.12, WS_PLAYZ = 1.15;   // WS_PLAYZ: up to here a missing 2.6 sprite shows bucket 1 meanwhile
 function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   const wa = reflect || grp ? 1 : w.alpha;
   if (!w.visible || wa <= 0) return;
@@ -971,8 +973,8 @@ function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   }
   c.translate(ox, oy); if (heel) c.transform(1, 0, -Math.tan(heel * Math.PI / 180), 1, 0, 0); c.scale(sc, sc);
   // the rig: cached furled (both buckets) or with sail set (bucket 1 only: she sets sail in the departure, near zoom 1);
-  // closer than 1.6 with sail set, and above 2.7, it is drawn live. At play zoom (ze <= 1.15) a 2.6-bucket layer that
-  // has no canvas yet shows the bucket-1 one meanwhile (WS_PLAYZ), never a live paint; at cutscene zooms it paints live.
+  // closer than 1.6 with sail set, and above 2.7, it is drawn live. Up to WS_PLAYZ a 2.6-bucket layer that has no
+  // canvas yet shows the bucket-1 one meanwhile, never a live paint; at closer cutscene zooms it paints live.
   const rigLive = live || (!furled && ze > 1.6), rd = live ? 2 : rigLive ? 1 : furled ? det : 0, rl = furled ? 'rigF' : 'rigB';
   if (rigLive || !(wsLayer(c, rl, rd, mx, deviceScale() * WS_ZB[rd] * .62) || (rd === 1 && ze <= WS_PLAYZ && wsLayer(c, rl, 0, mx, deviceScale() * .62)))) { c.save(); wsPaintRig(c, rd, 1 / px, furled); c.restore(); }
   if (!furled) wsSails(c, w, t, det, px);
@@ -1685,7 +1687,7 @@ function drawHarborVessel(c, P, t, v) {
   } else {   // towed: a little wash at the bow
     c.fillStyle = shipTn(BTM_FOAM); c.globalAlpha = ga * .6; c.beginPath(); c.moveTo(K.stem[1] + 2, -.5); c.quadraticCurveTo(K.stem[0] - 6, -1.6, K.stem[0] - 9, .8); c.quadraticCurveTo(K.stem[0], 1.6, K.stem[1] + 8, .9); c.fill(); c.globalAlpha = ga;
   }
-  const hid = HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'];   // at play zoom a missing 2.6 sprite shows bucket 1 meanwhile
+  const hid = HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'];   // up to WS_PLAYZ a missing 2.6 sprite shows bucket 1 meanwhile
   if (live || !(hvSprite(c, hid[stage * 2 + det], mx, res) || (det === 1 && ze <= WS_PLAYZ && hvSprite(c, hid[stage * 2], mx, deviceScale())))) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
   // glowing seams while she burns or smolders
   if (charring > .3 && burn > 0) {
