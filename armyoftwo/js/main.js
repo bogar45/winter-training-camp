@@ -25,13 +25,15 @@ const GOVERNOR = {
   cad: 16.67, cadAt: 0, p10: 16.67,      // learned display refresh interval (ms) and the last 10th percentile
   late: new Uint8Array(90), lateI: 0, lateN: 0, lateSum: 0,
   warm: 0, cleanMs: 0, changedAt: -1e9, upAt: -1e9, probeMs: 0, probeLate: 0, mode: '', q: 'auto', downs: 0, ups: 0, lastRender: 0,
+  sc: 1,                                 // the scene cadence of the last rendered frame
 };
 // Resize coalescing (the resize budget): a burst of resize events applies at most every 250 ms, and the final size
 // 120 ms after the last event; a governor step or a quality change applies at the top of the next frame (now).
 // Every applied size change that changes the device scale marks sharp caches for rebuild.
 const RESIZE_Q = {pending: false, now: false, lastEv: 0, applied: -1e9, ds: 0, count: 0, oxCss: 0, oyCss: 0, wCss: 0, iw: 0};
-// Frame pacing (F1): div = render every div-th rAF (2 on a high-refresh display that dropped frames; doubled behind a card).
-const PACING = {n: 0, need: true, paused: false, cardEl: null, cardUp: false, fg: 0, div: 1};
+// Frame pacing (F1): div = render every div-th rAF (2 on a high-refresh display that dropped frames; doubled behind a
+// card; times Story.cadence while a scene asks for it). sc: the scene's cadence this frame (1 when none).
+const PACING = {n: 0, need: true, paused: false, cardEl: null, cardUp: false, fg: 0, div: 1, sc: 1};
 
 function govQuality() { const q = Settings.get('quality'); return q === 'high' || q === 'low' ? q : 'auto'; }
 function resize() {
@@ -109,12 +111,13 @@ function govern(now, iv, rendered) {
   }
   if (S.mode !== G.mode) { G.mode = S.mode; G.warm = 30; }
   if (!rendered) return;
-  if (G.warm > 0) { G.warm--; G.lastRender = now; return; }
+  if (G.warm > 0) { G.warm--; G.lastRender = now; G.sc = PACING.sc; return; }
   // late: the rendered frame came more than 1.5 of its own intervals (refreshes, times 2 when F1 renders every other
-  // rAF) after the last one
-  const span = now - G.lastRender; G.lastRender = now;
+  // rAF, times the scene's cadence when a scene is drawn on every second rAF, or was on the last rendered frame) after
+  // the last one
+  const span = now - G.lastRender, sc = Math.max(PACING.sc, G.sc); G.lastRender = now; G.sc = PACING.sc;
   if (span <= 0 || span > 250) return;
-  const late = span > 1.5 * (G.alt && G.cad < 10 ? 2 : 1) * G.cad ? 1 : 0;
+  const late = span > 1.5 * (G.alt && G.cad < 10 ? 2 : 1) * sc * G.cad ? 1 : 0;
   G.lateSum += late - G.late[G.lateI]; G.late[G.lateI] = late; G.lateI = (G.lateI + 1) % G.late.length; if (G.lateN < G.late.length) G.lateN++;
   if (late) G.cleanMs = 0; else G.cleanMs += span;
   if (G.probeMs > 0) { if (late && ++G.probeLate >= 3) G.lock = true; G.probeMs -= span; }   // the probe after a step up
@@ -180,7 +183,11 @@ function frame(now) {
     const cardUp = PACING.cardUp = PACING.cardEl !== null && !PACING.cardEl.classList.contains('hide');
     if (S.paused !== PACING.paused) { PACING.paused = S.paused; PACING.need = true; }
     if (HUD_FONTS.gen !== PACING.fg) { PACING.fg = HUD_FONTS.gen; PACING.need = true; }   // text repainted in the web font
-    const div = PACING.div = (GOVERNOR.alt && GOVERNOR.cad < 10 ? 2 : 1) * (cardUp ? 2 : 1);
+    // a scene may ask to be drawn on every second rAF (Story.cadence 2, story.js; absent or 1: every rAF it would
+    // be drawn anyway). The game still steps on every rAF; the governor counts such a frame neither as a late frame
+    // nor as headroom (govern)
+    const sc = PACING.sc = Story.active && Story.cadence > 1 ? Story.cadence : 1;
+    const div = PACING.div = (GOVERNOR.alt && GOVERNOR.cad < 10 ? 2 : 1) * (cardUp ? 2 : 1) * sc;
     const draw = S.paused ? PACING.need : PACING.need || PACING.n % div === 0;
     const t1 = performance.now();
     if (draw) { PACING.need = false; render(S.clock); }
