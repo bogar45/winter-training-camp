@@ -118,6 +118,10 @@ const Art = {
       const f = this.fams.get(name), e = f === undefined ? undefined : f.map.get(key);
       return e !== undefined && !e.dirty && e.w === this.side(w) && e.h === this.side(h);
     },
+    // True when family name holds an entry for key at any size, dirty or not: what get() hands back for that key while
+    // the frame's build budget is spent (its own older canvas, at its old size). False for unknown names. Allocates
+    // nothing. (rebuilt, above, is the number of builds so far this frame; tick() resets it. Read-only for callers.)
+    hasKey(name, key) { const f = this.fams.get(name); return f !== undefined && f.map.has(key); },
     // Draws entry name into the rect (x, y, w, h) of the current transform, crossfading the integer light states
     // floor(mix) and the next one by the fraction of mix (clamped to the states that exist; NaN draws state 0). The
     // canvases are w x h times opt.res (default deviceScale()) device pixels; draw receives the state as its key.
