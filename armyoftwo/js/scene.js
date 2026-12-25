@@ -382,10 +382,17 @@ const Scene2D = (() => {
     g.restore();
   }
   const COPT = {soft: true, res: 1};
-  function cloudRes() { const z = S.cam && S.cam.z > 0 ? S.cam.z : 1; return deviceScale() * (z >= 1.6 ? Math.min(2, z / 1.3) : 1); }
+  // Two sprite resolutions: the play view, and zoomed views (cutscenes), at most 3 device px per world unit.
+  function cloudRes() { const z = S.cam && S.cam.z > 0 ? S.cam.z : 1; return Math.min(3, deviceScale() * (z >= 1.6 ? 2 : 1)); }
   // The sprites a frame needs are built at once when they are missing (the first frame in a new light state, single
-  // frames in tests): Art.cache.prewarm forces them; otherwise the cache builds one per frame.
-  function ensureStates(list, q) {
+  // frames in tests): Art.cache.prewarm forces them; otherwise the cache builds one per frame and hands back the
+  // newest canvas of the name, which may be another light state. A new resolution drops the family, so the next
+  // frame builds every visible sprite at the new size instead of showing a stale state.
+  function ensureStates(list, q, res, prefix) {
+    if (list.res !== res) {
+      const had = list.res; list.res = res;
+      if (had) { Art.cache.invalidate(prefix); for (let i = 0; i < list.length; i++) list[i].built.fill(false); return; }
+    }
     const a = Math.floor(q), b = Math.min(LIGHT.length - 1, a + 1), f = q - a;
     let ma = false, mb = false;
     for (let i = 0; i < list.length; i++) { const e = list[i]; if (!e.vis) continue; if (!e.built[a]) ma = true; if (f > 0 && b !== a && !e.built[b]) mb = true; }
@@ -403,7 +410,7 @@ const Scene2D = (() => {
       if (bx > W + 4 || bx + sh.x1 - sh.x0 < -4) continue;
       cd.vis = al; cd.x = bx;
     }
-    ensureStates(CLOUDS, q);
+    ensureStates(CLOUDS, q, COPT.res, 'cloud2d:');
     for (let i = CLOUDS.length - 1; i >= 0; i--) {          // far (low) first, near (high) last
       const cd = CLOUDS[i]; if (!cd.vis) continue;
       const sh = cd.shape; c.globalAlpha = ga * cd.vis * (cd.type ? .8 : 1);
@@ -438,7 +445,7 @@ const Scene2D = (() => {
       const span = W + cr.w + 200, x = fr((cr.x0 + cr.w + 100 + tm * cr.v) / span) * span - cr.w - 100;
       cr.vis = x > W || x + cr.w < 0 ? 0 : 1; cr.x = x;
     }
-    ensureStates(CIRRUS, q);
+    ensureStates(CIRRUS, q, COPT.res, 'cirrus2d:');
     c.globalAlpha = ga * clamp(o.cirrus * 1.4, 0, 1);
     for (const cr of CIRRUS) if (cr.vis) Art.cache.crossfade(c, cr.name, q, cr.x, cr.y, cr.w, cr.h, cr.draw, COPT);
     c.globalAlpha = ga;
@@ -508,12 +515,47 @@ const Scene2D = (() => {
     }
     c.globalAlpha = ga;
   }
+  // Zoomed views (cutscenes, z > 1.3): fine ripples on a hashed grid over the visible sea, so close-ups keep a
+  // wave texture (art-spec Q3). Rows get taller and cells wider toward the viewer; the grid drifts right.
+  function ih(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  function drawRipples(c, P, t) {
+    const z = S.cam && S.cam.z > 0 ? S.cam.z : 1, k = sst(1.3, 2.2, z);
+    if (k <= .01) return;
+    const m = c.getTransform(), a = m.a, d = m.d;
+    if (!(a > 0 && d > 0)) return;
+    const vx0 = Math.max(0, -m.e / a), vx1 = Math.min(W, (c.canvas.width - m.e) / a), vy0 = Math.max(HZ + 1, -m.f / d), vy1 = Math.min(BEACH - 10, (c.canvas.height - m.f) / d);
+    if (vx1 <= vx0 || vy1 <= vy0) return;
+    const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1);
+    for (let layer = 0; layer < 2; layer++) {
+      c.fillStyle = layer ? pc.waveDark : pc.waveLight;
+      c.globalAlpha = ga * k * (layer ? .24 : .25) * (.7 + .3 * Math.sin(t * .9 + layer * 2.3));
+      c.beginPath();
+      let y = HZ + 2, row = 0;
+      while (y < vy1) {
+        const dd = y - HZ, step = .8 + dd * .028;
+        if (y > vy0 - 3) {
+          const cw = 5 + dd * .15, sh = t * (1.2 + dd * .045) * (.5 + wind), c0 = Math.floor((vx0 - sh) / cw) - 1, c1 = Math.ceil((vx1 - sh) / cw) + 1;
+          for (let ci = c0; ci <= c1; ci++) {
+            const h1 = ih(ci, row); if ((h1 < .5 ? 0 : 1) !== layer) continue;
+            const h2 = ih(ci + 7919, row); if (h2 > .8) continue;
+            const x = ci * cw + sh + ((h1 * 2) % 1) * cw * .7, yy = y + (h2 - .5) * step * .5 + Math.sin(t * 1.1 + h2 * 9) * (.1 + dd * .005);
+            const l = (1 + dd * .075) * (.6 + .9 * h2), th = .14 + dd * .006;
+            c.moveTo(x - l, yy); c.quadraticCurveTo(x, yy - th * 2, x + l, yy); c.quadraticCurveTo(x, yy + th * .6, x - l, yy);
+          }
+        }
+        y += step; row++;
+      }
+      c.fill();
+    }
+    c.globalAlpha = ga;
+  }
   function sea2D(c, P, t) {
     const cv = stripFor(P), sm = c.imageSmoothingEnabled;
     c.imageSmoothingEnabled = true;
     c.drawImage(cv, 1.5, NS + 3.5, 1, NE - 1, 0, HZ, W, SEA_Y1 - HZ);
     c.imageSmoothingEnabled = sm;
     drawWaves(c, P, t * motion());
+    drawRipples(c, P, t * motion());
     surf(c, P, t);
   }
 

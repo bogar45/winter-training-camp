@@ -660,10 +660,10 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     // Cloud drift is integrated (a change of wind changes the speed, never the position); a stall or a jump of the
     // clock moves the clouds by at most a tenth of a second. Everything else is a plain function of t, wrapped here
     // in double precision so the shaders only see small numbers.
-    // The deck moves right (a decreasing texture offset): about 1.5 px/s near the horizon, 3 px/s at the top.
+    // The deck moves right (a decreasing texture offset): about 1.7 px/s near the horizon, 2.9 px/s at the top.
     const sp = (.6 + wind) / 1.15 * mo;
-    if (!(driftT === driftT)) { drift[0] = fr(-t * .0018 * sp); drift[1] = fr(t * .00015 * mo); drift[2] = fr(-t * .0026 * sp); drift[3] = fr(-t * .0011 * mo); }
-    else { const dt = clamp(t - driftT, 0, .1); drift[0] = fr(drift[0] - dt * .0018 * sp); drift[1] = fr(drift[1] + dt * .00015 * mo); drift[2] = fr(drift[2] - dt * .0026 * sp); drift[3] = fr(drift[3] - dt * .0011 * mo); }
+    if (!(driftT === driftT)) { drift[0] = fr(-t * .0015 * sp); drift[1] = fr(t * .00015 * mo); drift[2] = fr(-t * .0022 * sp); drift[3] = fr(-t * .0011 * mo); }
+    else { const dt = clamp(t - driftT, 0, .1); drift[0] = fr(drift[0] - dt * .0015 * sp); drift[1] = fr(drift[1] + dt * .00015 * mo); drift[2] = fr(drift[2] - dt * .0022 * sp); drift[3] = fr(drift[3] - dt * .0011 * mo); }
     driftT = t;
     L.ci0 = fr(-tm * .0012); L.ci1 = fr(tm * .0004); L.br0 = fr(tm * .0007);
     L.tw0 = (tm * 1.9) % TAU; L.tw1 = (tm * 3.1) % TAU;
