@@ -843,12 +843,21 @@ const LandArt = {
     return L < .12 ? 0 : L > .84 ? 4 : Math.round(L * 4.2);
   },
   // the sub-circles of mass i scaled by k, shifted by (ox, oy) radii; only: the upper ones; a pine's tufts are pads,
-  // squashed to .6 of their height
+  // squashed to .6 of their height; the hiding cedar's sprays are upright, 1.35 times as tall as wide, and its two
+  // leaders end in pointed spray tips (variant 6: a flame of curves, apex 1.6 radii up, leaning downwind by M[i + 4])
   massPath(g, cd, i, k, ox, oy, only) {
-    const M = cd.ms, U = this.MS, x = cd.x + M[i], y = cd.y + M[i + 1], r = M[i + 2], o = M[i + 6] * 12, fy = cd.pine ? .6 : 1;
+    const M = cd.ms, U = this.MS, x = cd.x + M[i], y = cd.y + M[i + 1], r = M[i + 2], v = M[i + 6], fy = cd.pine ? .6 : cd.hide ? 1.35 : 1, fo = cd.hide ? fy : 1;
+    if (v === 6) {
+      const cx = x + ox * r, cy = y + oy * r * fo, w = r * k, h = r * k * (only ? 1.3 : 1.6), ty = cy - h, tx = cx + (M[i + 4] - .5) * .5 * r * k, by = cy + w * (only ? .2 : .7);
+      g.moveTo(tx, ty); g.quadraticCurveTo(cx + w * .55, cy - h * .35, cx + w, by - w * .25);
+      g.quadraticCurveTo(cx + w * .6, by + w * .45, cx, by + w * .2); g.quadraticCurveTo(cx - w * .6, by + w * .45, cx - w, by - w * .25);
+      g.quadraticCurveTo(cx - w * .55, cy - h * .35, tx, ty); g.closePath();
+      return;
+    }
+    const o = v * 12;
     for (let j = 0; j < 12; j += 3) {
       if (only && U[o + j + 1] > .05) continue;
-      const bx = x + (U[o + j] * k + ox) * r, by = y + (U[o + j + 1] * fy * k + oy) * r, rr = U[o + j + 2] * r * k;
+      const bx = x + (U[o + j] * k + ox) * r, by = y + (U[o + j + 1] * fy * k + oy * fo) * r, rr = U[o + j + 2] * r * k;
       g.moveTo(bx + rr, by);
       if (fy === 1) g.arc(bx, by, rr, 0, 6.283); else g.ellipse(bx, by, rr, rr * fy, 0, 0, 6.283);
     }
@@ -862,7 +871,9 @@ const LandArt = {
   crownPath(g, cd, k) {                      // the envelope and every mass: the solid silhouette
     this.envPath(g, cd, .85);
     for (let i = 0; i < cd.ms.length; i += 7) this.massPath(g, cd, i, k, 0, 0, false);
-    if (cd.hide) g.rect(1132, 440, 36, 18);  // the guaranteed cover over x 1132-1168, y 440-458 (contracts C.3 N5)
+    // the guaranteed cover over x 1132-1168, y 440-458 (contracts C.3 N5): no hard box but a scalloped patch, the box
+    // inset 3 px and sprays of r 3.2 every 5 px or less along its edges (HCOV), never right of x 1169.5
+    if (cd.hide) { const C = this.HCOV; g.rect(1135, 443, 30, 12); for (let j = 0; j < C.length; j += 2) { g.moveTo(C[j] + 3.2, C[j + 1]); g.arc(C[j], C[j + 1], 3.2, 0, 6.283); } }
   },
   // The trees T[0..n-1] (cedars), painted colour by colour: one tree into its sprite, or every cedar of a row in view
   // when painting live, each under its own sway K[i] (a path takes the transform when it is built, so one fill per
@@ -908,8 +919,8 @@ const LandArt = {
     // the soft shadow each lit mass casts on the one below it (the shaded side is dark enough without)
     g.beginPath();
     for (let t = 0; t < nt; t++) {
-      const cd = T[t], M = cd.ms, LV = cd.lv; this.tx(g, cd, K, t);
-      for (let i = 0, j = 0; i < M.length; i += 7, j++) { if (LV[j] < 2) continue; const r = M[i + 2], bx = cd.x + M[i] - lx * .2 * r, by = cd.y + M[i + 1] + .58 * r; g.moveTo(bx + r * .62, by); g.ellipse(bx, by, r * .62, r * .22, 0, 0, 6.283); }
+      const cd = T[t], M = cd.ms, LV = cd.lv, sy = cd.hide ? .78 : .58; this.tx(g, cd, K, t);
+      for (let i = 0, j = 0; i < M.length; i += 7, j++) { if (LV[j] < 2) continue; const r = M[i + 2], bx = cd.x + M[i] - lx * .2 * r, by = cd.y + M[i + 1] + sy * r; g.moveTo(bx + r * .62, by); g.ellipse(bx, by, r * .62, r * .22, 0, 0, 6.283); }
       if (K) g.restore();
     }
     g.fillStyle = p.cDeep; g.globalAlpha = .36; g.fill(); g.globalAlpha = 1;
@@ -932,7 +943,12 @@ const LandArt = {
       g.beginPath();
       for (let t = 0; t < nt; t++) {
         const cd = T[t], M = cd.ms, sd = cd.x > 680 ? -1 : 1, a0 = sd > 0 ? -1.2 : Math.PI - .2, a1 = sd > 0 ? .3 : Math.PI + 1.2; this.tx(g, cd, K, t);
-        for (let i = 0; i < M.length; i += 7) { if (M[i + 3] * sd < .5) continue; const r = M[i + 2] * .85, bx = cd.x + M[i], by = cd.y + M[i + 1]; g.moveTo(bx + Math.cos(a0) * r, by + Math.sin(a0) * r); g.arc(bx, by, r, a0, a1); }
+        for (let i = 0; i < M.length; i += 7) {
+          if (M[i + 3] * sd < (cd.hide ? .7 : .5)) continue;     // the hiding cedar's small sprays: only the outermost
+          const r = M[i + 2] * .85, bx = cd.x + M[i], by = cd.y + M[i + 1], fy = cd.hide ? 1.35 : 1;
+          g.moveTo(bx + Math.cos(a0) * r, by + Math.sin(a0) * r * fy);
+          if (fy === 1) g.arc(bx, by, r, a0, a1); else g.ellipse(bx, by, r, r * fy, 0, a0, a1);
+        }
         if (K) g.restore();
       }
       g.strokeStyle = p.rim; g.lineWidth = .55; g.globalAlpha = p.rimA * 1.4; g.stroke(); g.globalAlpha = 1;
@@ -957,12 +973,14 @@ const LandArt = {
     g.fillStyle = p.pnLit; g.fill();
   },
   // the trees' detail overlay: fine sprays breaking each cedar's edge, needles bristling from the pine's tufts; the
-  // trees T[0..n-1] of one kind under their sways K (null: none)
+  // trees T[0..n-1] of one kind under their sways K (null: none). The hiding cedar takes none: its small pointed
+  // sprays already break its edge
   detailTrees(c, p, T, nt, K) {
     const a2 = this.a2, pine = T[0].pine;
     c.beginPath();
     for (let t = 0; t < nt; t++) {
-      const cd = T[t], M = cd.ms; this.tx(c, cd, K, t);
+      const cd = T[t], M = cd.ms; if (cd.hide) continue;
+      this.tx(c, cd, K, t);
       for (let i = 0; i < M.length; i += 7) {
         const u = M[i + 3]; if (!pine && Math.abs(u) < .6 && M[i + 5] < .85) continue;
         const r = M[i + 2], bx = cd.x + M[i], by = cd.y + M[i + 1], sd = u < 0 ? -1 : 1;
@@ -1411,14 +1429,87 @@ LandArt.puffSprite = (g, w, h, key) => {
     for (let j = 0; j < 3; j++) { const a = ph + j * 2.094 + (r() - .5) * .6, d = .38 + r() * .14; ms.push(Math.cos(a) * d, Math.sin(a) * d * .8, .42 + r() * .14); }
   }
   A.MS = Float32Array.from(ms);
+  // the hiding cedar's cover (contracts C.3 N5): sprays of r 3.2 along the outline of the box x 1132-1168, y 440-458,
+  // under 5 px apart, so the box stays solid without a straight edge (right column at x 1166.3, top row at y 441.2)
+  const hc = [];
+  for (let k = 0; k < 8; k++) { const cx = 1133.8 + k * 32.5 / 7; hc.push(cx, 441.2, cx, 456.8); }
+  for (let k = 1; k < 4; k++) { const cy = 441.2 + k * 3.9; hc.push(1133.8, cy, 1166.3, cy); }
+  A.HCOV = Float32Array.from(hc);
+  // The hiding cedar: an old two-leader tree, a blunt column widest about a third of the way up (48 px at y 498) whose
+  // top splits into two pointed leaders, the left one's tip at (1140, 428), the right one's at (1157, 431), each under
+  // 10 px wide down to y 436 with a notch between them (x 1146-1151, above y 437). It is dense with small upright
+  // sprays (r 3 at the top to 5.5 at the base, 1.35 times as tall as wide); above y 455 its right edge stays left of
+  // x 1169.5 so the tower's door shows beside it, and a column of sprays (r 5, x 1163.5) laps over the cover's edge.
+  const hideCedar = (cd, rr) => {
+    const x = cd.x, y = cd.y, top = GEO.HIDE_CEDAR.y0, bot = GEO.HIDE_CEDAR.y1, X0 = GEO.HIDE_CEDAR.x0, X1 = GEO.HIDE_CEDAR.x1;
+    cd.cw = 25;
+    // the body's width by height, below y 440 (the old column: no taper)
+    const HW = [[440, 1130.5, 1168], [446, 1130, 1168.8], [455, 1129.5, 1169.2], [462, 1128.8, 1170.8], [472, 1128, 1172.5], [485, 1127.4, 1174.4],
+      [498, 1127, 1175], [510, 1127.8, 1174.2], [518, 1130, 1172], [524, 1134, 1167], [526, 1138, 1162]];
+    const at = (yy, s) => { let i = 0; while (i < HW.length - 2 && HW[i + 1][0] < yy) i++; const A0 = HW[i], A1 = HW[i + 1], f = clamp((yy - A0[0]) / (A1[0] - A0[0]), 0, 1); return lerp(A0[s], A1[s], f); };
+    // the envelope [x, y, centre line], clockwise on screen from the left tip: the two leaders and the notch, then the
+    // body's sides, wavy so that the lighter core inside them has no straight edge
+    const P = [1140, 428, 1140, 1141.8, 431, 1140, 1143, 434, 1140, 1143.6, 436.2, 1140, 1146.6, 437.6, 1148.5, 1148.5, 438.2, 1148.5,
+      1150.4, 437.6, 1148.5, 1151.7, 436.1, 1157, 1153.8, 433.3, 1157, 1157, 431, 1157, 1159.9, 433.3, 1157, 1161.7, 435.9, 1157, 1164.8, 437.9, 1150];
+    const wave = yy => .9 * Math.sin(yy * .63) + .5 * Math.sin(yy * 1.7 + 1);
+    for (let yy = 440; yy < 524; yy += 2) P.push(at(yy, 2) + wave(yy), yy, 1150);
+    P.push(1167, 524, 1150, 1162, 526, 1150, 1138, 526, 1150, 1134, 524, 1150);
+    for (let yy = 522; yy >= 440; yy -= 2) P.push(at(yy, 1) - wave(yy + 9), yy, 1150);
+    P.push(1131.3, 437.5, 1144, 1135.2, 436.2, 1140, 1136.3, 433.2, 1140, 1137.9, 430.4, 1140);
+    const env = [], cx = [];
+    for (let k = 0; k < P.length; k += 3) { env.push(P[k] - x, P[k + 1] - y); cx.push(P[k + 2] - x); }
+    const mm = [], hgt = yy => clamp((bot - yy) / (bot - top), 0, 1);
+    // each spray's place across the crown (u) and its tone offset (q): clumps of neighbouring sprays share a tone
+    const add = (mx, my, rad, v) => {
+      const xl = at(my, 1), xr = at(my, 2); let q = clamp(.5 + .32 * Math.sin(mx * .43 + my * .17) * Math.sin(my * .29 - mx * .11) + (rr() - .5) * .4, 0, 1);
+      if (q >= .4 && q <= .46 && mm.length % 35) q = .47;   // a bronze fleck (paintTrees) on one spray in five of those
+      mm.push(mx - x, my - y, rad, clamp((mx - (xl + xr) / 2) / ((xr - xl) / 2), -1, 1), q, hgt(my), v);
+    };
+    // the two leaders, each a spire of small sprays under a pointed tip spray (variant 6, leaning downwind), and the
+    // shoulders that carry them out to the body's width at y 440
+    const L = [1139.6, 431.8, 2.4, 6, 1156.8, 434.7, 2.3, 6, 1137, 432.8, 2, 0, 1136.4, 435.4, 2.8, 0, 1140.9, 435, 2.6, 4, 1155.2, 437.8, 2.7, 1,
+      1158.8, 437.4, 2.7, 5, 1138.2, 439.6, 3, 3, 1142.4, 439.8, 3, 1, 1153.8, 441, 3, 2, 1160.8, 440.2, 3, 4, 1148.6, 441.6, 3.1, 5,
+      1133.4, 440, 3, 4, 1131.4, 440.7, 3, 1, 1165.2, 441.8, 3, 3, 1132.4, 440.4, 1.7, 6, 1166.2, 440.4, 1.8, 6, 1163, 439.4, 1.6, 6];
+    // (a leader's sprays take their light across that leader, so each spire has its own lit and shaded side)
+    for (let k = 0; k < L.length; k += 4) {
+      add(L[k], L[k + 1], L[k + 2], L[k + 3]);
+      if (L[k + 3] === 6) mm[mm.length - 3] = .7;
+      if (L[k + 1] < 438.5) mm[mm.length - 4] = clamp((L[k] - (L[k] < 1148.5 ? 1139.4 : 1157)) / 4.5, -1, 1);
+    }
+    // the body: the crowns of the two stems grown together, two columns of sprays with a dark seam wandering between
+    // them under the notch, in staggered rows from y 444 down; the sprays grow toward the foot, each row's ends reach
+    // past the outline, and now and then a spray bridges the seam
+    let yy = 444.5, last = false, row = 0;
+    while (!last) {
+      const rad = Math.min(5.5, (3.1 + 2.3 * Math.pow(1 - hgt(yy) / hgt(444.5), .8)) * (.9 + rr() * .2));
+      if (yy + rad * 1.3 >= bot) { yy = bot - rad * 1.3; last = true; }
+      const xl = at(yy, 1), xr = at(yy, 2), xs = 1148.6 + (yy - 440) * .03 + Math.sin(yy * .19) * 1.4, gap = 1.1 + rr() * .9, st = row & 1 ? .3 : -.3;
+      for (let side = 0; side < 2; side++) {
+        const c0 = side ? xs + gap : xl, c1 = side ? xr : xs - gap, wd = c1 - c0, n = Math.max(1, Math.round(wd / (rad * 1.5)));
+        for (let j = 0; j < n; j++) {
+          const f = n === 1 ? .5 : j / (n - 1), inner = n > 2 && j > 0 && j < n - 1;
+          let ax = n === 1 ? (c0 + c1) / 2 : c0 + rad * .75 + f * Math.max(0, wd - rad * 1.5) + (inner ? (st + (rr() - .5) * .6) * rad : 0);
+          const my = yy + (rr() - .5) * rad * .4;
+          if (my < 455) ax = Math.min(ax, 1169.4 - rad * 1.1);
+          ax = clamp(ax, X0 + rad * 1.1, X1 - rad * 1.1);
+          add(ax, my, rad, Math.floor(rr() * 6));
+        }
+      }
+      if (row % 3 === 2 && !last) add(xs + (rr() - .5) * 2, yy + rad * .6, rad * .8, Math.floor(rr() * 6));
+      yy += rad * 1.3; row++;
+    }
+    // the column over the cover's right edge
+    for (let k = 0; k < 4; k++) add(1163.5, 442.5 + k * 4.9, 5, Math.floor(rr() * 6));
+    cd.ms = Float32Array.from(mm); cd.lv = new Int8Array(mm.length / 7); cd.env = Float32Array.from(env); cd.cx = Float32Array.from(cx);
+    cd.stems = [-6, (cd.y - bot) / cd.h + .03, 7, (cd.y - bot) / cd.h + .06];
+  };
   // each tree: its crown envelope (env, with the centre line cx) and its masses; a cedar's stems; a pine's trunk,
   // branches and tufts
   for (const cd of CEDARS) {
     const rr = Art.rng(100 + cd.i * 17), h = cd.h, w = cd.w;
-    let half, ctr, top, bot, rMin, rMax;
     if (cd.pine) {
       // a pitch pine 82 px tall: a crooked trunk to 60% of its height, four branches, tufts at their ends and a flat top
-      cd.cw = 27; top = cd.y - h; bot = cd.y - h * .45;
+      cd.cw = 27;
       cd.trunk = Float32Array.from([0, 0, 2.2, 1.1, -h * .2, 1.9, -.9, -h * .4, 1.6, 1.5, -h * .55, 1.3, .6, -h * .72, 1, -.4, -h * .84, .7]);
       cd.br = Float32Array.from([-.8, -h * .42, -13, -h * .6, 1.4, -h * .56, 14, -h * .7, .8, -h * .7, -9, -h * .84, .2, -h * .8, 8, -h * .92, -.6, -h * .3, -8, -h * .4]);
       const tf = [[-14, -h * .61, 9], [-8.5, -h * .66, 7.5], [-19, -h * .585, 6.2], [14.5, -h * .71, 9], [9, -h * .77, 7.4], [19.5, -h * .69, 6],
@@ -1428,25 +1519,14 @@ LandArt.puffSprite = (g, w, h, key) => {
       cd.ms = Float32Array.from(mm); cd.lv = new Int8Array(mm.length / 7); cd.env = new Float32Array(0); cd.cx = new Float32Array(0); cd.stems = [];
       continue;
     }
-    if (cd.hide) {
-      // the hiding cedar: an old two-leader tree, a blunt column widest about a third of the way up (48 px at y 498);
-      // its right edge stays left of x 1170 above y 455 so the tower's door shows beside it
-      top = GEO.HIDE_CEDAR.y0; bot = GEO.HIDE_CEDAR.y1; rMin = 5; rMax = 9.6; cd.cw = 25;
-      const HW = [[428, 1146, 1153], [431, 1140, 1158.5], [434, 1135.5, 1162.5], [437, 1132.5, 1165.5], [440, 1130.5, 1168], [446, 1130, 1168.8],
-        [455, 1129.5, 1169.2], [462, 1128.8, 1170.8], [472, 1128, 1172.5], [485, 1127.4, 1174.4], [498, 1127, 1175], [510, 1127.8, 1174.2],
-        [518, 1130, 1172], [524, 1134, 1167], [526, 1138, 1162]];
-      const at = (yy, s) => { let i = 0; while (i < HW.length - 2 && HW[i + 1][0] < yy) i++; const A0 = HW[i], A1 = HW[i + 1], f = clamp((yy - A0[0]) / (A1[0] - A0[0]), 0, 1); return lerp(A0[s], A1[s], f); };
-      half = (yy, side) => side < 0 ? cd.x - at(yy, 1) : at(yy, 2) - cd.x;
-      ctr = () => 0;
-    } else {
-      // columnar to flame-shaped, widest low in the crown, thinner on the windward (left) side, the tip bent downwind
-      const b0 = .1 + rr() * .04, lean = w * (.15 + rr() * .2), ph1 = rr() * 6, ph2 = rr() * 6, sc = Math.max(.8, h / 95);
-      top = cd.y - h; bot = cd.y - b0 * h; rMin = 4 * sc; rMax = 8 * sc; cd.cw = w * 1.08;
-      // a blunt, irregular crown: no clean cone (never a spruce or fir), the top rounded off
-      const prof = t => t < .28 ? .84 + .16 * t / .28 : Math.pow(Math.max(0, (1 - t) / .72), .52) * (t > .9 ? .55 + 4.5 * (1 - t) : 1);
-      half = (yy, side) => { const t = clamp((bot - yy) / (bot - top), 0, 1); return w * prof(t) * (side < 0 ? .82 : 1.04) * (1 + .13 * Math.sin(t * 11 + ph1 + side) + .07 * Math.sin(t * 27 + ph2)); };
-      ctr = yy => { const t = clamp((bot - yy) / (bot - top), 0, 1); return lean * t * t; };
-    }
+    if (cd.hide) { hideCedar(cd, rr); continue; }
+    // columnar to flame-shaped, widest low in the crown, thinner on the windward (left) side, the tip bent downwind
+    const b0 = .1 + rr() * .04, lean = w * (.15 + rr() * .2), ph1 = rr() * 6, ph2 = rr() * 6, sc = Math.max(.8, h / 95);
+    const top = cd.y - h, bot = cd.y - b0 * h, rMin = 4 * sc, rMax = 8 * sc; cd.cw = w * 1.08;
+    // a blunt, irregular crown: no clean cone (never a spruce or fir), the top rounded off
+    const prof = t => t < .28 ? .84 + .16 * t / .28 : Math.pow(Math.max(0, (1 - t) / .72), .52) * (t > .9 ? .55 + 4.5 * (1 - t) : 1);
+    const half = (yy, side) => { const t = clamp((bot - yy) / (bot - top), 0, 1); return w * prof(t) * (side < 0 ? .82 : 1.04) * (1 + .13 * Math.sin(t * 11 + ph1 + side) + .07 * Math.sin(t * 27 + ph2)); };
+    const ctr = yy => { const t = clamp((bot - yy) / (bot - top), 0, 1); return lean * t * t; };
     const env = [], cx = [];
     // clockwise on screen (down the right side, up the left), the way arc() and rect() turn, so that in one path the
     // envelope, the masses and the cover add up under the nonzero rule instead of cancelling where they overlap
@@ -1454,7 +1534,7 @@ LandArt.puffSprite = (g, w, h, key) => {
     for (let k = 16; k >= 0; k--) { const yy = top + (bot - top) * Math.pow(k / 16, 1.15); env.push(ctr(yy) - half(yy, -1), yy - cd.y); cx.push(ctr(yy)); }
     // the masses in rows from the tip down: smaller near the top, bigger and looser toward the base. A mass reaches
     // 1.1 of its radius from its centre (the MS variants), so the rows start one radius below the tip and stop where
-    // the lowest masses end at the crown's foot; the hiding cedar's stay inside GEO.HIDE_CEDAR
+    // the lowest masses end at the crown's foot
     const mm = []; let yy = top + rMin * 1.2, last = false;
     while (!last) {
       const t0 = clamp((bot - yy) / (bot - top), 0, 1), rad = (rMin + (rMax - rMin) * Math.pow(1 - t0, .7)) * (.88 + rr() * .24);
@@ -1466,14 +1546,13 @@ LandArt.puffSprite = (g, w, h, key) => {
           const f = n === 1 ? .5 : j / (n - 1), inner = n > 2 && j > 0 && j < n - 1;
           let mx = n === 1 ? (xl + xr) / 2 : xl + rad * .7 + f * Math.max(0, wd - rad * 1.4) + (inner ? (rr() - .5) * rad * .4 : 0);
           const my = yy + (rr() - .5) * rad * .3;      // mx is from the trunk, my is world y
-          if (cd.hide) { let ax = cd.x + mx; if (my < 455) ax = Math.min(ax, 1169.4 - rad * 1.1); ax = clamp(ax, GEO.HIDE_CEDAR.x0 + rad * 1.1, GEO.HIDE_CEDAR.x1 - rad * 1.1); mx = ax - cd.x; }
           mm.push(mx, my - cd.y, rad, clamp((mx - ctr(yy)) / Math.max(1, wd / 2), -1, 1), rr(), t, Math.floor(rr() * 6));
         }
       }
       yy += rad * 1.05;
     }
     cd.ms = Float32Array.from(mm); cd.lv = new Int8Array(mm.length / 7); cd.env = Float32Array.from(env); cd.cx = Float32Array.from(cx);
-    cd.stems = cd.hide ? [-6, (cd.y - bot) / h + .03, 7, (cd.y - bot) / h + .06] : [w * .02, (cd.y - bot) / h + .03];
+    cd.stems = [w * .02, (cd.y - bot) / h + .03];
   }
 })(LandArt);
 
