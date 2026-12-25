@@ -100,7 +100,7 @@ const STY = {
   plateA: 0, caps: [], slate: null, slateT0: 0,
   fontGen: 0, fontSeen: -1, fellSC: false, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null,
-  bus: null, muf: null, dest: null, paused: false, mc: null, geom: null
+  bus: null, muf: null, mufOff: 20000, dest: null, paused: false, mc: null, geom: null
 };
 
 function styFig(type, seed) {
@@ -827,6 +827,7 @@ function styCaps(s) {
     const v = STY_VOICE[cp.voice] || STY_VOICE.narrator;
     let text = cp.text || '';
     if (cp.voice === 'rebecca' && !/[“"]/.test(text)) text = '“' + text + '”';       // N15: in curly quotes
+    text = text.replace(/([“‘])(?=[“‘])|([’”])(?=[’”])/g, '$1$2\u200a');                  // a hair space between nested quotes
     if (v.flourish) text = v.flourish + '  ' + text + '  ' + v.flourish;
     let px = v.px, font = styFont(v.style, px, v.sc), lines = styWrap(text, font, 930);
     while (lines.length > 2 && px > 19) { px--; font = styFont(v.style, px, v.sc); lines = styWrap(text, font, 930); }
@@ -860,8 +861,8 @@ function styFigBand(c, P, t, band) {
 }
 
 function styHarbor(c, P, t) {
-  const H = STY_HB, k = deviceScale() * 1.8;
-  const spr = Art.cache.get('storysmoke', 0, 60 * k, 160 * k, stySmokeDraw);
+  const H = STY_HB, k = deviceScale() * 1.6;
+  const spr = Art.cache.get('storysmoke', 0, 80 * k, 220 * k, stySmokeDraw);
   styHarborSmoke(c, spr, H.far, t);
   for (const v of H.far) drawHarborVessel(c, P, t, v);
   for (const b of H.raiders) drawBoat(c, P, t, b);
@@ -869,26 +870,32 @@ function styHarbor(c, P, t) {
   for (const v of H.near) drawHarborVessel(c, P, t, v);
   if (H.glow.length) drawFireGlow(c, t, H.glow);
 }
+// N17: a dark column of smoke over each burning vessel, leaning downwind and swaying a little.
 function styHarborSmoke(c, spr, list, t) {
   const ga = c.globalAlpha;
   for (const v of list) {
     if (!(v.burn > 0)) continue;
-    const s = v.scale, sw = STY.rm ? 0 : Math.sin(t * .55 + v.sway) * 2.2 * s;
-    c.globalAlpha = ga * .78 * v.burn;
-    c.drawImage(spr, v.x - 20 * s + sw, v.y - 168 * s, 60 * s, 160 * s);
+    const s = v.scale, sw = STY.rm ? 0 : Math.sin(t * .5 + v.sway) * 2.5 * s;
+    c.globalAlpha = ga * .9 * v.burn;
+    c.drawImage(spr, v.x - 24 * s + sw, v.y - 226 * s, 80 * s, 220 * s);
   }
   c.globalAlpha = ga;
 }
-// A column of dark smoke leaning downwind (to the right), 60 x 160 world units, bottom center at (20, 156).
+// The smoke sprite, 80 x 220 world units, its foot at (24, 214): soft puffs that widen and thin as they rise, bending
+// to the right (the light westerly of art-spec 1.6), with a paler rim on the upwind side for volume.
 function stySmokeDraw(g, w, h) {
-  g.scale(w / 60, h / 160);
+  g.scale(w / 80, h / 220);
   const rnd = Art.rng(612);
-  for (let i = 0; i < 18; i++) {
-    const f = i / 17, x = 20 + f * f * 26 + (rnd() - .5) * 4, y = 154 - f * 140, r = 4 + f * 17;
-    const a = .55 * Math.pow(1 - f, .7) + .05;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, 'rgba(48,40,34,' + a.toFixed(3) + ')'); gr.addColorStop(.6, 'rgba(56,47,40,' + (a * .55).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(60,50,42,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, STY_TAU); g.fill();
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < 26; i++) {
+      const f = i / 25, x = 24 + f * f * 38 + (rnd() - .5) * (3 + f * 8) - pass * (3 + f * 4), y = 212 - f * 196 - pass * 3;
+      const r = 5 + f * 22 + rnd() * 3, a = pass ? .1 * (1 - f) : .6 * Math.pow(1 - f, .75) + .07;
+      const col = pass ? '150,138,124' : (f < .15 ? '34,28,24' : '46,40,36');
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(' + col + ',' + a.toFixed(3) + ')'); gr.addColorStop(.55, 'rgba(' + col + ',' + (a * .6).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + col + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, STY_TAU); g.fill();
+    }
   }
 }
 
@@ -1371,7 +1378,9 @@ function styAudioStart() {
   if (!A || !master) return;
   STY.bus = newStoryBus(.3);
   if (!STY.bus) return;
-  const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 20000; f.Q.value = .707; f.connect(STY.bus);
+  // the muffle (B.11): open, it sits safely below Nyquist (a biquad at Nyquist is only marginally stable and clicks)
+  STY.mufOff = Math.min(20000, A.sampleRate * .45);
+  const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = STY.mufOff; f.Q.value = .707; f.connect(STY.bus);
   STY.muf = f; STY.dest = f;
 }
 
@@ -1394,7 +1403,7 @@ function styCue(c, s, play) {
   if (k === 'wind' || k === 'surf') { styBed(k, c, s); return; }
   if (k === 'crackle' || k === 'oars') { styRepeat(k, c, s); return; }
   if (k === 'drumBeat' || k === 'fifePhrase' || k === 'drumRoll' || k === 'steps' || k === 'capstan' || k === 'gulls' || k === 'flame') { styGenStart(k, c, s); return; }
-  if (k === 'muffle') { STY.muf.frequency.setValueAtTime(c.on ? 1200 : 20000, play ? styWhen(s) : A.currentTime); return; }
+  if (k === 'muffle') { STY.muf.frequency.setValueAtTime(c.on ? 1200 : STY.mufOff, play ? styWhen(s) : A.currentTime); return; }
   if (k === 'cannon') { if (STY.boomed) return; STY.boomed = true; }
   if (!play) return;
   const w = styWhen(s), gn = c.gain;
