@@ -170,7 +170,7 @@ kbd{display:inline-block;min-width:1.1em;text-align:center;font-family:Georgia,s
   border-bottom-width:2px;border-radius:4px;padding:0 5px;background:rgba(255,255,255,.45);color:var(--ink)}
 
 /* The title card: a title page. The masthead carries the source line and the link to the record, the story runs in
-   two columns, and the difficulty sits beside the button. */
+   two columns, and the difficulty sits beside the button (docked at the left on a big screen: see .dock below). */
 .k-title .mast{text-align:center}
 .k-title .mast .sub{font-size:19px}
 .k-title .rule{margin:10px auto 10px}
@@ -185,6 +185,29 @@ kbd{display:inline-block;min-width:1.1em;text-align:center;font-family:Georgia,s
 .diff .pill small{font-size:13px;margin-top:1px;line-height:1.2;white-space:nowrap}
 @media (max-width:480px){.diff .pill small{white-space:normal}}   /* a phone held upright: the blurbs wrap */
 .diff .pill.on{box-shadow:inset 0 0 0 2px rgba(205,218,240,.5)}
+/* The title's Settings link (settings.js .setlink.corner) sits inside the double rule, clear of the corner ornament */
+.card.k-title .setlink.corner{top:26px;right:30px}
+/* The title docked at the left (screens.js fit, when it fits there whole): a tall, narrow broadside that ends short of
+   the warship, so the painting shows beside it: the ship, the barges, the sisters and the light. The story runs in one
+   column, the difficulty and the button fill the width, and the Settings link joins the footer. */
+#overlay.k-title.dock{background:linear-gradient(90deg,rgba(10,14,26,.34),rgba(10,14,26,.12) 36%,rgba(10,14,26,0) 52%)}
+.card.k-title.dock>.bd{padding:18px 26px 2px}
+.card.k-title.dock h1{font-size:44px}
+.card.k-title.dock .mast .sub{font-size:16px}
+.card.k-title.dock .rule{margin:6px auto 6px}
+.card.k-title.dock .credit{font-size:14px;line-height:1.35;margin:0 auto 10px}
+.card.k-title.dock .cols{grid-template-columns:minmax(0,1fr);gap:0}
+.card.k-title.dock .cols>.col+.col{border-left:none;padding-left:0}
+.card.k-title.dock .cols p{font-size:16px;line-height:1.38;margin:0 0 7px}
+.card.k-title.dock .warm{font-size:14px;margin:0 0 2px !important}
+.card.k-title.dock .warm .best{display:block}.card.k-title.dock .warm .best::before{content:none}
+.card.k-title.dock>.ft{padding:6px 22px 16px;gap:8px 10px}
+.card.k-title.dock .diff{flex:1 1 100%}
+.card.k-title.dock .diff .pill small{white-space:normal}
+.card.k-title.dock .btn.big{flex:1 1 100%;margin:0}
+.card.k-title.dock .setlink.corner{position:relative;top:auto;right:auto;margin:0 8px}
+.card.k-title.dock .ft .link{min-height:0;padding:0 4px;font-size:15px}   /* a slim row; its touch area reaches past the text */
+.card.k-title.dock .ft .link::after,.card.k-title.dock .setlink.corner::after{content:"";position:absolute;inset:-8px -10px}
 .how{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;text-align:left;margin:4px 0 12px;font-size:15.5px;line-height:1.35}
 .how b{font-family:var(--sc);font-variant-caps:small-caps;font-weight:400;font-size:17px;color:var(--navy);white-space:nowrap}
 

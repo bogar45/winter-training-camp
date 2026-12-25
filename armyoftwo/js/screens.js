@@ -26,6 +26,9 @@ const Screens = {
                          // when that leaves it at least this tall
   MIN_TITLE: 220,        // CSS px: the title keeps the strip free for the warm-up when that leaves it this tall
   LINE: 48,              // CSS px scrolled by an arrow key
+  DOCK_X: 468,           // world px: the docked title's right edge, short of the warship's jib boom (x 480)
+  DOCK_MIN: 400,         // CSS px: the docked title's width, at least (narrower, it stays a wide card over the scene)
+  DOCK_MAX: 520,         // and at most (a big screen: a broadside, not a wall of text)
   shownAt: 0, guard: 0, fitTimer: 0,
   SEEN_KEY: 'armyoftwo.seenPrologue',
   NUM: ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'],
@@ -66,13 +69,26 @@ const Screens = {
     const top = Math.min(b0 - 1, Math.max(t0, g.y + (hud ? hudFoot : 10) * g.s));
     const strip = Math.max(top + 1, Math.min(b0, g.y + HW_Y * g.s - 8));
     const title = card.classList.contains('k-title'), pads = title && Layout.pads;
-    os.setProperty('--ol', Math.max(12, I.l + 6, pads ? g.x : 0) + 'px');
-    os.setProperty('--or', Math.max(12, I.r + 6, pads ? innerWidth - g.x - W * g.s : 0) + 'px');
-    // the card's natural height: measured with no height limit, in the same width
+    const ol = Math.max(12, I.l + 6, pads ? g.x : 0);
+    let or = Math.max(12, I.r + 6, pads ? innerWidth - g.x - W * g.s : 0);
+    // the card's natural height: measured with no height limit, in the width its box gives it
+    const measure = () => { card.style.maxHeight = 'none'; const n = card.offsetHeight; card.style.maxHeight = ''; return n; };
+    os.setProperty('--ol', ol + 'px');
     os.setProperty('--ot', wTop + 'px'); os.setProperty('--ob', (vh - wFoot) + 'px');
-    card.style.maxHeight = 'none';
-    const need = card.offsetHeight;
-    card.style.maxHeight = '';
+    // The title docks at the left when it fits there whole, a narrow broadside that ends before the warship (world x
+    // DOCK_X), so the painting shows: the ship, the barges, the sisters and the light (index.html .dock).
+    let dock = false;
+    card.classList.remove('dock');
+    if (title && !pads) {
+      const w = Math.min(Screens.DOCK_MAX, g.x + Screens.DOCK_X * g.s - ol);
+      if (w >= Screens.DOCK_MIN && strip - top >= Screens.MIN_TITLE) {
+        card.classList.add('dock'); os.setProperty('--or', (innerWidth - ol - w) + 'px');
+        if (measure() <= strip - top) { dock = true; or = innerWidth - ol - w; } else card.classList.remove('dock');
+      }
+    }
+    overlay.classList.toggle('dock', dock);
+    os.setProperty('--or', or + 'px');
+    const need = measure();
     let box, atTop = true;
     if (need <= strip - top || (title && strip - top >= Screens.MIN_TITLE)) { box = [top, strip]; atTop = title; }
     else if (need <= b0 - top || b0 - top >= Screens.MIN_TALL) box = [top, b0];
@@ -263,12 +279,14 @@ function saveBest() { S.best = store.get(bestKey(), 0); if (S.score > S.best) { 
 
 // The title state (contracts.md B.1): coming back from a game (any mode but 'title') starts a fresh one with the
 // camera at rest; always the afternoon palette and no mist. The card: the masthead with the source line and the
-// "What really happened?" link, the story in two columns, the warm-up line, then the difficulty and the button.
+// "What really happened?" link, the story in two columns, the warm-up line, then the difficulty and the button. On a
+// screen with room, fit() docks it at the left as one narrow column, beside the warship and the barges.
 function titleScreen() {
   if (!DIFFS[S.diff]) S.diff = 'recruit';                 // a stored value from another version
   if (S.mode !== 'title') { resetGame(); S.cam = {x: W / 2, y: HW_Y / 2, z: 1}; S.focus = null; }
   S.mode = 'title'; S.mix = 0; S.fog = 0; S.best = store.get(bestKey(), 0);
-  S.boats = [{lane: 0, p: .35, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
+  // two barges rowing in from the warship, both to the right of a docked card (fit): one just below the ship, one nearer
+  S.boats = [{lane: 1, p: .4, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
   const T = STORY.text.title, seen = !!store.get(Screens.SEEN_KEY, false), touch = touchUI();
   show(`<div class="bd">
       <div class="mast"><h1>${T.h1}</h1><div class="sub">${T.sub}</div><div class="rule"></div>
