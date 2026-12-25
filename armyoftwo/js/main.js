@@ -147,10 +147,13 @@ function frame(now) {
     const t1 = performance.now();
     if (draw) { PACING.need = false; render(S.clock); }
     const t2 = performance.now();
-    // pre-warm the next light state behind cards, the title and card views (B.5.4), on the frames that did not draw
+    // pre-warm the next light state behind cards, the title and card views (B.5.4), on the frames that did not draw.
+    // The next state: S.mixTarget when set; on the title, round 1's; else the round's own state while S.mix is still
+    // heading there (the round-intro card has already set S.round), or the round after it (the round-complete card).
     if (cardUp || Story.view() !== 'world') {
-      const a = S.mixTarget != null ? Math.round(S.mixTarget) : Math.min(LIGHT.length - 1, S.mode === 'title' ? 0 : S.round + 1);
-      if (!draw || !cardUp) { if (Art.cache.prewarm(a, 4) && Art.cache.prewarm(Math.min(LIGHT.length - 1, Math.max(0, Math.round(S.mix))), 2)) prepareOverlays(); }
+      const L = LIGHT.length - 1, cur = clamp(Math.round(S.mix), 0, L), r = clamp(S.round, 0, L), up = Math.min(L, r + 1);
+      const a = S.mixTarget != null ? clamp(Math.round(S.mixTarget), 0, L) : S.mode === 'title' ? 0 : cur !== r ? r : up;
+      if ((!draw || !cardUp) && Art.cache.prewarm(a, 4) && Art.cache.prewarm(cur, 2) && Art.cache.prewarm(up, 2)) prepareOverlays();
     }
     govern(now, iv, draw);
     if (PERF_PANEL.on) drawPerfPanel(now, lastFramePerf - t0, draw ? t2 - t1 : 0);
