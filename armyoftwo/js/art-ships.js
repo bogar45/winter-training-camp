@@ -116,20 +116,35 @@ const shipFixed = hex => shipMat(hex, 1, 0, [hex, hex, hex, hex]);
 const HVM_GLOW = shipFixed('#ff8a3a'), HVM_FIRE = shipFixed('#f0602c'), HVM_FIRE_M = shipFixed('#ffb347'), HVM_FIRE_C = shipFixed('#ffe08a'),
   HVM_SPARK = shipFixed('#ffd27a');
 
-// Device pixels per world unit at zoom 1, and the zoom of the context c (the main canvas reads the frame's camera;
-// any other canvas is measured from its transform).
+// Whether c is the canvas the frame's camera was applied to (S.camView.ctx, contract note 13; the main canvas before
+// render publishes it), or the ship's group pass drawing for it (wsGroup: the same mapping, whole pixels off).
+function shipCamCtx(c, v) { const k = v.ctx || cx; return c === k || (c === wsGrpCx && WS_GRP.c === k); }
+// The zoom of the context c: the camera's canvas reads the frame's camera; any other canvas is measured from its
+// transform.
 function shipZoom(c) {
-  if ((c === cx || (c === wsGrpCx && WS_GRP.c === cx)) && S.camView) return S.camView.z;
+  const v = S.camView; if (v && shipCamCtx(c, v)) return v.z;
   const m = c.getTransform(); return Math.hypot(m.a, m.b) / deviceScale();
 }
-// The world-to-device mapping of the main canvas this frame (render.js: device = ox + ds·(CX + z·(world − fx))), used
-// to put a cached sprite on whole device pixels at zoom 1. Returns false when it cannot be known (shake, other canvas).
+// The offset (world units, into SHIP_SNAP) that puts the world point (wx, wy) on a whole device pixel of c, so that a
+// cached sprite drawn from there lands 1:1 at zoom 1. From the mapping S.camView publishes (render.js: device =
+// ox + ds·(CX + z·(world − fx)), likewise y), or, before render publishes it (ds not a number), from the context's
+// own transform. Only on the camera's canvas (and the group pass), and never while the picture shakes (the offset
+// is not whole pixels): false then, with no offset.
 const SHIP_SNAP = {x: 0, y: 0};
 function shipSnap(c, wx, wy) {
   SHIP_SNAP.x = 0; SHIP_SNAP.y = 0;
-  if ((c !== cx && (c !== wsGrpCx || WS_GRP.c !== cx)) || !S.camView || S.shake > 0) return false;   // the group pass sits whole pixels off
-  const k = deviceScale() * S.camView.z, dx = view.ox + deviceScale() * CX + k * (wx - S.camView.fx), dy = view.oy + deviceScale() * CY + k * (wy - S.camView.fy);
-  SHIP_SNAP.x = (Math.round(dx) - dx) / k; SHIP_SNAP.y = (Math.round(dy) - dy) / k; return true;
+  const v = S.camView; if (!v || !shipCamCtx(c, v)) return false;
+  let dx, dy, kx, ky;
+  if (typeof v.ds === 'number') {
+    if (v.shake) return false;
+    kx = ky = v.ds * v.z; dx = v.ox + v.ds * CX + kx * (wx - v.fx); dy = v.oy + v.ds * CY + ky * (wy - v.fy);
+  } else {
+    if (S.shake > 0) return false;
+    const m = c.getTransform(); if (m.b !== 0 || m.c !== 0) return false;
+    kx = m.a; ky = m.d; dx = m.a * wx + m.e; dy = m.d * wy + m.f;
+  }
+  if (!(kx > 0 && ky > 0)) return false;
+  SHIP_SNAP.x = (Math.round(dx) - dx) / kx; SHIP_SNAP.y = (Math.round(dy) - dy) / ky; return true;
 }
 
 // ---------------------------------------------------------------------------------------------------- the warship
@@ -1024,7 +1039,7 @@ function wsGroup(c, P, t, w, sc, wa) {
 // Whether the world rect (x0, y0)-(x1, y1) may show on the main canvas this frame (false only when it surely cannot:
 // the camera of render.js shows x within CX/z and y within CY/z above and H - CY below of its focus).
 function shipOnScreen(c, x0, y0, x1, y1) {
-  const v = S.camView; if (c !== cx || !v || !(v.z > 0)) return true;
+  const v = S.camView; if (!v || c !== (v.ctx || cx) || !(v.z > 0)) return true;
   const m = (12 + (S.shake > 0 ? S.shake : 0)) / v.z;
   return x1 >= v.fx - CX / v.z - m && x0 <= v.fx + CX / v.z + m && y1 >= v.fy - CY / v.z - m && y0 <= v.fy + (H - CY) / v.z + m;
 }
