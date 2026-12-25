@@ -74,8 +74,15 @@ const M_HULL = mat('#313030', N_SIDE, .12), M_HULL_D = mat('#2c2c2c', .05, .12),
   M_WHITE_D = mat('#f2eee4', .3, .08), M_BLUE = mat('#1d2a5a', N_SIDE, .08), M_GEORGE = mat('#b8282e', N_SIDE, .08),
   M_GILT = mat('#e0b44a', N_RIGHT, .12), M_PORT_RED = mat('#8e2a22', N_SIDE, .12), M_FOAM = mat('#f7f5ec', N_ROOF, .12),
   M_WOOD = mat('#8a6a48', N_SIDE, .12), M_WOOD_L = mat('#a8916a', N_ROOF, .12);
-// Boat materials (art-spec 1.9). Topsides dark, a pale sheer strake (it carries Q5's contrast at dusk), ash oars.
-const B_SLOPS = mat('#1f2a44', N_SIDE), B_TOP = mat('#2b2622', N_SIDE), B_TOP_D = mat('#231f1c', .12), B_STRAKE = mat('#d8d2c2', N_SIDE),
+// A tone plus k of the state's rim light (the bright sky, or the moon at night, caught on a top edge).
+function shRim(hex, n, st, k) {
+  const a = hexToRgb(shTone(hex, n, st, 0)), r = hexToRgb(LIGHT[st].rim);
+  return shHex(SH_LIN[a[0]] + k * SH_LIN[r[0]], SH_LIN[a[1]] + k * SH_LIN[r[1]], SH_LIN[a[2]] + k * SH_LIN[r[2]]);
+}
+const SH_RIMK = [0, .08, .3, .4];
+// Boat materials (art-spec 1.9). Topsides dark, a pale sheer strake that catches the sky and the moon (it carries
+// Q5's 3:1 contrast against the sea at dusk and night), ash oars.
+const B_SLOPS = mat('#1f2a44', N_SIDE), B_TOP = mat('#2b2622', N_SIDE), B_TOP_D = mat('#231f1c', .12), B_STRAKE = mat('#d8d2c2', N_SIDE, 0, SH_RIMK.map((k, st) => shRim('#d8d2c2', N_SIDE[st], st, k))),
   B_GUNW = mat('#5a4632', N_ROOF), B_IN = mat('#8e7656', .35), B_FLOOR = mat('#5e4c36', .2), B_THW = mat('#a8916a', N_ROOF),
   B_OAR = mat('#c8b48a', N_RIGHT), B_OAR_D = mat('#a8946c', N_LEFT), B_GRIP = mat('#2a2622', N_SIDE), B_FOAM = mat('#f7f5ec', N_ROOF), B_SWIRL = mat('#cfdde2', .5),
   B_SKIN = mat('#e8c3a0', N_SIDE), B_HAT = mat('#151515', N_SIDE), B_STRAW = mat('#cdb574', N_SIDE),
@@ -811,7 +818,7 @@ function shipsUpdate(dt) {
 function wsGunSmoke(w) {
   const G = GEO.SHIP_PTS.GUN, dir = S.wind && S.wind.x < 0 ? -1 : 1, sp = S.wind ? .5 + S.wind.speed * 1.25 : 1;
   shipToWorld(w, G.x, G.y - 2, WS_PT);
-  for (let i = 0; i < 5; i++) S.parts.push({type: 'smoke', x: WS_PT.x + (i - 2) * 1.6 * w.scale / .62, y: WS_PT.y + (hash(i + 3) - .5) * 2, vx: dir * (6 * sp + i * .5), vy: -2 - hash(i + 9) * 1.2, life: 4, max: 4, size: 3 + i * .45, c: '#f2efe8'});
+  for (let i = 0; i < 5; i++) S.parts.push({type: 'smoke', x: WS_PT.x + (i - 2) * 1.6 * w.scale / .62, y: WS_PT.y + (hash(i + 3) - .5) * 2, vx: dir * (6 * sp + i * .5), vy: -2 - hash(i + 9) * 1.2, life: 4, max: 4, size: 3 + i * .45, grow: 2.75, c: '#f2efe8'});
 }
 
 // ------------------------------------------------------------------------------------------------------ the boats
@@ -1126,6 +1133,7 @@ function boatCrew(c, P, t, K, V, L, px, near, devL, fleeView, sideView) {
     else if (m.role === 'mar') pose = scared ? 'duck' : 'sit';
     else pose = 'sit';
     bpt(0, m.u, m.v, -.015);
+    bstation(K, m.u); bpt(1, m.u, near * BS.wl, .006); if (BP[1] > BP[3]) BP[1] = BP[3];   // feet never below the near side
     const spr = figureSprite(m.type, pose, fr, (k + V.seed) & 7, view, hb);
     drawFigureSprite(c, spr, BP[0], BP[1], h, 1, face);
     if (m.role === 'mar' && !spr.cv && pose !== 'duck') {   // musket upright with its bayonet (stub atlas only)
