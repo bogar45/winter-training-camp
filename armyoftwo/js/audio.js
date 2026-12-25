@@ -322,13 +322,16 @@ function huzzahCheer(when, dest, vowel = 'ay', gain = .12) {
   noise(when, .09, 'highpass', 1200, .7, gain * .25, .02, out);              // the h
   noise(when + .13, .13, 'bandpass', 4800, 1.2, gain * .4, .015, out);       // the z
 }
+// A missed note (B.11): a short, soft flub in the fife's own band, where it is heard over the bass and the drum: a
+// triangle near 700 Hz sagging 6% over 90 ms, with a breath of noise at 1.5 kHz. Peak gain .11 (at .06 it measured
+// under -36 dB A, too quiet to tell a miss by ear; .11 gives -32, still 12 dB under a fife hit).
 function sour(when, dest) {
-  const o = A.createOscillator(); o.type = 'square';
-  o.frequency.setValueAtTime(240, when); o.frequency.exponentialRampToValueAtTime(150, when + .12);
-  const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
-  const g = A.createGain(); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(.05, when + .004);
-  g.gain.exponentialRampToValueAtTime(.0001, when + .14);
-  o.connect(f); f.connect(g); g.connect(dest || master); o.start(when); o.stop(when + .2);
+  const o = A.createOscillator(); o.type = 'triangle';
+  o.frequency.setValueAtTime(700, when); o.frequency.exponentialRampToValueAtTime(658, when + .09);
+  const g = A.createGain(); g.gain.value = 0; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(.11, when + .006);
+  g.gain.setValueAtTime(.11, when + .085); g.gain.exponentialRampToValueAtTime(.0001, when + .18);
+  o.connect(g); g.connect(dest || master); o.start(when); o.stop(when + .21);
+  noise(when, .15, 'bandpass', 1500, 1.2, .08, .008, dest);
 }
 // The recall gun (N10), heard from a mile off: the high crack is lost over the water, leaving a dull report and thud
 // (kept in the 100-600 Hz a tablet or phone speaker can play), a deep boom under them, a rolling rumble and, most of

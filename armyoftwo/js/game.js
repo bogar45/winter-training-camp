@@ -30,13 +30,16 @@ let fled = 0;                                    // barges turned back this game
 // sooner is dropped, unless force (the Grand Huzzah's own): that one waits for the next 16th after fanfareUntil, and
 // then holds back the flee fanfares it sets off.
 let fanfareUntil = 0;
+// The context time of the first 16th of the song grid at or after context time `from` (the song's eighths fall on
+// S.songCtx0 + q * S.e8); off the song clock, `from` itself.
+function grid16(from) { if (!songLive()) return from; const sx = S.e8 / 2; return S.songCtx0 + Math.ceil((from - S.songCtx0) / sx - 1e-6) * sx; }
 function gridFanfare(notes, gain, force) {
   const now = A.currentTime, sx = S.e8 / 2, live = songLive(), n = notes.length;
   let from = now + (live ? .03 : .05);
   if (from < fanfareUntil) { if (!force) return; from = fanfareUntil; }
-  const t0 = live ? S.origin + Math.ceil((from - S.songCtx0) / sx - 1e-6) * sx : 0, w0 = live ? atSong(t0) : from;
+  const w0 = grid16(from);
   fanfareUntil = w0 + Math.max(.6, (n - 1) * sx);
-  for (let k = 0; k < n; k++) fifeTone(live ? atSong(t0 + k * sx) : w0 + k * sx, notes[k], k === n - 1 ? sx * 2.7 : sx * .9, gain);
+  for (let k = 0; k < n; k++) fifeTone(w0 + k * sx, notes[k], k === n - 1 ? sx * 2.7 : sx * .9, gain);
 }
 // A barge turns back: st 'turn' for the .8 s flee turn (B.2; b.turnT counts from the moment she gave up), then 'flee'.
 function flee(b) {
@@ -291,7 +294,7 @@ function update(dt) {
       if (n.t - GOOD >= graceFrom && n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
       n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; meterLoss(missCost);
       pop('Miss', S.sisX, JUDGE_Y, '#d9c7a6', 22, true);
-      if (A) sour(A.currentTime);
+      if (A) sour(songLive() ? grid16(A.currentTime + .03) : A.currentTime);   // on the next 16th of the tune
     }
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
     // spawns
