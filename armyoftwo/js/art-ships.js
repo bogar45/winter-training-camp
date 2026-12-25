@@ -460,18 +460,18 @@ function wsBundles(g, part) {
 }
 // Sprites. Art.cache builds at most perFrame canvases a frame and otherwise hands back the newest canvas of the same
 // name, which after a change of light can be another state, and its LRU may free any entry. So before drawing, a layer
-// asks the cache itself whether (name, state) exists at the size it needs (ids made once: no strings built per frame);
+// asks the cache itself (Art.cache.has, no allocation) whether (name, state) exists at the size it needs;
 // a layer whose state is neither built nor buildable this frame is drawn live for that frame instead. A sprite is
 // painted at exactly res device px per unit on a canvas rounded up to whole pixels, and drawn at its own pixel size, so
 // at its bucket's zoom it lands 1:1 on the device pixels (art-spec 5.3 rule 5).
 const SHIP_CF_OPT = {res: 1};   // the crossfade options, one object reused (no allocation a frame)
 function shipIds(name) { return [name + '|0', name + '|1', name + '|2', name + '|3']; }
-function shipSprHave(ids, st, W, H) { const e = Art.cache.map.get(ids[st]); return e !== undefined && e.w === W && e.h === H; }
+function shipSprHave(name, st, W, H) { return Art.cache.has(name, st, W, H); }
 // Make sure (name, state) exists at W x H device px: true if it is built (now or before), false if it must wait.
 function shipSprEnsure(name, ids, st, W, H, draw) {
-  if (shipSprHave(ids, st, W, H)) return true;
+  if (shipSprHave(name, st, W, H)) return true;
   if (Art.cache.stats().rebuildsThisFrame >= Art.cache.perFrame) return false;
-  Art.cache.get(name, st, W, H, draw); return shipSprHave(ids, st, W, H);
+  Art.cache.get(name, st, W, H, draw); return shipSprHave(name, st, W, H);
 }
 // The states that mix mx draws with: SPR_ST[0..n-1]. Between golden hour and dusk both 1 and 2 (the climbing line).
 const SHIP_SPR_ST = [0, 0];

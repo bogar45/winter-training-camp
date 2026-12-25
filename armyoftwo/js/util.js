@@ -112,6 +112,12 @@ const Art = {
       if (this.bytes + this.ext > this.LIMIT) this.evict(e);
       return cv;
     },
+    // True when (name, key) is built at w x h device px (rounded as get() rounds) and not marked for rebuild, so get()
+    // would hand it back without a build. Allocates nothing; for painters that draw live rather than show a stale state.
+    has(name, key, w, h) {
+      const f = this.fams.get(name), e = f === undefined ? undefined : f.map.get(key);
+      return e !== undefined && !e.dirty && e.w === this.side(w) && e.h === this.side(h);
+    },
     // Draws entry name into the rect (x, y, w, h) of the current transform, crossfading the integer light states
     // floor(mix) and the next one by the fraction of mix (clamped to the states that exist; NaN draws state 0). The
     // canvases are w x h times opt.res (default deviceScale()) device pixels; draw receives the state as its key.
