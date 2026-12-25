@@ -61,6 +61,8 @@ function resize() {
   const ds = deviceScale();
   if (RESIZE_Q.ds && Math.abs(ds - RESIZE_Q.ds) > 1e-6) Art.cache.invalidate('sharp');
   RESIZE_Q.ds = ds;
+  // the card follows the picture in the same frame (screens.js also refits on its own resize listener, a moment later)
+  if (typeof Screens !== 'undefined' && Screens.fit) Screens.fit();
   RENDER_ST.lbDirty = true; PACING.need = true; GOVERNOR.warm = 30;
 }
 function onResizeEvent() { RESIZE_Q.pending = true; RESIZE_Q.lastEv = performance.now(); if (RESIZE_Q.lastEv - RESIZE_Q.applied > 250) resize(); }
