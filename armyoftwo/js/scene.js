@@ -230,7 +230,7 @@ const Scene2D = (() => {
     const deep = 1 - sst(-4, -9.5, sunEl);          // past civil twilight the bands merge into the night sky
     o.dusk = dusk; o.sunAz = sunAz; o.sunEl = sunEl; o.night = clamp(num(P.night, num(S.mix, 0) - 2), 0, 1);
     o.shadow = sst(1.5, -2.5, sunEl) * deep;        // the Earth's shadow, once the sun is down (mix 1.6-2.0)
-    o.belt = .92 * o.shadow;                        // the Belt of Venus above it, rising with it
+    o.belt = o.shadow;                              // the Belt of Venus above it, rising with it
     o.hs = Math.tan((Math.max(0, -sunEl) * 1.15 + .9) * DEG) * FOC / HZ;   // the shadow's top edge (sky height units)
     o.anti = (sunAz - 180) * DEG;                   // the anti-solar azimuth, relative to the view
     o.hazeK = .5 + .2 * (1 - dusk);
