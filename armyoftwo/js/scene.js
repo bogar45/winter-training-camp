@@ -1421,7 +1421,9 @@ const Scene2D = (() => {
   // Batched: every particle of a layer gets a key (type, colour, age, alpha step); one sort, then one path and one
   // fill per key (smoke two: a soft fringe, then the body). Smoke puffs are lumpy, lighten with age and take the
   // light; flames are tongues; fire and embers add light. Hats, the gun flash and notes are drawn one by one after the
-  // batches. At most 8192 entries of S.parts are read (game.js keeps far fewer).
+  // batches. At most 8192 entries of S.parts are read (game.js keeps far fewer). With a band [y0, y1) (drawn space, world
+  // units; contract note 14) a particle wholly outside it is skipped: p.y + r < y0 or p.y - r >= y1, r its drawn
+  // radius with any glow (a smoke puff's lobes, a flame's tip, the flash's glow, a note's glyph).
   const PT = {smoke: 1, fire: 2, ember: 3, mist: 4, hat: 5, dust: 6, foam: 7, splash: 8, spark: 9, flash: 10, note: 11};
   const PL = ['', 'back', 'back', 'mid', 'mid', 'mid', 'mid', 'back', 'back', 'front', 'back', 'mid'];
   const NA = 8, FIRE_IN = 12;
@@ -1464,9 +1466,9 @@ const Scene2D = (() => {
     const r3 = r * (.45 + .15 * (1 - h)), a3 = -.6 - h;
     c.moveTo(x + Math.cos(a3) * r * .75 + r3, y + Math.sin(a3) * r * .75); c.arc(x + Math.cos(a3) * r * .75, y + Math.sin(a3) * r * .75, r3, 0, TAU);
   }
-  function particles(c, layer) {
+  function particles(c, layer, y0 = -Infinity, y1 = Infinity) {
     const ps = S.parts; if (!ps || !ps.length) return;
-    const ga = c.globalAlpha, gco = c.globalCompositeOperation, N = Math.min(ps.length, 8192);
+    const ga = c.globalAlpha, gco = c.globalCompositeOperation, N = Math.min(ps.length, 8192), band = y0 > -Infinity || y1 < Infinity;
     let n = 0, ns = 0;
     for (let i = 0; i < N && n < 8190; i++) {
       const p = ps[i]; if (!p) continue;
@@ -1474,6 +1476,11 @@ const Scene2D = (() => {
       if (!ty || (p.layer || PL[ty]) !== layer) continue;
       const a = clamp(p.life / p.max, 0, 1);
       if (!(a > 0) || !isFinite(p.x) || !isFinite(p.y)) continue;
+      if (band) {
+        const sz = +p.size > 0 ? +p.size : 0;
+        const r = ty === 1 || ty === 2 ? sz * 1.9 : ty === 10 ? 1.6 * Math.max(2, sz || 6) : ty === 11 ? (sz || 20) : ty === 7 ? Math.max(1, sz) : ty === 5 ? sz + 2 : sz;
+        if (p.y + r < y0 || p.y - r >= y1) continue;
+      }
       if (ty === 5 || ty === 10 || ty === 11) { if (ns < SOLO.length) SOLO[ns++] = i; continue; }
       const ci = ty === 4 || ty === 7 ? 0 : ty === 8 ? pci('#f7f5ec') : pci(p.c), ab = Math.min(NA - 1, Math.floor(a * NA));
       const age = ty === 1 ? Math.min(3, Math.floor((1 - a) * 4)) : 0;
@@ -1612,4 +1619,4 @@ function drawFireflies(c, P, t) {}
 function drawRings(c) { Scene2D.rings(c); }
 // Particles (B.3). Layer by type unless p.layer says otherwise: front = spark (screen space, the hit line), mid = note,
 // ember, mist, hat, dust; back = the rest. Notes draw p.glyph (the old field name g is still read as a glyph).
-function drawParticles(c, layer) { Scene2D.particles(c, layer); }
+function drawParticles(c, layer, y0 = -Infinity, y1 = Infinity) { Scene2D.particles(c, layer, y0, y1); }
