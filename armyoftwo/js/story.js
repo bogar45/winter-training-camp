@@ -24,18 +24,28 @@
    Internal names start with sty or STY (one global scope). The draw functions read state and never change it; every
    act, camera move and sound is run from Story.update. */
 
-// B.9.1: everything the code stages differently from the data, applied by Story.shots(id).
+// B.9.1: everything the code stages differently from the data, applied by Story.shots(id). cam (an addition to B.9.1)
+// sets fields of a shot's camera ends outright, after the zoom factors.
 const STORY_STAGE = {
   zoom: {P6: 1.4, P7: 1.4, P8: 1.4, P9: 1.4, E4: 1.4},
   zoomFrom: {P10: 1.4},
+  // D1 pushes in closer and lower than the data (y 419 at z 1.6 is already the lowest framing z 1.6 allows): the
+  // burning ships and the sisters, whole, fill the frame, with no half warship (or its reflection) along the top
+  cam: {D1: {to: {y: 457, z: 2}}, D2: {from: {y: 457, z: 2}}},
   cut: ['P6', 'I1.2', 'I1.3', 'I2.2', 'I2.3', 'E4'],
   mix: {'I2.1': {from: 1.8, to: 1.9}, 'I2.2': {from: 1.9, to: 1.95}, 'I2.3': {from: 1.95, to: 2.0}},
   acts: {
+    'P3 harbor.raiders': {list: [{x: 420, y: 470, face: -1},
+      // the towing boat rows out on open water above the gap between the chebacco and the schooner at 760, clear of
+      // every sail and smoke column, with the line running down to the chebacco's bow (N17)
+      {x: 692, y: 404, face: 1, towing: 600, drift: {dx: 10, dy: -20}},
+      {x: 950, y: 474, face: 1}]},
     'P5 warship.place': {cable: 0},
     'P6 rebecca.walk': {to: {x: 1090, y: 454}},
     'P6 abigail.walk': {to: {x: 1104, y: 455}},
     'P10 sisters.run': {to: {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}}},
     'E1 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}},
+    'E3 warship.standOut': {toScale: .3, toAlpha: .45},         // "and is gone": she fades into the haze offshore
     'E4 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}}
   }
 };
@@ -46,10 +56,11 @@ const STORY_STAGE = {
 const STY_CARD = {map: true, chapter: true, card1870: true};          // the card views (B.5.3)
 const STY_MODKEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'FnLock', 'OS', 'Hyper',
   'Super', 'NumLock', 'ScrollLock', 'Dead', 'Process', 'Unidentified']);                // never a skip press (K1)
-const STY_SERIF = '"IM Fell English", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
-const STY_SCF = '"IM Fell English SC", ' + STY_SERIF;
+// art-spec 4.7: the system serif stack; IM Fell English goes in front of it only if it has already loaded when a scene
+// starts, and the choice holds for the whole scene, so no text is re-laid out mid-scene.
+const STY_SYS = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 const STY_LOOK = .3;            // seconds of sound scheduled ahead of the clock (B.11: at most 1 s)
-const STY_CHUNK = .5;           // length of one noise chunk of a looping bed, seconds
+const STY_CHUNK = .5;           // a bed's level is automated in steps of this many seconds
 const STY_DASH = [10, 8], STY_SOLID = [];
 const STY_TAU = Math.PI * 2;
 const STY_PLACE = ['x', 'y', 'scale', 'alpha', 'visible', 'sail', 'aloft', 'cable', 'officer', 'heel', 'ensign', 'vx'];
@@ -97,10 +108,11 @@ const STY = {
   hide: new Set(), unhide: null, rm: false, seeking: false, ff: false, clock0: 0, burntMean: 735,
   cam: {x: 640, y: 305, z: 1}, tmp: {x: 0, y: 0, z: 1}, pt: {x: 0, y: 0},
   hintT0: -99, lastPress: -99, askKey: false, seen: false,
-  plateA: 0, caps: [], slate: null, slateT0: 0,
-  fontGen: 0, fontSeen: -1, fellSC: false, F: {lab: [], bayX: [], bayW: 0},
+  plateA: 0, caps: [], slate: null, slateT0: 0, touch: false, lastUse: {}, sepiaVg: null, sepiaCtx: null,
+  fontKey: -1, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
-  bus: null, muf: null, mufOff: 20000, dest: null, paused: false, mc: null, geom: null
+  bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
+  mc: null, geom: null
 };
 
 function styFig(type, seed) {
@@ -114,20 +126,22 @@ const STY_PROPS = {on: false, alpha: 1, bench: {k: 'bench', x: GEO.BENCH.x, y: G
 const STY_PT = [];                                       // the point band's draw list, refilled each frame
 const STY_MAP = {lab: 0, route: 0, flames: 0};
 const STY_CH = {title: '', sub: '', s: -1};
-const STY_C70 = {show: 0, ul: 0, line: '', title: 0, text: '', lineW: 0};
+const STY_C70 = {show: 0, ul: 0, line: '', title: 0, text: '', lineW: 0, tn: '', tk: '', tw: 0};
 const STY_HB = {sh: null, vessels: [], far: [], near: [], raiders: [], glow: []};
 const STY_MIL = {on: false, o: {xs: [], alpha: 0}};
-const STY_LAB = {on: false, r: '', a: '', s: 0, e: 0, rw: 0, aw: 0};
+const STY_LAB = {on: false, r: '', a: '', s: 0, e: 0, rw: 0, aw: 0, rn: '', rk: '', an: '', ak: '', hp: {x: 0, y: 0}};
+// the slate picture's cache name, key and width, worked out again only when its text, ink or fonts change
+const STY_SLM = {T: null, ink: -1, fk: -1, name: '', key: '', w: 0};
 const STY_IRIS = {r: 250};
 
-// Fonts: the page loads IM Fell English (index.html); until it arrives (or offline) the stack falls back to period-like
-// serifs. A finished font load bumps fontGen, so cached text is redrawn and captions re-wrapped.
-try { document.fonts.addEventListener('loadingdone', () => { STY.fontGen++; }); } catch (e) {}
-// While the page is hidden during a scene, the audio clock stops with the game clock (B.9 wiring).
+// While the page is hidden during a scene, the audio clock stops with the game clock (B.9 wiring). The context is
+// resumed on return whether or not the scene is still playing (it may have been stopped while hidden).
 document.addEventListener('visibilitychange', () => {
-  if (!A || !Story.active) return;
-  if (document.hidden) { STY.paused = true; A.suspend(); } else if (STY.paused) { STY.paused = false; A.resume(); }
+  if (!A) return;
+  if (document.hidden) { if (Story.active && !STY.paused) { STY.paused = true; A.suspend(); } }
+  else styResume();
 });
+function styResume() { if (STY.paused) { STY.paused = false; if (A) A.resume(); } }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The director
@@ -145,9 +159,10 @@ const Story = {
     if (memo[id]) return memo[id];
     const sc = STORY.scenes[id], T = STORY_STAGE, out = sc ? JSON.parse(JSON.stringify(sc.shots)) : [];
     for (const s of out) {
-      const z = T.zoom[s.id], zf = T.zoomFrom[s.id];
+      const z = T.zoom[s.id], zf = T.zoomFrom[s.id], cm = T.cam[s.id];
       if (s.cam && z) { s.cam.from.z *= z; s.cam.to.z *= z; }
       if (s.cam && zf) s.cam.from.z *= zf;
+      if (s.cam && cm) { if (cm.from) Object.assign(s.cam.from, cm.from); if (cm.to) Object.assign(s.cam.to, cm.to); }
       if (T.cut.includes(s.id)) s.cut = true;
       if (T.mix[s.id] != null) s.mix = JSON.parse(JSON.stringify(T.mix[s.id]));
       for (const a of s.acts || []) { const o = T.acts[s.id + ' ' + a.who + '.' + a.do]; if (o) Object.assign(a, JSON.parse(JSON.stringify(o))); }
@@ -156,9 +171,10 @@ const Story = {
   },
 
   play(id, onDone) {
-    if (this.active) styAbandon();
     const sc = STORY.scenes[id];
-    if (!sc) { if (onDone) onDone(); return; }
+    // an unknown id leaves a playing scene alone (and never leaves 'story' mode without a scene)
+    if (!sc) { if (!this.active && S.mode === 'story') S.mode = 'between'; if (onDone) onDone(); return; }
+    if (this.active) styAbandon();
     hide();
     styReset();
     const r = +Settings.get('storyRate');
@@ -167,6 +183,7 @@ const Story = {
     STY.rm = !!Settings.get('reducedMotion');
     STY.sc = sc; STY.id = id; STY.shots = this.shots(id); STY.clock0 = S.clock;
     STY.seen = !!store.get('armyoftwo.seenPrologue', false);
+    STY.touch = touchUI();
     S.mode = 'story';
     styEnter(sc.enter || {});
     styTimeline();
@@ -178,7 +195,6 @@ const Story = {
 
   update(dt) {
     if (!this.active) return;
-    if (STY.fontGen !== STY.fontSeen) { styFonts(); if (STY.shot) STY.caps = styCaps(STY.shot); }
     const d = dt * this.rate;
     this.t = Math.min(this.len, this.t + d);
     styRun(d, dt);
@@ -227,7 +243,11 @@ const Story = {
 
   seek(t) {
     STY.seeking = true;
-    try { let n = 0; while (this.active && this.t < t - 1e-9 && n++ < 200000) update(1 / 60); } finally { STY.seeking = false; }
+    try {
+      // stops when the scene ends or stops advancing (update() steps the story only while S.mode is 'story')
+      let n = 0;
+      while (this.active && S.mode === 'story' && this.t < t - 1e-9 && n++ < 200000) { const t0 = this.t; update(1 / 60); if (this.t <= t0) break; }
+    } finally { STY.seeking = false; }
   },
 
   hides(name) {
@@ -268,7 +288,7 @@ const Story = {
     const st = this.t - s.t;
     if (s.grade === 'sepia') stySepia(c);
     if (s.fade) {
-      const f = STY.rm ? .15 : s.fade;
+      const f = styFade(s.fade);
       if (st < f) { c.save(); c.globalAlpha = 1 - st / f; c.fillStyle = '#000'; c.fillRect(0, 0, W, HW_Y); c.restore(); }
     }
   },
@@ -344,6 +364,13 @@ function styTimeline() {
   }
   STY.acts.sort((p, q) => p.s - q.s);
   STY.cues.sort((p, q) => p.s - q.s);
+  // the last shot that shows each big cached picture, so its canvas is freed as soon as the scene is done with it
+  const L = STY.lastUse = {};
+  for (let i = 0; i < STY.shots.length; i++) {
+    const sh = STY.shots[i];
+    if (sh.view) L[sh.view] = i;
+    for (const a of sh.acts || []) if (a.who === 'harbor') L.harbor = i;
+  }
   // the bench by the keeper's house stands in the scenes at the point; the props wait there from the first present-day
   // shot of the prologue on (the fife and drum lie where the soldiers left them, N6)
   STY_PROPS.on = STY.id === 'prologue' || STY.id === 'epilogue';
@@ -354,8 +381,12 @@ function styTimeline() {
   }
 }
 
+// The cache names each picture uses (all start with 'story', so styCleanup frees whatever is left at the end).
+const STY_CACHES = {map: ['storymap'], chapter: ['storychapter'], card1870: ['storytable', 'storycard', 'storytitle'],
+  harbor: ['storysmoke']};
 function styShot(i) {
   const s = STY.shots[i]; STY.si = i; STY.shot = s;
+  for (const v in STY.lastUse) if (STY.lastUse[v] === i - 1 && STY_CACHES[v]) for (const n of STY_CACHES[v]) Art.cache.invalidate(n);
   STY.hide = new Set(STORY.DEFAULT_HIDE.concat(s.hide || []));
   STY.unhide = null;
   if (s.slate && !(s.slate === STY.slate && s.t - STY.slateT0 < 4.5)) { STY.slate = s.slate; STY.slateT0 = s.t; }
@@ -369,9 +400,10 @@ function styShot(i) {
 
 // One step of the timeline at Story.t: shots, acts (begin, step with progress u, end), mix, actors and boats.
 function styRun(d, dt) {
-  const t = Story.t;
+  const t = Story.t, A0 = STY.acts;
   while (STY.si + 1 < STY.shots.length && t >= STY.shots[STY.si + 1].t) styShot(STY.si + 1);
-  for (const x of STY.acts) {
+  for (let i = 0; i < A0.length; i++) {
+    const x = A0[i];
     if (x.st === 2) continue;
     if (x.s > t) break;
     if (x.st === 0) { x.st = 1; if (x.V && x.V.b) x.V.b(x); }
@@ -383,10 +415,13 @@ function styRun(d, dt) {
   const s = STY.shot;
   if (s && s.mix && typeof s.mix === 'object') S.mix = s.mix.from + (s.mix.to - s.mix.from) * clamp((t - s.t) / s.dur, 0, 1);
   else if (s && typeof s.mix === 'number') S.mix = s.mix;
+  styWindows();
   styActors(t);
   styBoats(d, dt);
   styHarborStep(t, dt);
 }
+// art-spec 1.4 and N12: the keeper's house windows glow as dusk turns to night (mix 1.8 to 2).
+function styWindows() { if (S.house) S.house.windows = clamp((S.mix - 1.8) / .2, 0, 1); }
 
 // A skip: every act still to come runs to its end at once, so the game state is what the scene would have left.
 function styFastForward() {
@@ -403,6 +438,7 @@ function styFastForward() {
     if (typeof m === 'number') { S.mix = m; break; }
     if (m && typeof m === 'object') { S.mix = m.to; break; }
   }
+  styWindows();
   STY.ff = false;
 }
 
@@ -452,6 +488,8 @@ function styBurntX(z) { const hx = 640 / z; return clamp(STY.burntMean, hx, 1280
 function styEase(e, u) { return e === 'io' ? u * u * (3 - 2 * u) : e === 'out' ? 1 - (1 - u) * (1 - u) : e === 'in' ? u * u : u; }
 function styEaseD(e, u) { return e === 'io' ? 6 * u * (1 - u) : e === 'out' ? 2 * (1 - u) : e === 'in' ? 2 * u : 1; }
 function styToward(v, to, step) { return v < to ? Math.min(to, v + step) : Math.max(to, v - step); }
+// narrative 2.9: with reduced motion every fade is at most .15 s (caption timings stay as they are)
+function styFade(d) { return STY.rm ? Math.min(d, .15) : d; }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The act verbs (C.1). Each is {dur (default), pre(x) at its shot's start, b(x) at its start, s(x, u, d) each step with
@@ -464,7 +502,10 @@ const STY_VERBS = {
   'chapter.title': {b(x) { STY_CH.title = x.a.title || x.a.text || ''; STY_CH.sub = x.a.sub || ''; STY_CH.s = x.s; }},
   'card1870.show': {s(x, u) { STY_C70.show = u; }},
   'card1870.underline': {b(x) { STY_C70.line = x.a.line || ''; }, s(x, u) { STY_C70.ul = u; }},
-  'card1870.title': {b(x) { STY_C70.text = x.a.text || ''; }, s(x, u) { STY_C70.title = u; }},
+  'card1870.title': {b(x) {
+    const T = STY_C70.text = x.a.text || '';
+    STY_C70.tn = 'storytitle'; STY_C70.tk = T + '|' + STY.fontKey; STY_C70.tw = Math.ceil(styMeasure(STY.F.title, T)) + 48;
+  }, s(x, u) { STY_C70.title = u; }},
   'harbor.vessels': {b(x) { styHarborVessels(x.a.list || [], x.sh); }},
   'harbor.raiders': {b(x) { styHarborRaiders(x.a.list || [], x.sh); }},
 
@@ -483,7 +524,11 @@ const STY_VERBS = {
     const w = S.warship; w.cable = 1; w.vx = 0;
     if (STY.ff) return;
     const p = shipToWorld(w, GEO.SHIP_PTS.HAWSE.x, 0, STY.pt);
-    for (let i = 0; i < 10; i++) S.parts.push({type: 'splash', x: p.x + rand(-3, 3) * w.scale, y: w.y + 1, vx: rand(-26, 26) * w.scale, vy: rand(-80, -35) * w.scale, life: .7, max: .7, size: rand(1.2, 2.6) * w.scale, c: '#eef3f1'});
+    for (let i = 0; i < 10; i++) {                      // seeded, so every playing of the scene splashes alike
+      const h1 = hash(i * 3.1 + 1), h2 = hash(i * 3.1 + 2), h3 = hash(i * 3.1 + 3), h4 = hash(i * 3.1 + 4);
+      S.parts.push({type: 'splash', x: p.x + (h1 * 6 - 3) * w.scale, y: w.y + 1, vx: (h2 * 52 - 26) * w.scale, vy: -(35 + h3 * 45) * w.scale,
+        life: .7, max: .7, size: (1.2 + h4 * 1.4) * w.scale, c: '#eef3f1'});
+    }
   }},
   'warship.weigh': {b(x) { x.r = {c0: S.warship.cable}; }, s(x, u) { S.warship.cable = x.r.c0 * (1 - u); }},
   'warship.aloft': {b(x) { x.r = {a0: S.warship.aloft}; }, s(x, u) { S.warship.aloft = lerp(x.r.a0, x.a.to != null ? x.a.to : 1, u); }},
@@ -560,7 +605,6 @@ const STY_VERBS = {
   'moon.rise': {dur: 5,
     pre(x) { const a = x.a; S.moon.x = a.x != null ? a.x : S.moon.x; S.moon.y = a.y0 != null ? a.y0 : S.moon.y; S.moon.a = 0; },
     s(x, u) { const a = x.a; if (a.x != null) S.moon.x = a.x; S.moon.y = lerp(a.y0, a.y1, u); S.moon.a = Math.min(1, u * 2.5); }},
-  'house.windows': {dur: 1.5, b(x) { x.r = {w0: S.house.windows || 0}; }, s(x, u) { S.house.windows = lerp(x.r.w0, 1, u); }},
 
   'sisters.place': {b(x) {
     const a = x.a;
@@ -574,7 +618,6 @@ const STY_VERBS = {
     s(x, u) { STY_M.alpha = u; }},
   'sisters.turn': {b(x) { STY_R.face = STY_A.face = x.a.face < 0 ? -1 : 1; }},
   'rebecca.turn': {b(x) { STY_R.face = x.a.face < 0 ? -1 : 1; }},
-  'abigail.turn': {b(x) { STY_A.face = x.a.face < 0 ? -1 : 1; }},
   'rebecca.gesture': {dur: .6, b(x) { STY_R.pose = 'point'; }, e(x) { if (STY_R.pose === 'point') STY_R.pose = STY_R.rest; }},
   'rebecca.pickUp': {b(x) { styPickUp(x, STY_R); }},
   'abigail.pickUp': {b(x) { styPickUp(x, STY_A); }},
@@ -610,6 +653,8 @@ const STY_VERBS = {
   'sisters.label': {dur: 3.2, b(x) {
     STY_LAB.on = true; STY_LAB.r = x.a.r || ''; STY_LAB.a = x.a.a || ''; STY_LAB.s = x.s; STY_LAB.e = x.e;
     STY_LAB.rw = styMeasure(STY.F.label, STY_LAB.r) + 18; STY_LAB.aw = styMeasure(STY.F.label, STY_LAB.a) + 18;
+    STY_LAB.rn = 'storytag:' + STY_LAB.r; STY_LAB.rk = STY.fontKey + '|' + STY_LAB.r;
+    STY_LAB.an = 'storytag:' + STY_LAB.a; STY_LAB.ak = STY.fontKey + '|' + STY_LAB.a;
   }},
   'props.place': {b(x) {
     const a = x.a, P = STY_PROPS;
@@ -682,7 +727,8 @@ function styPickUp(x, f) {
   }
 }
 function styActors(t) {
-  for (const f of STY_FIGS) {
+  for (let i = 0; i < STY_FIGS.length; i++) {
+    const f = STY_FIGS[i];
     if (!f.on || f.playT0 < 0) continue;
     if (t >= f.playT0 && t < f.playT1) { if (f.pose === 'carry') f.pose = 'play'; }
     else if (t >= f.playT1) { if (f.pose === 'play') f.pose = f.rest; f.playT0 = f.playT1 = -1; }
@@ -740,7 +786,7 @@ function styHarborVessels(list, sh) {
     const far = !!v.far, burn = v.burn || 0;
     return {x: v.x, y: far ? 466 : 482, x0: v.x, y0: far ? 466 : 482, dx: 0, dy: 0, kind: v.kind || 'schooner',
       scale: far ? .55 : 1, face: v.face || (i % 3 === 1 ? -1 : 1), burn, flames: burn > 0, burnt: false,
-      towed: !!v.towed, furled: true, bob: (i * 1.7) % 6.28, far, sway: i * 1.3};
+      towed: !!v.towed, furled: true, bob: (i * 1.7) % 6.28, far, sway: i * 1.3, smk: i % 2, hk: .86 + .24 * hash(i + .5)};
   });
   H.far = H.vessels.filter(v => v.far);
   H.near = H.vessels.filter(v => !v.far);
@@ -761,19 +807,24 @@ function styHarborRaiders(list, sh) {
     if (r.towing != null) {
       let v = null;
       for (const q of H.vessels) if (!v || Math.abs(q.x0 - r.towing) < Math.abs(v.x0 - r.towing)) v = q;
-      if (v) { b.towV = v; v.dx = b.dx; v.dy = b.dy; b.tow = {x: v.x, y: v.y - 4}; }
+      // a towed vessel follows bow first: she turns her bow (on the left at face 1, art-spec 1.10) to the boat
+      if (v) { b.towV = v; v.dx = b.dx; v.dy = b.dy; v.face = r.x > v.x0 ? -1 : 1; b.tow = {x: 0, y: 0}; styTowPt(b); }
     }
     return b;
   });
 }
+// The tow line's far end: the towed vessel's stem head (half her hull length, art-spec 1.10, from her center).
+const STY_HALF = {sloop: 50, schooner: 59, chebacco: 40};
+function styTowPt(b) { const v = b.towV; b.tow.x = v.x - v.face * (STY_HALF[v.kind] || 50) * v.scale; b.tow.y = v.y - 8 * v.scale; }
 function styHarborStep(t, dt) {
   const H = STY_HB;
   if (!H.sh || H.sh !== STY.shot) return;
-  const u = clamp((t - H.sh.t) / H.sh.dur, 0, 1);
-  for (const v of H.vessels) if (v.dx || v.dy) { v.x = v.x0 + v.dx * u; v.y = v.y0 + v.dy * u; }
-  for (const b of H.raiders) {
+  const u = clamp((t - H.sh.t) / H.sh.dur, 0, 1), V = H.vessels, R = H.raiders;
+  for (let i = 0; i < V.length; i++) { const v = V[i]; if (v.dx || v.dy) { v.x = v.x0 + v.dx * u; v.y = v.y0 + v.dy * u; } }
+  for (let i = 0; i < R.length; i++) {
+    const b = R[i];
     b.wx = b.x0 + b.dx * u; b.wy = b.y0 + b.dy * u; b.t = (b.t || 0) + dt;
-    if (b.towV) { const v = b.towV, side = b.wx >= v.x ? 1 : -1; b.tow.x = v.x + side * 30 * v.scale; b.tow.y = v.y - 4; }
+    if (b.towV) styTowPt(b);
   }
 }
 
@@ -781,13 +832,24 @@ function styHarborStep(t, dt) {
 // Fonts and captions
 
 function styFont(style, px, sc) {
-  return (sc && !STY.fellSC ? 'small-caps ' : '') + (style ? style + ' ' : '') + px + 'px ' + (sc ? STY_SCF : STY_SERIF);
+  return (sc && !STY.fellSC ? 'small-caps ' : '') + (style ? style + ' ' : '') + px + 'px ' + (sc ? STY.scf : STY.serif);
 }
+// At play(): IM Fell English joins the stack only if both its roman and italic faces have loaded (a face still loading
+// would swap in mid-scene), its small caps face only if loaded; fontKey (0-3) keys the cached text pictures.
 function styFonts() {
-  STY.fontSeen = STY.fontGen;
-  let sc = false;
-  try { document.fonts.forEach(f => { if (f.status === 'loaded' && f.family.replace(/["']/g, '') === 'IM Fell English SC') sc = true; }); } catch (e) {}
-  STY.fellSC = sc;
+  let ro = false, it = false, sc = false;
+  try {
+    document.fonts.forEach(f => {
+      if (f.status !== 'loaded') return;
+      const n = f.family.replace(/["']/g, '');
+      if (n === 'IM Fell English') { if (f.style === 'italic') it = true; else ro = true; } else if (n === 'IM Fell English SC') sc = true;
+    });
+  } catch (e) {}
+  const fell = ro && it, key = (fell ? 1 : 0) + (sc ? 2 : 0);
+  if (key === STY.fontKey) return;
+  STY.fontKey = key; STY.fellSC = sc;
+  STY.serif = fell ? '"IM Fell English", ' + STY_SYS : STY_SYS;
+  STY.scf = sc ? '"IM Fell English SC", ' + STY.serif : STY.serif;
   const F = STY.F;
   F.tag = styFont('', 13, true); F.slate = styFont('italic', 20, false); F.hint = styFont('italic', 14, false);
   F.label = styFont('', 16, false); F.ch1 = styFont('', 64, false); F.ch2 = styFont('italic', 28, false);
@@ -844,12 +906,13 @@ function styCaps(s) {
 // The point plane (y 446-456): the small sisters, the mother, the bench, the fife and the drum, sorted by feet y (B.5.2).
 function styFigBand(c, P, t, band) {
   const L = STY_PT; L.length = 0;
-  for (const f of STY_FIGS) if (f.on && f.alpha > 0 && f.band === band) L.push(f);
+  for (let i = 0; i < STY_FIGS.length; i++) { const f = STY_FIGS[i]; if (f.on && f.alpha > 0 && f.band === band) L.push(f); }
   const pr = STY_PROPS;
   if (band === 'point' && pr.on && pr.alpha > 0) { L.push(pr.bench); if (pr.fife.on) L.push(pr.fife); if (pr.drum.on) L.push(pr.drum); }
   if (!L.length) return;
   for (let i = 1; i < L.length; i++) { const e = L[i]; let j = i - 1; while (j >= 0 && L[j].y > e.y) { L[j + 1] = L[j]; j--; } L[j + 1] = e; }
-  for (const e of L) {
+  for (let i = 0; i < L.length; i++) {
+    const e = L[i];
     if (e.k === 'fig') { drawFigure(c, P, t, e); continue; }
     const a = pr.alpha;
     if (a < 1) { c.save(); c.globalAlpha *= a; }
@@ -861,36 +924,41 @@ function styFigBand(c, P, t, band) {
 }
 
 function styHarbor(c, P, t) {
-  const H = STY_HB, k = deviceScale() * 1.6;
-  const spr = Art.cache.get('storysmoke', 0, 80 * k, 220 * k, stySmokeDraw);
-  styHarborSmoke(c, spr, H.far, t);
-  for (const v of H.far) drawHarborVessel(c, P, t, v);
-  for (const b of H.raiders) drawBoat(c, P, t, b);
-  styHarborSmoke(c, spr, H.near, t);
-  for (const v of H.near) drawHarborVessel(c, P, t, v);
+  const H = STY_HB, k = Math.min(deviceScale() * 1.65, 2.5), F = H.far, N = H.near, R = H.raiders;
+  const s0 = Art.cache.get('storysmoke0', 0, 150 * k, 360 * k, stySmokeDraw), s1 = Art.cache.get('storysmoke1', 1, 150 * k, 360 * k, stySmokeDraw);
+  styHarborSmoke(c, s0, s1, F, t);
+  for (let i = 0; i < F.length; i++) drawHarborVessel(c, P, t, F[i]);
+  for (let i = 0; i < R.length; i++) drawBoat(c, P, t, R[i]);
+  styHarborSmoke(c, s0, s1, N, t);
+  for (let i = 0; i < N.length; i++) drawHarborVessel(c, P, t, N[i]);
   if (H.glow.length) drawFireGlow(c, t, H.glow);
 }
-// N17: a dark column of smoke over each burning vessel, leaning downwind and swaying a little.
-function styHarborSmoke(c, spr, list, t) {
+// N17: a dark column of smoke over each burning vessel, rising high past the horizon, leaning downwind and swaying a
+// little; two variants and a height of .86-1.1 per vessel, so no two columns match.
+function styHarborSmoke(c, s0, s1, list, t) {
   const ga = c.globalAlpha;
-  for (const v of list) {
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
     if (!(v.burn > 0)) continue;
-    const s = v.scale, sw = STY.rm ? 0 : Math.sin(t * .5 + v.sway) * 2.5 * s;
+    const s = v.scale, q = s * v.hk, sw = STY.rm ? 0 : Math.sin(t * .5 + v.sway) * 2.5 * s;
     c.globalAlpha = ga * .9 * v.burn;
-    c.drawImage(spr, v.x - 24 * s + sw, v.y - 226 * s, 80 * s, 220 * s);
+    c.drawImage(v.smk ? s1 : s0, v.x - 40 * q + sw, v.y - 12 * s - 350 * q, 150 * q, 360 * q);
   }
   c.globalAlpha = ga;
 }
-// The smoke sprite, 80 x 220 world units, its foot at (24, 214): soft puffs that widen and thin as they rise, bending
-// to the right (the light westerly of art-spec 1.6), with a paler rim on the upwind side for volume.
-function stySmokeDraw(g, w, h) {
-  g.scale(w / 80, h / 220);
-  const rnd = Art.rng(612);
+// The smoke sprite, 150 x 360 world units, its foot at (40, 350): soft puffs that widen, pale and thin away to nothing
+// as they rise 300 units, bending to the right (the light westerly of art-spec 1.6), from #3A3028 at the fire to
+// #6E655C aloft (art-spec 1.10), with a paler rim on the upwind side for volume. Every puff stays inside the canvas.
+function stySmokeDraw(g, w, h, key) {
+  g.scale(w / 150, h / 360);
+  const rnd = Art.rng(key ? 977 : 612), N = 34;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < 26; i++) {
-      const f = i / 25, x = 24 + f * f * 38 + (rnd() - .5) * (3 + f * 8) - pass * (3 + f * 4), y = 212 - f * 196 - pass * 3;
-      const r = 5 + f * 22 + rnd() * 3, a = pass ? .1 * (1 - f) : .6 * Math.pow(1 - f, .75) + .07;
-      const col = pass ? '150,138,124' : (f < .15 ? '34,28,24' : '46,40,36');
+    for (let i = 0; i < N; i++) {
+      const f = i / (N - 1), r = 6 + f * 28 + rnd() * 4;
+      const x = clamp(40 + f * 6 + f * f * 62 + (rnd() - .5) * (4 + f * 12) - pass * (3 + f * 5), r + 1, 149 - r);
+      const y = Math.max(r + 1, 344 - f * 300 - pass * 3 + (rnd() - .5) * 6);
+      const a = pass ? .09 * (1 - f) : (.62 * Math.pow(1 - f, 1.1) + .04) * (f > .8 ? (1 - f) / .2 : 1);
+      const col = pass ? '150,138,124' : Math.round(58 + 52 * f) + ',' + Math.round(48 + 53 * f) + ',' + Math.round(40 + 52 * f);
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
       gr.addColorStop(0, 'rgba(' + col + ',' + a.toFixed(3) + ')'); gr.addColorStop(.55, 'rgba(' + col + ',' + (a * .6).toFixed(3) + ')');
       gr.addColorStop(1, 'rgba(' + col + ',0)');
@@ -902,24 +970,29 @@ function stySmokeDraw(g, w, h) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Drawing: card views (world units, inside the camera)
 
+// The map is drawn at its closest zoom (P2 ends at 1.15), capped near 4.5 megapixels, and freed after P2 (styShot).
 function styMap(c, t) {
-  const k = deviceScale() * 1.16;
-  c.drawImage(Art.cache.get('storymap', STY.fontGen, 1280 * k, 610 * k, styMapDraw), 0, 0, 1280, 610);
+  const k = Math.min(deviceScale() * 1.16, 2.4);
+  c.drawImage(Art.cache.get('storymap', STY.fontKey, 1280 * k, 610 * k, styMapDraw), 0, 0, 1280, 610);
   if (STY_MAP.route > 0) styRoute(c, STY_MAP.route);
   if (STY_MAP.flames > 0) styMapFlames(c, t, STY_MAP.flames);
-  if (STY_MAP.lab > 0) styMapLabels(c, STY_MAP.lab);
+  if (STY_MAP.lab > 0) {
+    c.globalAlpha = styEase('io', STY_MAP.lab);
+    c.drawImage(Art.cache.get('storymaplab', STY.fontKey, 690 * k, 320 * k, styMapLabelDraw), 520, 160, 690, 320);
+    c.globalAlpha = 1;
+  }
 }
-function styMapLabels(c, u) {
+// The place names, drawn once into a picture of the map area (520, 160)-(1210, 480) that fades in as one.
+function styMapLabelDraw(g, w) {
   const F = STY.F;
-  c.globalAlpha = styEase('io', u);
-  c.fillStyle = '#3b2a1a'; c.textBaseline = 'alphabetic';
-  c.font = F.bay; c.textAlign = 'left';
-  for (let i = 0; i < STY_BAY.length; i++) if (STY_BAY[i] !== ' ') c.fillText(STY_BAY[i], F.bayX[i], 200);
+  g.setTransform(w / 690, 0, 0, w / 690, -520 * w / 690, -160 * w / 690);
+  g.fillStyle = '#3b2a1a'; g.textBaseline = 'alphabetic';
+  g.font = F.bay; g.textAlign = 'left';
+  for (let i = 0; i < STY_BAY.length; i++) if (STY_BAY[i] !== ' ') g.fillText(STY_BAY[i], F.bayX[i], 200);
   for (let i = 0; i < STY_MAPLABELS.length; i++) {
     const L = STY_MAPLABELS[i];
-    c.font = F.lab[i]; c.textAlign = L[5]; c.fillText(L[0], L[3], L[4]);
+    g.font = F.lab[i]; g.textAlign = L[5]; g.fillText(L[0], L[3], L[4]);
   }
-  c.globalAlpha = 1;
 }
 // The June route (N1): a dashed red line drawn out to its leading end, three boat marks riding it.
 function styRoute(c, u) {
@@ -1121,10 +1194,32 @@ function styCompass(g, x, y, r, ink) {
   g.restore();
 }
 
-// Low-resolution soft layers (vignettes, paper mottling, the lamplight on the table), drawn scaled over 1280 x 610.
-function styVig(name, draw) { return Art.cache.get(name, 0, 320, 152, draw); }
-function styPaperVigDraw(g, w, h) {
-  g.scale(w / 1280, h / 610);
+// The card bases (art-spec 5.3: screen resolution, key 'none'), each freed after its last shot (styShot).
+function styCardRes() { return Math.min(deviceScale(), 2.4); }
+function styChapterDraw(g, w, h) {
+  const G = styGeom();
+  g.setTransform(w / 1280, 0, 0, h / 610, 0, 0);
+  g.fillStyle = '#eadbb8'; g.fillRect(0, 0, 1280, 610);
+  styPaperMottle(g);
+  g.strokeStyle = 'rgba(60,40,20,.06)'; g.lineWidth = 1; g.stroke(G.fib);
+  g.strokeStyle = '#6b4a2b'; g.lineWidth = 2; g.strokeRect(18, 18, 1244, 574);
+  g.globalAlpha = .6; g.lineWidth = .8; g.strokeRect(23.5, 23.5, 1233, 563); g.globalAlpha = 1;
+}
+function styTableDraw(g, w, h) {
+  const G = styGeom();
+  g.setTransform(w / 1280, 0, 0, h / 610, 0, 0);
+  g.fillStyle = '#2a1e14'; g.fillRect(0, 0, 1280, 610);
+  g.lineWidth = 1; g.strokeStyle = 'rgba(255,226,190,.035)'; g.stroke(G.grain);
+  g.strokeStyle = 'rgba(0,0,0,.22)'; g.stroke(G.grain2);
+  const lg = g.createRadialGradient(640, 290, 40, 640, 300, 560);
+  lg.addColorStop(0, 'rgba(255,196,120,.16)'); lg.addColorStop(.55, 'rgba(255,170,90,.05)'); lg.addColorStop(1, 'rgba(255,170,90,0)');
+  g.fillStyle = lg; g.fillRect(0, 0, 1280, 610);
+  const vg = g.createRadialGradient(640, 305, 260, 640, 305, 780);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)');
+  g.fillStyle = vg; g.fillRect(0, 0, 1280, 610);
+}
+// Paper mottling and its vignette, in card units (the caller sets the transform).
+function styPaperMottle(g) {
   const mr = Art.rng(93);
   for (let i = 0; i < 14; i++) {
     const x = mr() * 1280, y = mr() * 610, r = 80 + mr() * 180, dark = mr() < .5;
@@ -1136,30 +1231,11 @@ function styPaperVigDraw(g, w, h) {
   vg.addColorStop(0, 'rgba(60,35,10,0)'); vg.addColorStop(1, 'rgba(60,35,10,.38)');
   g.fillStyle = vg; g.fillRect(0, 0, 1280, 610);
 }
-function styTableVigDraw(g, w, h) {
-  g.scale(w / 1280, h / 610);
-  const lg = g.createRadialGradient(640, 290, 40, 640, 300, 560);
-  lg.addColorStop(0, 'rgba(255,196,120,.16)'); lg.addColorStop(.55, 'rgba(255,170,90,.05)'); lg.addColorStop(1, 'rgba(255,170,90,0)');
-  g.fillStyle = lg; g.fillRect(0, 0, 1280, 610);
-  const vg = g.createRadialGradient(640, 305, 260, 640, 305, 780);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)');
-  g.fillStyle = vg; g.fillRect(0, 0, 1280, 610);
-}
-function stySepiaVigDraw(g, w, h) {
-  g.scale(w / 1280, h / 610);
-  const vg = g.createRadialGradient(640, 305, 300, 640, 305, 760);
-  vg.addColorStop(0, 'rgba(40,22,8,0)'); vg.addColorStop(1, 'rgba(40,22,8,.55)');
-  g.fillStyle = vg; g.fillRect(0, 0, 1280, 610);
-}
 
 // N14: the chapter card. The title fades up, the rule grows out from its diamond, then the line below fades in.
 function styChapter(c) {
-  const G = styGeom(), st = STY_CH.s >= 0 ? Story.t - STY_CH.s : 0, F = STY.F;
-  c.fillStyle = '#eadbb8'; c.fillRect(0, 0, 1280, 610);
-  c.drawImage(styVig('storypaper', styPaperVigDraw), 0, 0, 1280, 610);
-  c.strokeStyle = 'rgba(60,40,20,.06)'; c.lineWidth = 1; c.stroke(G.fib);
-  c.strokeStyle = '#6b4a2b'; c.lineWidth = 2; c.strokeRect(18, 18, 1244, 574);
-  c.globalAlpha = .6; c.lineWidth = .8; c.strokeRect(23.5, 23.5, 1233, 563); c.globalAlpha = 1;
+  const st = STY_CH.s >= 0 ? Story.t - STY_CH.s : 0, F = STY.F, k = styCardRes();
+  c.drawImage(Art.cache.get('storychapter', 'none', 1280 * k, 610 * k, styChapterDraw), 0, 0, 1280, 610);
   if (!STY_CH.title) return;
   const a1 = styEase('io', clamp((st - .1) / .7, 0, 1)), a2 = styEase('io', clamp((st - .45) / .6, 0, 1)), a3 = styEase('io', clamp((st - .8) / .7, 0, 1));
   c.fillStyle = '#3b2a1a'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
@@ -1178,14 +1254,11 @@ function styChapter(c) {
 
 // N13: the card of the 1870s on a dark tabletop, tilted 1 degree; E7's gold underline and the title below it.
 function styCard70(c) {
-  const G = styGeom(), F = STY.F;
-  c.fillStyle = '#2a1e14'; c.fillRect(0, 0, 1280, 610);
-  c.lineWidth = 1; c.strokeStyle = 'rgba(255,226,190,.035)'; c.stroke(G.grain);
-  c.strokeStyle = 'rgba(0,0,0,.22)'; c.stroke(G.grain2);
-  c.drawImage(styVig('storytable', styTableVigDraw), 0, 0, 1280, 610);
+  const kb = styCardRes();
+  c.drawImage(Art.cache.get('storytable', 'none', 1280 * kb, 610 * kb, styTableDraw), 0, 0, 1280, 610);
   const a = styEase('out', STY_C70.show);
   if (a > 0) {
-    const k = deviceScale(), cv = Art.cache.get('storycard', STY.fontGen, 616 * k, 356 * k, styCardDraw);
+    const k = deviceScale(), cv = Art.cache.get('storycard', STY.fontKey, 616 * k, 356 * k, styCardDraw);
     c.save(); c.translate(640, 305); c.rotate(STY_ROT1);
     const s = 1.025 - .025 * a; c.scale(s, s); c.globalAlpha = a;
     c.drawImage(cv, -308, -178, 616, 356);
@@ -1197,12 +1270,19 @@ function styCard70(c) {
     c.restore();
   }
   if (STY_C70.title > 0 && STY_C70.text) {
-    const b = styEase('io', STY_C70.title);
-    c.save(); c.globalAlpha = b; c.font = F.title; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 8 * deviceScale(); c.shadowOffsetY = 2 * deviceScale();
-    c.fillStyle = '#f1ece0'; c.fillText(STY_C70.text, 640, 520 + (1 - b) * 5);
-    c.restore();
+    // E7's title with its soft shadow, drawn once into a picture (no shadow blur per frame)
+    const b = styEase('io', STY_C70.title), k = deviceScale(), w = STY_C70.tw;
+    c.globalAlpha = b;
+    c.drawImage(Art.cache.get(STY_C70.tn, STY_C70.tk, w * k, 84 * k, styTitleDraw), 640 - w / 2, 520 + (1 - b) * 5 - 52, w, 84);
+    c.globalAlpha = 1;
   }
+}
+function styTitleDraw(g, w, h, key) {
+  const k = h / 84, T = key.slice(0, key.lastIndexOf('|'));
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.font = STY.F.title; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 8 * k; g.shadowOffsetY = 2 * k;
+  g.fillStyle = '#f1ece0'; g.fillText(T, w / k / 2, 52);
 }
 function styCardDraw(g, w, h) {
   const k = w / 616; g.setTransform(k, 0, 0, k, 0, 0);
@@ -1240,7 +1320,12 @@ function stySepia(c) {
   if (c.globalCompositeOperation === 'saturation') { c.globalAlpha = .85; c.fillStyle = '#808080'; c.fillRect(0, 0, W, HW_Y); }
   c.globalCompositeOperation = 'multiply'; c.globalAlpha = .35; c.fillStyle = '#704a1e'; c.fillRect(0, 0, W, HW_Y);
   c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
-  c.drawImage(styVig('storysepia', stySepiaVigDraw), 0, 0, W, HW_Y);
+  if (!STY.sepiaVg || STY.sepiaCtx !== c) {             // one gradient, made once and filled each frame (art-spec 5.3)
+    const vg = c.createRadialGradient(640, 305, 300, 640, 305, 760);
+    vg.addColorStop(0, 'rgba(40,22,8,0)'); vg.addColorStop(1, 'rgba(40,22,8,.55)');
+    STY.sepiaVg = vg; STY.sepiaCtx = c;
+  }
+  c.fillStyle = STY.sepiaVg; c.fillRect(0, 0, W, HW_Y);
   if (!STY.rm) { const f = .04 * hash(Math.floor(S.clock / .08)); if (f > .004) { c.globalAlpha = f; c.fillStyle = '#fff3d6'; c.fillRect(0, 0, W, HW_Y); } }
   c.globalAlpha = 1; c.strokeStyle = '#3b2a1a'; c.lineWidth = 2; rr(c, 14, 14, W - 28, HW_Y - 28, 10); c.stroke();
   c.restore();
@@ -1248,7 +1333,7 @@ function stySepia(c) {
 
 // N7: the spyglass view: black outside a circle (an evenodd fill, no clip), ringed in brass.
 function styGlass(c, st) {
-  const R = Math.max(.5, STY_IRIS.r * Math.min(1, st / .3));
+  const R = Math.max(.5, STY_IRIS.r * (STY.rm ? 1 : Math.min(1, st / .3)));    // reduced motion: no iris opening
   c.fillStyle = '#000'; c.beginPath(); c.rect(0, 0, W, HW_Y); c.arc(640, 305, R, 0, STY_TAU); c.fill('evenodd');
   const k = deviceScale(), cv = Art.cache.get('storyglass', 0, 560 * k, 560 * k, styGlassDraw), s = R / 250;
   c.drawImage(cv, 640 - 280 * s, 305 - 280 * s, 560 * s, 560 * s);
@@ -1265,28 +1350,36 @@ function styGlassDraw(g, w) {
   g.beginPath(); g.arc(-70, -95, 46, Math.PI * 1.05, Math.PI * 1.45); g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 9; g.lineCap = 'round'; g.stroke();
 }
 
-// N5: the name labels of P7, small parchment tags with a leader line to each sister's head.
+// N5: the name labels of P7, small parchment tags with a leader line to each sister's head, anchored through
+// fromScene() (B.5.3).
 function styLabels(c) {
-  const L = STY_LAB, e = Story.t;
+  const L = STY_LAB, e = Story.t, fd = styFade(.3);
   if (e < L.s || e > L.e) return;
-  const a = Math.min(1, (e - L.s) / .3, (L.e - e) / .3), v = S.camView;
+  const a = Math.min(1, (e - L.s) / fd, (L.e - e) / fd), v = S.camView;
   if (a <= 0 || !v) return;
-  c.font = STY.F.label; c.textBaseline = 'alphabetic'; c.textAlign = 'center';
-  styTag(c, STY_R, L.r, L.rw, -1, a, v);
-  styTag(c, STY_A, L.a, L.aw, 1, a, v);
+  styTag(c, STY_R, L.r, L.rw, L.rn, L.rk, -1, a);
+  styTag(c, STY_A, L.a, L.aw, L.an, L.ak, 1, a);
   c.globalAlpha = 1;
 }
-function styTag(c, f, text, w, side, a, v) {
+function styTag(c, f, text, w, name, key, side, a) {
   if (!f.on || !text) return;
-  const h = f.h != null ? f.h : Art.figH(f.type, f.y);
-  const hx = (f.x - v.fx) * v.z + W / 2, hy = (f.y - h - v.fy) * v.z + HW_Y / 2;
-  const bx = clamp(side < 0 ? hx - 40 - w : hx + 40, 8, W - 8 - w), by = clamp(hy - 70, 70, HW_Y - 40);
+  const q = STY_LAB.hp; q.x = f.x; q.y = f.y - (f.h != null ? f.h : Art.figH(f.type, f.y));
+  const hp = fromScene(q), hx = hp.x, hy = hp.y;
+  const bx = clamp(side < 0 ? hx - 40 - w : hx + 40, 8, W - 8 - w), by = clamp(hy - 70, 70, HW_Y - 40), k = deviceScale();
   c.globalAlpha = a;
   c.beginPath(); c.moveTo(side < 0 ? bx + w - 10 : bx + 10, by + 24); c.lineTo(hx, hy - 4);
   c.strokeStyle = 'rgba(42,26,14,.75)'; c.lineWidth = 1.2; c.stroke();
-  c.fillStyle = '#eadbb8'; rr(c, bx, by, w, 24, 4); c.fill();
-  c.strokeStyle = '#6b4a2b'; c.lineWidth = 1.2; c.stroke();
-  c.fillStyle = '#2a1a0e'; c.fillText(text, bx + w / 2, by + 17);
+  c.drawImage(Art.cache.get(name, key, (w + 4) * k, 28 * k, styTagDraw), bx - 2, by - 2, w + 4, 28);
+}
+// A name tag (parchment, rule, name), w + 4 by 28 units; key = fontKey|name (one cache name per tag, so a new tag
+// never shows another's stale picture for a frame).
+function styTagDraw(g, w, h, key) {
+  const k = h / 28, tw = w / k - 4, text = key.slice(key.indexOf('|') + 1);
+  g.setTransform(k, 0, 0, k, 2 * k, 2 * k);
+  g.fillStyle = '#eadbb8'; rr(g, 0, 0, tw, 24, 4); g.fill();
+  g.strokeStyle = '#6b4a2b'; g.lineWidth = 1.2; g.stroke();
+  g.font = STY.F.label; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+  g.fillStyle = '#2a1a0e'; g.fillText(text, tw / 2, 17);
 }
 
 // N15: the bottom bar, the parchment plate, the caption in its voice and the tag pill.
@@ -1298,9 +1391,11 @@ function styBar(c, st) {
   const k = deviceScale();
   c.globalAlpha = pa; c.drawImage(Art.cache.get('storyplate', 0, 1016 * k, 102 * k, styPlateDraw), 132, 614, 1016, 102);
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-  for (const cp of STY.caps) {
+  const fd = styFade(.25), C = STY.caps;
+  for (let j = 0; j < C.length; j++) {
+    const cp = C[j];
     if (st < cp.from || st > cp.to) continue;
-    const a = Math.min(1, (st - cp.from) / .25, (cp.to - st) / .25) * pa; if (a <= 0) continue;
+    const a = Math.min(1, (st - cp.from) / fd, (cp.to - st) / fd) * pa; if (a <= 0) continue;
     c.globalAlpha = a; c.font = cp.font; c.fillStyle = cp.color;
     const n = cp.lines.length, y0 = 665 - (n - 1) * 16 + cp.px * .34;
     for (let i = 0; i < n; i++) c.fillText(cp.lines[i], 640, y0 + i * 32);
@@ -1334,24 +1429,35 @@ function styPlateDraw(g, w) {
   g.strokeStyle = '#6b4a2b'; g.lineWidth = 2; rr(g, x + 1, y + 1, pw - 2, ph - 2, 5.5); g.stroke();
 }
 
-// The slate: top left, appears with its shot, fades in .4 s, holds 3.5 s, fades out .6 s (N15).
+// The slate: top left, appears with its shot, fades in .4 s, holds 3.5 s, fades out .6 s (N15; .15 s fades with
+// reduced motion). Ink on the paper cards; elsewhere light text with a soft shadow, drawn once into a picture.
 function stySlate(c) {
   if (!STY.slate) return;
   const e = Story.t - STY.slateT0; if (e < 0 || e > 4.5) return;
-  const a = e < .4 ? e / .4 : e > 3.9 ? (4.5 - e) / .6 : 1;
-  const s = STY.shot, ink = s && (s.view === 'map' || s.view === 'chapter');
-  c.globalAlpha = a; c.font = STY.F.slate; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-  if (ink) c.fillStyle = '#2a1a0e';
-  else { c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 7 * deviceScale(); c.shadowOffsetY = 1.5 * deviceScale(); c.fillStyle = '#f6eedc'; }
-  c.fillText(STY.slate, 24, 44);
-  c.shadowColor = 'rgba(0,0,0,0)'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+  const fi = styFade(.4), fo = styFade(.6), a = e < fi ? e / fi : e > 4.5 - fo ? (4.5 - e) / fo : 1;
+  const s = STY.shot, ink = s && (s.view === 'map' || s.view === 'chapter') ? 1 : 0, k = deviceScale(), T = STY.slate, m = STY_SLM;
+  if (m.T !== T || m.ink !== ink || m.fk !== STY.fontKey) {
+    m.T = T; m.ink = ink; m.fk = STY.fontKey; m.name = 'storyslate:' + T + ink; m.key = STY.fontKey + '|' + ink + T;
+    m.w = Math.ceil(styMeasure(STY.F.slate, T)) + 32;
+  }
+  c.globalAlpha = a;
+  c.drawImage(Art.cache.get(m.name, m.key, m.w * k, 44 * k, stySlateDraw), 8, 16, m.w, 44);
   c.globalAlpha = 1;
+}
+// The slate picture: w by 44 units, its text at (16, 28) (the slate's baseline sits at y 44 on the screen).
+function stySlateDraw(g, w, h, key) {
+  const k = h / 44, i = key.indexOf('|'), ink = key[i + 1] === '1', T = key.slice(i + 2);
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.font = STY.F.slate; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  if (ink) g.fillStyle = '#2a1a0e';
+  else { g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 7 * k; g.shadowOffsetY = 1.5 * k; g.fillStyle = '#f6eedc'; }
+  g.fillText(T, 16, 28);
 }
 
 // The skip hint, right-aligned at (1270, 714). On a first viewing of the prologue it comes up after 3 s.
 function styHint(c) {
   if (!STY.sc || STY.sc.skippable === false) return;
-  const sk = (STORY.text && STORY.text.skip) || {}, asking = S.clock - STY.hintT0 <= 2, touch = touchUI();
+  const sk = (STORY.text && STORY.text.skip) || {}, asking = S.clock - STY.hintT0 <= 2, touch = STY.touch;
   let text;
   if (asking) text = STY.askKey ? sk.confirmKeys || 'Press again to skip' : sk.confirmTouch || 'Tap again to skip';
   else text = touch ? sk.touch || 'Tap to skip' : sk.keys || 'Press any key to skip';
@@ -1366,15 +1472,37 @@ function styHint(c) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Sound (narrative 2.8, B.11, C.4). Cue times follow the scene clock: a cue at scene time s plays at
 // atClock(sceneStartClock + s / rate). One-shots are scheduled at most STY_LOOK s ahead; repeating cues are generators
-// stepped each frame; the surf and wind beds are noise chunks of STY_CHUNK s. Everything plays into the muffle filter in
-// front of storyBus, except ring-outs, which go to master and play on after the scene (B.11).
+// stepped each frame; the surf and wind beds are filtered loops of W6's own noise whose level is automated STY_CHUNK s
+// at a time. Everything plays into the muffle filter in front of storyBus, except ring-outs, which play into a gain of
+// their own on master: on a normal end they play on under the next card; a skip fades them with the bus (narrative 2.8).
 
-function styWhen(s) { return atClock(STY.clock0 + s / Story.rate); }
+// Every start time sits half a sample frame past a frame boundary. A GainNode starts at gain 1 and the voices close it
+// with setValueAtTime(0, when), so a noise burst whose start lands exactly on a frame (as any cue that is due "now"
+// does, at A.currentTime) lets its first full-scale sample through: a click. Half a frame in, the gain is shut first.
+function styWhen(s) { const r = A.sampleRate; return (Math.ceil(atClock(STY.clock0 + s / Story.rate) * r - .001) + .5) / r; }
 function styTau(T) { return (S.clock - STY.clock0 + (T - A.currentTime)) * Story.rate; }
+
+// W6's own noise: 4 s, seeded, made once per AudioContext at the first scene (never at load).
+function styNoiseBuf() {
+  if (STY.nb && STY.nbCtx === A) return STY.nb;
+  const n = Math.floor(A.sampleRate * 4), b = A.createBuffer(1, n, A.sampleRate), d = b.getChannelData(0), rnd = Art.rng(1814);
+  for (let i = 0; i < n; i++) d[i] = rnd() * 2 - 1;
+  STY.nb = b; STY.nbCtx = A;
+  return b;
+}
+// noise() of audio.js on W6's buffer, its gain node shut before the first sample (see styWhen).
+function styNoise(when, dur, type, freq, q, gain, attack, D) {
+  const src = A.createBufferSource(), f = A.createBiquadFilter(), g = A.createGain();
+  src.buffer = styNoiseBuf();
+  f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.value = 0; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + attack);
+  g.gain.exponentialRampToValueAtTime(.0001, when + dur);
+  src.connect(f); f.connect(g); g.connect(D); src.start(when, Math.random() * 3.4); src.stop(when + dur + .05);
+}
 
 function styAudioStart() {
   STY.gens = []; STY.loops = [];
-  STY.bus = STY.muf = STY.dest = null;
+  STY.bus = STY.muf = STY.dest = STY.ring = null; STY.ringEnd = 0;
   if (!A || !master) return;
   STY.bus = newStoryBus(.3);
   if (!STY.bus) return;
@@ -1382,27 +1510,38 @@ function styAudioStart() {
   STY.mufOff = Math.min(20000, A.sampleRate * .45);
   const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = STY.mufOff; f.Q.value = .707; f.connect(STY.bus);
   STY.muf = f; STY.dest = f;
+  // the ring-out gains of earlier scenes are let go once their last note is over (no timers: a hidden page pauses the
+  // audio clock, not setTimeout)
+  for (let i = STY.rings.length - 1; i >= 0; i--) if (A.currentTime > STY.rings[i].end) { STY.rings[i].n.disconnect(); STY.rings.splice(i, 1); }
+  STY.ring = A.createGain(); STY.ring.connect(master);
+  // a scene that opens in the world with no bed of its own (the epilogue: the tune, then the gun) gets a quiet surf
+  // under it, so the long wait for the boom is not dead silence; a later surf cue takes it over
+  const s0 = STY.shots[0];
+  if (s0 && !STY_CARD[s0.view] && !(s0.sfx || []).some(c => c.loop || c.cue === 'surf' || c.cue === 'wind')) {
+    styBed('surf', {gain: .07, fadeIn: 1.5}, Math.max(0, Story.t));
+  }
 }
 
 function styAudio() {
   const t = Story.t, live = !!(A && STY.bus) && !STY.seeking && !STY.ff, hz = t + STY_LOOK * Story.rate;
-  for (const q of STY.cues) {
+  for (let i = 0, Q = STY.cues; i < Q.length; i++) {
+    const q = Q[i];
     if (q.st) continue;
     if (q.s > hz) break;
     q.st = 1;
-    if (A && STY.bus) styCue(q.c, q.s, live && q.s >= t - .12);
+    if (A && STY.bus) styCue(q.c, q.s, live && q.s >= t - .12, q.sh);
   }
   if (!A || !STY.bus) return;
   for (let i = STY.gens.length - 1; i >= 0; i--) { const g = STY.gens[i]; styGen(g, hz, t, live); if (g.done) STY.gens.splice(i, 1); }
   if (live) for (let i = STY.loops.length - 1; i >= 0; i--) { const L = STY.loops[i]; styLoop(L, A.currentTime + STY_LOOK); if (L.done) STY.loops.splice(i, 1); }
 }
 
-// One cue at scene time s. play = false: too late or seeking; repeating cues still set up their state.
-function styCue(c, s, play) {
+// One cue at scene time s of shot sh. play = false: too late or seeking; repeating cues still set up their state.
+function styCue(c, s, play, sh) {
   const k = c.cue, D = STY.dest;
   if (k === 'wind' || k === 'surf') { styBed(k, c, s); return; }
   if (k === 'crackle' || k === 'oars') { styRepeat(k, c, s); return; }
-  if (k === 'drumBeat' || k === 'fifePhrase' || k === 'drumRoll' || k === 'steps' || k === 'capstan' || k === 'gulls' || k === 'flame') { styGenStart(k, c, s); return; }
+  if (k === 'drumBeat' || k === 'fifePhrase' || k === 'drumRoll' || k === 'steps' || k === 'capstan' || k === 'gulls' || k === 'flame') { styGenStart(k, c, s, sh); return; }
   if (k === 'muffle') { STY.muf.frequency.setValueAtTime(c.on ? 1200 : STY.mufOff, play ? styWhen(s) : A.currentTime); return; }
   if (k === 'cannon') { if (STY.boomed) return; STY.boomed = true; }
   if (!play) return;
@@ -1410,22 +1549,24 @@ function styCue(c, s, play) {
   switch (k) {
     case 'cannon': cannonSound(w, D); break;
     case 'anchorSplash':                                   // the splash, then the hemp cable running out (no chain)
-      noise(w, .5, 'lowpass', 950, .7, .34, .005, D); noise(w + .02, .22, 'bandpass', 2200, .8, .07, .004, D);
-      noise(w + .18, 1.1, 'lowpass', 230, .6, .16, .09, D); boom(w + .06, .16, 52, .7, D); break;
+      styNoise(w, .5, 'lowpass', 950, .7, .34, .005, D); styNoise(w + .02, .22, 'bandpass', 2200, .8, .07, .004, D);
+      styNoise(w + .18, 1.1, 'lowpass', 230, .6, .16, .09, D); boom(w + .06, .16, 52, .7, D); break;
     case 'clink': styPing(w, 2400, .05, D); styPing(w + .006, 3100, .035, D); break;
     case 'creak': styCreak(w, 180, 140, .3, .045, D); break;
-    case 'door': noise(w, .03, 'highpass', 3200, 1, .13, .001, D); styCreak(w + .05, 230, 160, .38, .04, D); boom(w + .42, .12, 85, .12, D); break;
-    case 'drumLift': boom(w, .09, 210, .07, D); noise(w + .03, .13, 'bandpass', 3100, 1.4, .05, .004, D); break;
-    case 'fanfare': fanfare(w, c.notes || [67, 71, 74, 79], gn != null ? gn : .16, D); break;
+    case 'door': styNoise(w, .03, 'highpass', 3200, 1, .13, .001, D); styCreak(w + .05, 230, 160, .38, .04, D); boom(w + .42, .12, 85, .12, D); break;
+    case 'drumLift': boom(w, .09, 210, .07, D); styNoise(w + .03, .13, 'bandpass', 3100, 1.4, .05, .004, D); break;
+    // E7's "soft fanfare": the data's .6 would stand 15 dB over the fife phrase before it, so at most .1
+    case 'fanfare': fanfare(w, c.notes || [67, 71, 74, 79], Math.min(gn != null ? gn : .16, .1), D); break;
     case 'fifeNote': fifeTone(w, c.midi || 79, c.dur || .25, gn != null ? gn : .08, D); break;
-    case 'paper': noise(w, .3, 'highpass', 2600, .5, .08, .02, D); noise(w + .09, .16, 'bandpass', 4200, 1.4, .045, .01, D); break;
-    case 'sails': for (let i = 0; i < 3; i++) noise(w + i * .3, .36, 'lowpass', 320 + i * 70, .7, .16 - i * .02, .04, D); break;
+    case 'paper': styNoise(w, .3, 'highpass', 2600, .5, .08, .02, D); styNoise(w + .09, .16, 'bandpass', 4200, 1.4, .045, .01, D); break;
+    case 'sails': for (let i = 0; i < 3; i++) styNoise(w + i * .3, .36, 'lowpass', 320 + i * 70, .7, .16 - i * .02, .04, D); break;
     case 'snare': snare(w, gn != null ? gn : .2, D); break;
     case 'sourFall': sour(w, D); styGlide(w + .16, 784, 523, .6, .05, D); break;
-    case 'splash': noise(w, .45, 'lowpass', 1300, .7, .22, .005, D); noise(w + .02, .28, 'bandpass', 2600, .8, .07, .005, D); break;
+    case 'splash': styNoise(w, .45, 'lowpass', 1300, .7, .22, .005, D); styNoise(w + .02, .28, 'bandpass', 2600, .8, .07, .005, D); break;
     case 'stick': { const g = A.createGain(); g.gain.value = (gn != null ? gn : .3) / .3; g.connect(D); stick(w, g); break; }
   }
 }
+
 function styPing(w, f, gain, D) {
   const o = A.createOscillator(), g = A.createGain(); o.type = 'sine'; o.frequency.value = f;
   g.gain.setValueAtTime(0, w); g.gain.linearRampToValueAtTime(gain, w + .003); g.gain.exponentialRampToValueAtTime(.0001, w + .28);
@@ -1458,11 +1599,15 @@ function styGull(w, D) {
 
 // Generators: drumBeat, fifePhrase, drumRoll, steps, capstan, gulls, flame (and crackle, oars below). Tempos are in real
 // time (the scene clock runs at Story.rate, so a scene-time interval is the real one times rate).
-function styGenStart(k, c, s) {
+function styGenStart(k, c, s, sh) {
   const r = Story.rate, ring = !!c.ringOut;
-  let D = ring ? master : STY.dest;
-  if (c.lowpass) { const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = c.lowpass; f.Q.value = .7; f.connect(D); D = f; }
-  const g = {k, next: s, end: Infinity, n: Infinity, i: 0, int: .1 * r, gain: c.gain != null ? c.gain : .1, dest: D, ring, done: false, t0: s};
+  let D = ring ? STY.ring : STY.dest, gate = null;
+  if (c.lowpass) {
+    // a muffled tune is heard from one point of view (I1.2, through the spyglass): it ends with its shot, .12 s fade
+    const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = c.lowpass; f.Q.value = .7;
+    gate = A.createGain(); f.connect(gate); gate.connect(D); D = f;
+  }
+  const g = {k, next: s, end: Infinity, n: Infinity, i: 0, int: .1 * r, gain: c.gain != null ? c.gain : .1, dest: D, ring, done: false, t0: s, gate};
   if (k === 'drumBeat' || k === 'fifePhrase') {
     const bpm = c.bpm || 92, beat = 60 / bpm * r;
     // start on the beat of a drum already playing at this tempo (P10 into P11), and a new drum takes over from it
@@ -1482,6 +1627,7 @@ function styGenStart(k, c, s) {
   else if (k === 'capstan') { g.int = r / 3; g.end = s + (c.dur || 1); }
   else if (k === 'gulls') { g.n = c.n || 1; g.int = .85 * r; }
   else if (k === 'flame') { g.n = c.n || 5; g.int = c.gap || .25; }
+  if (gate && sh) g.end = Math.min(g.end, sh.t + sh.dur);
   STY.gens.push(g);
 }
 // crackle and oars: repeating noise events with a level (gain, fadeIn) that a later cue of the same name ramps (to, fade).
@@ -1496,7 +1642,7 @@ function styRepeat(k, c, s) {
   if (old) old.end = s;
   const r = Story.rate;
   STY.gens.push({k, next: s, end: c.loop ? Infinity : s + (c.dur || 2), n: Infinity, i: 0, int: k === 'oars' ? 60 / 26 * r : r / 12,
-    gain: c.gain != null ? c.gain : .05, t0: s, fadeIn: c.fadeIn || 0, r0: 0, r1: 0, rt0: 0, rt1: 0, dbl: !!c.double, dest: STY.dest, ring: false, done: false});
+    gain: c.gain != null ? c.gain : .05, t0: s, fadeIn: c.fadeIn || 0, r0: 0, r1: 0, rt0: 0, rt1: 0, dbl: !!c.double, dest: STY.dest, ring: false, done: false, gate: null});
 }
 function styLvl(L, s) {
   let g;
@@ -1507,12 +1653,17 @@ function styLvl(L, s) {
 function styGen(g, hz, t, live) {
   let guard = 0;
   while (!g.done && g.next <= hz && guard++ < 64) {
-    if (g.next >= g.end || g.i >= g.n) { g.done = true; break; }
-    if (g.rt1 > 0 && g.r1 <= 0 && g.next >= g.rt1) { g.done = true; break; }
+    if (g.next >= g.end || g.i >= g.n) { styGenDone(g, live); break; }
+    if (g.rt1 > 0 && g.r1 <= 0 && g.next >= g.rt1) { styGenDone(g, live); break; }
     if (live && g.next >= t - .1) styEmit(g, styWhen(g.next), g.next);
     styAdvance(g);
   }
-  if (g.next >= g.end || g.i >= g.n) g.done = true;
+  if (!g.done && (g.next >= g.end || g.i >= g.n)) styGenDone(g, live);
+}
+// A generator is spent. A muffled one shuts its gate at its end (its shot's cut), so its last notes do not ring over.
+function styGenDone(g, live) {
+  g.done = true;
+  if (g.gate && live && g.end < Infinity) { const w = Math.max(A.currentTime, styWhen(g.end) - .12); g.gate.gain.setValueAtTime(1, w); g.gate.gain.linearRampToValueAtTime(0, w + .12); }
 }
 function styAdvance(g) {
   const r = Story.rate;
@@ -1524,6 +1675,7 @@ function styAdvance(g) {
 }
 function styEmit(g, w, s) {
   const D = g.dest, gn = g.gain;
+  if (g.ring) STY.ringEnd = Math.max(STY.ringEnd, w + 1);
   switch (g.k) {
     case 'fifePhrase': {
       const nt = g.notes[g.i]; let m = nt[0] + 12;
@@ -1537,45 +1689,47 @@ function styEmit(g, w, s) {
     }
     case 'drumRoll': {
       const u = clamp((s - g.t0) / Math.max(.01, g.end - g.t0), 0, 1), v = (g.from + (g.to - g.from) * u) * (.8 + Math.random() * .4);
-      noise(w + (Math.random() - .5) * .008, .065, 'bandpass', 2100, .9, v, .002, D);
+      styNoise(w + (Math.random() - .5) * .008, .065, 'bandpass', 2100, .9, v, .002, D);
       if (g.i % 4 === 0) boom(w, v * .35, 150, .06, D);
       break;
     }
-    case 'steps': noise(w, .07, 'lowpass', 430, .8, .07, .004, D); noise(w + .01, .09, 'bandpass', 1700, .7, .022, .006, D); break;
+    case 'steps': styNoise(w, .07, 'lowpass', 430, .8, .07, .004, D); styNoise(w + .01, .09, 'bandpass', 1700, .7, .022, .006, D); break;
     case 'capstan':
-      noise(w, .026, 'bandpass', 2600, 4, .1, .001, D); boom(w, .05, 150, .07, D);
-      if (g.i % 2) noise(w + .05, .22, 'bandpass', 520, 5, .05, .02, D);
+      styNoise(w, .026, 'bandpass', 2600, 4, .1, .001, D); boom(w, .05, 150, .07, D);
+      if (g.i % 2) styNoise(w + .05, .22, 'bandpass', 520, 5, .05, .02, D);
       break;
     case 'gulls': styGull(w, D); break;
-    case 'flame': noise(w, .15, 'lowpass', 380, .7, .14, .012, D); noise(w, .12, 'bandpass', 900, .6, .035, .01, D); break;
+    case 'flame': styNoise(w, .15, 'lowpass', 380, .7, .14, .012, D); styNoise(w, .12, 'bandpass', 900, .6, .035, .01, D); break;
     case 'crackle': {
       const v = styLvl(g, s); if (v <= .001) break;
-      if (Math.random() < .1) noise(w, .09, 'bandpass', 700 + Math.random() * 600, 1.2, v * 1.3, .002, D);
-      else noise(w, .015 + Math.random() * .035, 'highpass', 2500 + Math.random() * 3500, .7, v * (.3 + Math.random() * .7), .001, D);
+      if (Math.random() < .1) styNoise(w, .09, 'bandpass', 700 + Math.random() * 600, 1.2, v * 1.3, .002, D);
+      else styNoise(w, .015 + Math.random() * .035, 'highpass', 2500 + Math.random() * 3500, .7, v * (.3 + Math.random() * .7), .001, D);
       break;
     }
     case 'oars': {                                                      // the thole creaks, the blades bite, drips (26 a minute)
       for (let j = 0; j < (g.dbl ? 2 : 1); j++) {
         const w0 = w + j * .45, v = gn * (j ? .8 : 1);
-        noise(w0, .1, 'bandpass', 1400, 7, v * .55, .01, D); noise(w0 + .14, .28, 'bandpass', 800, .8, v, .02, D); noise(w0 + .55, .24, 'highpass', 3000, .6, v * .25, .03, D);
+        styNoise(w0, .1, 'bandpass', 1400, 7, v * .55, .01, D); styNoise(w0 + .14, .28, 'bandpass', 800, .8, v, .02, D); styNoise(w0 + .55, .24, 'highpass', 3000, .6, v * .25, .03, D);
       }
       break;
     }
   }
 }
 
-// The surf and wind beds: a filter and a gain node fed by noise chunks of STY_CHUNK s, the level automated per chunk.
+// The surf and wind beds: one looping source of W6's noise through a filter and a gain node (no seams), its level
+// (and the surf's filter) automated STY_CHUNK s at a time, at most STY_LOOK s ahead; stopped at the scene's end.
 function styBed(k, c, s) {
   let L = null;
   for (const o of STY.loops) if (o.k === k && !o.done) L = o;
   if (L) { if (c.gain != null) { L.r0 = styLvl(L, s); L.r1 = c.gain; L.rt0 = s; L.rt1 = s + Math.max(.6, c.fadeIn || 1); } return; }
   if (c.gain == null) return;
-  const f = A.createBiquadFilter(), g = A.createGain();
+  const f = A.createBiquadFilter(), g = A.createGain(), src = A.createBufferSource();
   if (k === 'surf') { f.type = 'lowpass'; f.frequency.value = 480; f.Q.value = .6; } else { f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = .9; }
-  f.connect(g); g.connect(STY.dest);
   const until = Math.max(A.currentTime, styWhen(s));
-  g.gain.setValueAtTime(0, until);
-  STY.loops.push({k, f, g, gain: c.gain, t0: s, fadeIn: c.fadeIn || (k === 'surf' ? 1.2 : .8), r0: 0, r1: 0, rt0: 0, rt1: 0, until, done: false, ph: Math.random() * 6});
+  g.gain.value = 0; g.gain.setValueAtTime(0, until);
+  src.buffer = styNoiseBuf(); src.loop = true;
+  src.connect(f); f.connect(g); g.connect(STY.dest); src.start(until, Math.random() * 3.9);
+  STY.loops.push({k, src, f, g, gain: c.gain, t0: s, fadeIn: c.fadeIn || (k === 'surf' ? 1.2 : .8), r0: 0, r1: 0, rt0: 0, rt1: 0, until, done: false, ph: Math.random() * 6});
 }
 function stySwell(L, s) {
   return L.k === 'surf' ? .62 + .38 * Math.sin(STY_TAU * s / 8 + L.ph) : .78 + .14 * Math.sin(STY_TAU * s / 11 + L.ph) + .08 * Math.sin(STY_TAU * s / 4.3 + 1);
@@ -1584,27 +1738,31 @@ function styLoop(L, until) {
   if (L.until < A.currentTime) L.until = A.currentTime;
   let guard = 0;
   while (L.until < until && guard++ < 8) {
-    const T = L.until, T1 = T + STY_CHUNK, src = A.createBufferSource();
-    src.buffer = noiseBuf; src.connect(L.f); src.start(T, Math.random() * .45); src.stop(T1 + .02);
-    const s = styTau(T1), sw = stySwell(L, s);
+    const T1 = L.until + STY_CHUNK, s = styTau(T1), sw = stySwell(L, s);
     L.g.gain.linearRampToValueAtTime(Math.max(0, styLvl(L, s) * sw), T1);
     if (L.k === 'surf') L.f.frequency.linearRampToValueAtTime(300 + 420 * sw, T1);
     L.until = T1;
-    if (L.rt1 > 0 && L.r1 <= 0 && s >= L.rt1) { L.done = true; break; }
+    if (L.rt1 > 0 && L.r1 <= 0 && s >= L.rt1) { L.done = true; L.src.stop(T1 + .05); break; }
   }
 }
 
-// The end of a scene: ring-outs are scheduled to their end now (into master: they play on under the next card); the
-// beds get .75 s more noise, and the bus fades (.5 s, or .15 s after a skip) as newStoryBus replaces it.
+// The end of a scene: ring-outs are scheduled to their end now; on a normal end they play on under the next card (their
+// gain is let go at a later scene's start, once they are over), and a skip fades them with the bus (narrative 2.8). The
+// beds get .75 s more level and stop once the bus has faded (.5 s, or .15 s after a skip) as newStoryBus replaces it.
 function styAudioEnd(skipped) {
+  styResume();
   if (A && STY.bus) {
     for (const g of STY.gens) {
       if (!g.ring || g.done) continue;
       let guard = 0;
-      while (!(g.next >= g.end || g.i >= g.n) && guard++ < 400) { if (g.next >= Story.t - .1 && !STY.seeking) styEmit(g, styWhen(g.next), g.next); styAdvance(g); }
+      while (!(g.next >= g.end || g.i >= g.n) && guard++ < 400) { if (!skipped && g.next >= Story.t - .1 && !STY.seeking) styEmit(g, styWhen(g.next), g.next); styAdvance(g); }
     }
-    if (!skipped) for (const L of STY.loops) styLoop(L, A.currentTime + .75);
+    const now = A.currentTime;
+    if (!skipped) for (const L of STY.loops) styLoop(L, now + .75);
+    for (const L of STY.loops) if (!L.done) L.src.stop(now + (skipped ? .5 : 1.1));
+    if (skipped) STY.ring.gain.setTargetAtTime(0, now, .05);
+    STY.rings.push({n: STY.ring, end: skipped ? now + .6 : Math.max(now, STY.ringEnd) + .3});
     newStoryBus(skipped ? .15 : .5);
   }
-  STY.bus = STY.muf = STY.dest = null; STY.gens = []; STY.loops = [];
+  STY.bus = STY.muf = STY.dest = STY.ring = null; STY.gens = []; STY.loops = [];
 }
