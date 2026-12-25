@@ -107,6 +107,10 @@ const HVM_HULL = shipMat('#262626', SHIP_N_SIDE, .04), HVM_HULL_D = shipMat('#1c
   HVM_MAST = shipMat('#9a7c54', SHIP_N_RIGHT, .04), HVM_MAST_D = shipMat('#6a5238', SHIP_N_LEFT, .04), HVM_RIG = shipMat('#2a2622', SHIP_N_SIDE, .04),
   HVM_CHAR = shipMat('#171210', SHIP_N_SIDE, .04), HVM_CHAR_L = shipMat('#3a302a', SHIP_N_ROOF, .04), HVM_WOOD = shipMat('#7a6248', SHIP_N_ROOF, .04),
   HVM_USRED = shipMat('#b22234', SHIP_N_SIDE, .04), HVM_USWHITE = shipMat('#f2eee4', SHIP_N_SIDE, .04), HVM_USBLUE = shipMat('#2b3a78', SHIP_N_SIDE, .04);
+// Her reflection under the waterline (AP14): the hull's own tone (black, or charred) half way to the color of the
+// shallows she rides in, per light state, mixed once here at load.
+const HVM_REFL = shipMat('#262626', 1, 0, LIGHT.map((L, st) => mix(shipTone('#262626', SHIP_N_SIDE[st], st, .04), PALETTES[st].shallow, .5))),
+  HVM_REFL_C = shipMat('#171210', 1, 0, LIGHT.map((L, st) => mix(shipTone('#171210', SHIP_N_SIDE[st], st, .04), PALETTES[st].shallow, .5)));
 // Fire's own light, the same in every state (art-spec 1.10): glowing seams, the bed and tongues of flame, sparks, and
 // the smoke over it.
 const shipFixed = hex => shipMat(hex, 1, 0, [hex, hex, hex, hex]);
@@ -1543,6 +1547,7 @@ function hvPaint(g, K, stage, det, px, fall) {
   g.fillStyle = shipTn(BTM_SHADOW); g.globalAlpha = ga * .2; g.beginPath(); g.moveTo(K.stem[1] - 2, .5);
   for (let x = K.stem[1]; x <= K.stern[1] + 2; x += 6) g.lineTo(x, -hvSheer(K, x) * .45 + Math.sin(x * .5) * .6);
   g.lineTo(K.stern[1] + 3, .5); g.closePath(); g.fill(); g.globalAlpha = ga;
+  hvWater(g, K, charred, ga);
   // masts, booms, gaffs, furled sails, rigging (behind the hull's near side)
   const masts = K.masts;
   for (let i = 0; i < masts.length; i++) {
@@ -1619,6 +1624,30 @@ function hvPaint(g, K, stage, det, px, fall) {
     g.strokeStyle = shipTn(HVM_CHAR); g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(bx, by); g.lineTo(tx, ty); g.stroke();
     g.strokeStyle = shipTn(HVM_CHAR_L); g.lineWidth = .9; g.beginPath(); g.moveTo(bx + .6, by - .6); g.lineTo(tx + .6, ty - .6); g.stroke();
   }
+}
+// The water at her waterline (AP14), painted with her (so the sprite carries it: no draw call of its own, and it rides
+// the bob with her). Under the waterline her reflection, alpha .3, in three bands (y 1.5 to 6.4) with two breaks of water
+// between them, each band as wide as the hull at that height above the water and set a little off the one above; over
+// it a lap of foam along the waterline (y 0 to 1.5, alpha .5) broken by three gaps, four on a long hull.
+const HV_RFL = [1.5, 2.9, 0, 3.8, 4.9, .9, 5.7, 6.4, -.7];   // per band: y0, y1, x shift (breaks of about 1 px)
+const HV_GAPF = [.17, .42, .69, .87], HV_GAPW = [3, 4.5, 3.5, 2.5];
+function hvBowAt(K, d) { return K.stem[1] + (K.stem[0] - K.stem[1]) * Math.min(1, d / K.bowH) * 1.15; }   // the stem's x d above the water
+function hvSternAt(K, d) { return K.stern[1] + (K.stern[0] - K.stern[1]) * Math.min(1, d / K.sternH); }
+function hvWater(g, K, charred, ga) {
+  g.fillStyle = shipTn(charred ? HVM_REFL_C : HVM_REFL); g.globalAlpha = ga * .3; g.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const a = HV_RFL[i * 3], b = HV_RFL[i * 3 + 1], sx = HV_RFL[i * 3 + 2], ti = i * .9;   // ti: the lower bands shorter
+    g.moveTo(hvBowAt(K, a) + sx + ti, a); g.lineTo(hvSternAt(K, a) + sx - ti, a); g.lineTo(hvSternAt(K, b) + sx - ti - .6, b); g.lineTo(hvBowAt(K, b) + sx + ti + .6, b); g.closePath();
+  }
+  g.fill();
+  const x0 = K.stem[1] - 1, x1 = K.stern[1] + 1, len = x1 - x0, ng = K.hl > 55 ? 4 : 3;
+  g.fillStyle = shipTn(BTM_FOAM); g.globalAlpha = ga * .5; g.beginPath();
+  for (let i = 0, s = x0; i <= ng; i++) {
+    const gw = i < ng ? HV_GAPW[i] : 0, e = i < ng ? x0 + len * (HV_GAPF[i] + (hash(K.hl + i * 3.7) - .5) * .06) - gw / 2 : x1;
+    if (e - s > 2) { const m = (s + e) / 2, tp = Math.min(1.4, (e - s) * .3); g.moveTo(s, 0); g.lineTo(e, 0); g.lineTo(e - tp, 1.1); g.quadraticCurveTo(m, 1.9, s + tp, 1.1); g.closePath(); }
+    s = e + gw;
+  }
+  g.fill(); g.globalAlpha = ga;
 }
 function hvBundle(g, x0, x1, y, th) {
   g.moveTo(x0, y); g.quadraticCurveTo(x0 - 1.2, y - th * .5, x0 + 1, y - th);
