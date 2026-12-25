@@ -1558,14 +1558,15 @@ function hvHullPath(g, K) {
   g.closePath();
 }
 // One vessel into g at the origin (sprite or live). stage 0 intact, 1 charred with masts standing, 2 charred and the
-// masts down; fall 0..1 eases a falling mast (live only). det 0/1/2 adds detail.
-function hvPaint(g, K, stage, det, px, fall) {
+// masts down; fall 0..1 eases a falling mast (live only). det 0/1/2 adds detail. wet: she floats, with her lap and
+// reflection (hvWater); a vessel aground has neither.
+function hvPaint(g, K, stage, det, px, fall, wet) {
   const thin = Math.max(.45, .7 * px), charred = stage > 0, ga = g.globalAlpha;   // alphas relative to the context's own
   // water shadow under the hull (the sea darkens a little under her: art-spec 1.10 and 2.5)
   g.fillStyle = shipTn(BTM_SHADOW); g.globalAlpha = ga * .2; g.beginPath(); g.moveTo(K.stem[1] - 2, .5);
   for (let x = K.stem[1]; x <= K.stern[1] + 2; x += 6) g.lineTo(x, -hvSheer(K, x) * .45 + Math.sin(x * .5) * .6);
   g.lineTo(K.stern[1] + 3, .5); g.closePath(); g.fill(); g.globalAlpha = ga;
-  hvWater(g, K, charred, ga);
+  if (wet) hvWater(g, K, charred, ga);
   // masts, booms, gaffs, furled sails, rigging (behind the hull's near side)
   const masts = K.masts;
   for (let i = 0; i < masts.length; i++) {
@@ -1672,23 +1673,27 @@ function hvBundle(g, x0, x1, y, th) {
   for (let x = x0 + 5; x < x1 - 2; x += 5) g.quadraticCurveTo(x - 2.5, y - th - .7, x, y - th + .2);
   g.lineTo(x1 - 1, y - th * .8); g.quadraticCurveTo(x1 + .6, y - th * .4, x1, y); g.closePath();
 }
-// The vessel sprites: per (kind, stage, detail) a name and a draw function (the light state is the cache key), all made
-// once (HV_ID[kind][stage * 2 + det] is the key; nothing is built per frame). Painted at exactly res device px per unit.
+// The vessel sprites: per (kind, afloat or aground, stage, detail) a name and a draw function (the light state is the
+// cache key), all made once (HV_ID[kind][wet * 6 + stage * 2 + det] is the key; nothing is built per frame). Painted at
+// exactly res device px per unit. A sprite is built only when first drawn, so a set nobody draws costs nothing.
 const HV_NAMES = {}, HV_DRAW = {}, HV_ID = {};
 for (const k in HV_KINDS) {
   HV_ID[k] = [];
-  for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
-    const id = k + s + d; HV_ID[k][s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1');
-    HV_DRAW[id] = (g, w, h, st) => { const res = deviceScale() * (d ? 2.6 : 1), q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0); shipQ = q; };
+  for (let wt = 0; wt < 2; wt++) for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
+    const id = k + s + d + (wt ? '' : 'a'); HV_ID[k][wt * 6 + s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1') + (wt ? '' : ':aground');
+    HV_DRAW[id] = (g, w, h, st) => { const res = deviceScale() * (d ? 2.6 : 1), q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0, wt === 1); shipQ = q; };
   }
 }
 // One harbor vessel (contract B.2). v = {x, y (waterline center), kind, scale = 1, face = 1 (−1 mirrors), burn = 0,
 // flames = false, burnt, towed, furled = true, bob = 0}. Charring follows burn (and burnt): the paint goes, the
 // seams glow, the sails burn away, and the masts come down as a burnt-out fire dies (burn below .6). Flames only when
 // v.flames: the gameplay vessels burn with W4's particles (contracts B.3, one fire owner). No smoke here in any case:
-// story.js draws the June harbor's (N17) and the game's particles the gameplay vessels' (CD15).
+// story.js draws the June harbor's (N17) and the game's particles the gameplay vessels' (CD15). She floats, with her
+// lap and reflection, when her waterline lies seaward of the swash (y above GEO.SURF.swash0) or she is under tow; on
+// the swash or the sand she sits aground, with neither.
 function drawHarborVessel(c, P, t, v) {
   const K = HV_KINDS[v.kind] || HV_KINDS.sloop, vs = v.scale || 1, vf = v.face === -1 ? -1 : 1, burn = clamp(v.burn || 0, 0, 1);
+  const wet = !!v.towed || v.y < GEO.SURF.swash0;
   const charring = v.burnt ? 1 : burn, stage = charring < .45 ? 0 : v.burnt && burn < .5 ? 2 : 1;
   const fall = v.burnt && burn >= .5 && burn < .6 ? (.6 - burn) / .1 : 0;
   const z = shipZoom(c), ze = z * vs, det = ze > WS_B26 ? 1 : 0, live = ze > 2.7 || fall > 0, mx = clamp(S.mix, 0, 3);
@@ -1704,8 +1709,8 @@ function drawHarborVessel(c, P, t, v) {
   } else {   // towed: a little wash at the bow
     c.fillStyle = shipTn(BTM_FOAM); c.globalAlpha = ga * .6; c.beginPath(); c.moveTo(K.stem[1] + 2, -.5); c.quadraticCurveTo(K.stem[0] - 6, -1.6, K.stem[0] - 9, .8); c.quadraticCurveTo(K.stem[0], 1.6, K.stem[1] + 8, .9); c.fill(); c.globalAlpha = ga;
   }
-  const hid = HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'];   // up to WS_PLAYZ a missing 2.6 sprite shows bucket 1 meanwhile
-  if (live || !(hvSprite(c, hid[stage * 2 + det], mx, res) || (det === 1 && ze <= WS_PLAYZ && hvSprite(c, hid[stage * 2], mx, deviceScale())))) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall); c.restore(); }
+  const hid = HV_ID[HV_KINDS[v.kind] ? v.kind : 'sloop'], h0 = (wet ? 6 : 0) + stage * 2;   // up to WS_PLAYZ a missing 2.6 sprite shows bucket 1 meanwhile
+  if (live || !(hvSprite(c, hid[h0 + det], mx, res) || (det === 1 && ze <= WS_PLAYZ && hvSprite(c, hid[h0], mx, deviceScale())))) { c.save(); hvPaint(c, K, stage, live ? 2 : det, px, fall, wet); c.restore(); }
   // glowing seams while she burns or smolders
   if (charring > .3 && burn > 0) {
     const pu = .55 + .45 * Math.sin(t * 6.3 + (v.bob || 0) * 3) * Math.sin(t * 2.1 + 1);
