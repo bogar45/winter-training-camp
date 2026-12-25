@@ -94,8 +94,9 @@ function hudRuns(s) {
   return k;
 }
 // fillText for a HUD label in font (size px, its family IM Fell), its number runs in lining figures; align 'left',
-// 'center' or 'right' as textAlign would place the whole label. Returns the label's width.
-function hudFill(g, s, x, y, font, size, align, italic) {
+// 'center' or 'right' as textAlign would place the whole label; stroke: strokeText instead (a halo, with the caller's
+// lineWidth and strokeStyle). Returns the label's width.
+function hudFill(g, s, x, y, font, size, align, italic, stroke) {
   const R = HUD_NUM, k = hudRuns(s), nf = hudNumFont(size, italic);
   let w = 0;
   for (let j = 0; j < k; j++) w += hudTextW(g, R.n[j] ? nf : font, s.slice(R.a[j], R.b[j]));
@@ -103,7 +104,8 @@ function hudFill(g, s, x, y, font, size, align, italic) {
   g.textAlign = 'left';
   for (let j = 0; j < k; j++) {
     const f = R.n[j] ? nf : font, t = s.slice(R.a[j], R.b[j]);
-    g.font = f; g.fillText(t, X, y); X += hudTextW(g, f, t);
+    g.font = f; if (stroke) g.strokeText(t, X, y); else g.fillText(t, X, y);
+    X += hudTextW(g, f, t);
   }
   return w;
 }
@@ -111,9 +113,11 @@ function hudFill(g, s, x, y, font, size, align, italic) {
 // ---- the music strip (layer 22) ----
 const STRIP_C = {bg: hudCache(0, HW_Y - 3, W, H - HW_Y + 3), labels: hudCache(0, ROW_Y[0] - 20, 120, ROW_Y[1] + 24 - (ROW_Y[0] - 20)),
   combo: hudCache(HIT_X - 120, HW_Y - 42, 240, 36), comboN: -1, comboTxt: '', hint: ['F', 'J'], beatBar: 'rgba(70,45,20,.35)', beatOff: 'rgba(70,45,20,.12)'};
+// cream on a dark halo (the pops' halo), so it reads over sand and grass
 function paintCombo(g) {
   const C = STRIP_C, f = '26px "IM Fell English SC", Georgia';
-  g.fillStyle = 'rgba(30,20,10,.55)'; hudFill(g, C.comboTxt, HIT_X + 1, HW_Y - 13, f, 26, 'center', false);
+  g.lineJoin = 'round'; g.lineWidth = POP_M.haloW(26); g.strokeStyle = 'rgba(20,12,6,.6)';
+  hudFill(g, C.comboTxt, HIT_X, HW_Y - 14, f, 26, 'center', false, true);
   g.fillStyle = '#fff3cf'; hudFill(g, C.comboTxt, HIT_X, HW_Y - 14, f, 26, 'center', false);
 }
 function paintStripBg(g) {
@@ -341,23 +345,53 @@ function drawHUD(c, t) {
       const rl = typeof resumeLeft === 'function' ? resumeLeft() : 0;
       if (rl > 0) label = rl > beat ? Q.countIn[2] : 'Play!';
     }
-    if (label) {
+    if (label) {   // cream on the pops' dark halo, so it reads where it crosses the warship's hull
       c.textAlign = 'center'; c.font = '64px "IM Fell English SC", Georgia';
-      c.fillStyle = 'rgba(20,12,6,.5)'; c.fillText(label, W / 2 + 3, 233);
-      c.fillStyle = '#fff4d4'; c.fillText(label, W / 2, 230);
+      c.lineJoin = 'round'; c.lineWidth = POP_M.haloW(64); c.strokeStyle = 'rgba(20,12,6,.6)'; c.strokeText(label, W / 2, 230);
+      c.fillStyle = '#fff4d4'; c.fillText(label, W / 2, 230); c.lineJoin = 'miter';
     }
   }
 }
 
-// ---- pops (layer 20, world space): the "Perfect!" and "Miss" words ----
-const POP_FONT = new Map();
+// ---- pops (layer 20, world space): the timing words, the calls and the story barks ----
+// Every pop reads on any ground (sky, sea, sail, sand): a light fill gets a dark halo stroked under its letters, dark
+// ink a cream one. A story bark (p.bark, set by game.js bark()) sits on a parchment ribbon in dark ink, so no mast or
+// oar behind it runs through its letters. Fonts, inks and ribbon widths are memoized (a width per font size and text,
+// measured again after a web font arrives), so a frame allocates nothing.
+const POP_FONT = new Map(), POP_INK = new Map(), POP_W = new Map(), POP_M = {gen: -1, ink: '#2b1a0c', haloW: sz => Math.max(3, sz * .16)};
+function popFont(size) { let f = POP_FONT.get(size); if (f === undefined) { f = size + 'px "IM Fell English SC", Georgia'; POP_FONT.set(size, f); } return f; }
+function popLin(v) { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
+// true for a dark ink (relative luminance under .18), which takes the cream halo
+function popDarkInk(col) {
+  let v = POP_INK.get(col);
+  if (v === undefined) { const q = hexToRgb(col); v = .2126 * popLin(q[0]) + .7152 * popLin(q[1]) + .0722 * popLin(q[2]) < .18; POP_INK.set(col, v); }
+  return v;
+}
+function popWidth(c, size, text) {
+  if (POP_M.gen !== HUD_FONTS.gen) { POP_M.gen = HUD_FONTS.gen; POP_W.clear(); }
+  let m = POP_W.get(size); if (m === undefined) { m = new Map(); POP_W.set(size, m); }
+  let w = m.get(text);
+  if (w === undefined) { w = c.measureText(text).width; if (m.size >= 64) m.clear(); m.set(text, w); }
+  return w;
+}
 function drawPops(c) {
-  c.textAlign = 'center';
+  c.textAlign = 'center'; c.lineJoin = 'round';
   for (let i = 0; i < S.pops.length; i++) {
-    const p = S.pops[i], a = clamp(p.life / .4, 0, 1);
-    let f = POP_FONT.get(p.size); if (f === undefined) { f = p.size + 'px "IM Fell English SC", Georgia'; POP_FONT.set(p.size, f); }
-    c.font = f;
-    c.fillStyle = rgba('#140c06', a * .6); c.fillText(p.text, p.x + 2, p.y + 2);
+    const p = S.pops[i], a = clamp(p.life / .4, 0, 1), sz = p.size;
+    c.font = popFont(sz);
+    if (p.bark) {
+      // the ribbon: 10 px of parchment either side of the words, from above the capitals to below the baseline
+      const w = popWidth(c, sz, p.text) + 20, h = Math.round(sz * 1.16), x = p.x - w / 2, y = p.y - Math.round(sz * .9);
+      rr(c, x, y, w, h, Math.min(8, h / 3));
+      c.fillStyle = rgba('#efe4c8', .85 * a); c.fill();
+      c.lineWidth = 1; c.strokeStyle = rgba('#6e1b1c', .5 * a); c.stroke();
+      c.fillStyle = rgba(POP_M.ink, a); c.fillText(p.text, p.x, p.y);
+      continue;
+    }
+    c.lineWidth = POP_M.haloW(sz);
+    c.strokeStyle = popDarkInk(p.c) ? rgba('#fff4d6', .75 * a) : rgba('#140c06', .6 * a);
+    c.strokeText(p.text, p.x, p.y);
     c.fillStyle = rgba(p.c, a); c.fillText(p.text, p.x, p.y);
   }
+  c.lineJoin = 'miter';
 }
