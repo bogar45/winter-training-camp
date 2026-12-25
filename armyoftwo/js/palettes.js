@@ -17,9 +17,12 @@
      haze                              the WebGL painter's horizon haze (chosen so its horizon lands on `horizon`)
      cloud, cloudBase, cloudShade      cumulus lit face, flat base, shaded underside (art-spec 2.3)
      cover, cirrus, wind               cloud cover 0..1, high cirrus 0..1, breeze 0..1 (swell, ripples, cloud drift)
-     seaFar, seaNear, shallow          the water's own colour at the horizon and at the beach, and the shallows tint;
-                                       sky reflections (fresnel) are laid over them, which gives the sea colours of
-                                       art-spec 2.3 (y 252 / 300 / 400 / shallows)
+     seaFar, seaNear                   the far and the near sea as other art tints toward them (the warship's reflection
+                                       reads seaFar); night keeps contracts.md B.6's #1a2440 / #0a1022
+     sea252, sea300, sea400, shallow   the sea's mean colour at y 252, 300 and 400 and in the shallows (y 455-488), art-
+                                       spec 2.3: both sea painters grade their rows toward these
+     seaBodyFar, seaBodyNear           the water's own colour at the horizon and at the beach, under the reflection of
+                                       the sky (the painters' input)
      sun, sunGlow                      the key light's colour (the sun, the afterglow, the moon); no sun is drawn
      sand, dune, duneDark, grass, cedar, land   land colours relit for each state with art-spec 2.4's formula
                                        (land: First Cliff, 25% toward the horizon haze); night is N12's rule, dusk x .35
@@ -39,7 +42,8 @@ const PALETTES = [
    glSkyTop: '#3e73b4', glSkyMid: '#78a9d6', glSkyLow: '#bcd2e2', skyMidH: .32,
    belt: '#d9a2a6', shadowBand: '#5a6182', sunAz: 143, sunEl: 38, haze: '#eaece8',
    cloud: '#ffffff', cloudBase: '#e6ecf2', cloudShade: '#9fb2c8', cover: .3, cirrus: 0, wind: .55,
-   seaFar: '#2f6f93', seaNear: '#1b5370', shallow: '#3e8a8c',
+   seaFar: '#5a93b0', seaNear: '#1d4f6e', sea252: '#9db9cc', sea300: '#4f86ac', sea400: '#2d6585', shallow: '#3e8a8c',
+   seaBodyFar: '#2f6f93', seaBodyNear: '#1b5370',
    sun: '#fff4e0', sunGlow: '#fff4e0',
    sand: '#e3cfa0', dune: '#d2b97f', duneDark: '#9c8452', grass: '#86973f', cedar: '#2e4a2b', land: '#96a179',
    tint: '#dce4e6', sunY: 120, dusk: 0, night: 0},
@@ -48,7 +52,8 @@ const PALETTES = [
    glSkyTop: '#4a6fa8', glSkyMid: '#86a3c6', glSkyLow: '#c8ccd6', skyMidH: .32,
    belt: '#d9a2a6', shadowBand: '#5a6182', sunAz: 171, sunEl: 11.5, haze: '#eadbcf',
    cloud: '#ffe0b3', cloudBase: '#f2c99a', cloudShade: '#8e8fa8', cover: .35, cirrus: .45, wind: .46,
-   seaFar: '#3f6a88', seaNear: '#23495f', shallow: '#4a7f80',
+   seaFar: '#7b98a4', seaNear: '#23465e', sea252: '#a8b4c4', sea300: '#6f8fae', sea400: '#315e7e', shallow: '#4a7f80',
+   seaBodyFar: '#3f6a88', seaBodyNear: '#23495f',
    sun: '#ffc98a', sunGlow: '#ffc98a',
    sand: '#e3aa65', dune: '#d2984f', duneDark: '#906c41', grass: '#867b25', cedar: '#334018', land: '#968a5c',
    tint: '#ffc98a', sunY: 192, dusk: .45, night: 0},
@@ -57,7 +62,8 @@ const PALETTES = [
    glSkyTop: '#2c3a6a', glSkyMid: '#a99bc0', glSkyLow: '#b59cb4', skyMidH: .72,
    belt: '#d9a2a6', shadowBand: '#5a6182', sunAz: 182, sunEl: -3, haze: '#323f5a',
    cloud: '#f4a8a0', cloudBase: '#d99a9c', cloudShade: '#5e5a7e', cover: .4, cirrus: .55, wind: .35,
-   seaFar: '#4b4a6c', seaNear: '#272d48', shallow: '#3d4a62',
+   seaFar: '#7a5e7a', seaNear: '#1c2440', sea252: '#9a8caa', sea300: '#6a6a92', sea400: '#33395e', shallow: '#3d4a62',
+   seaBodyFar: '#4b4a6c', seaBodyNear: '#272d48',
    sun: '#e7a88e', sunGlow: '#e7a88e',
    sand: '#a88274', dune: '#9b735b', duneDark: '#785d45', grass: '#625d2b', cedar: '#242e1c', land: '#565448',
    tint: '#8e86a6', sunY: 240, dusk: 1, night: 0},
@@ -65,8 +71,9 @@ const PALETTES = [
   {skyTop: '#0b1230', skyMid: '#1e2a55', skyLow: '#3a3e66', horizon: '#3a3e66',
    glSkyTop: '#0b1230', glSkyMid: '#1e2a55', glSkyLow: '#3a3e66', skyMidH: .32,
    belt: '#d9a2a6', shadowBand: '#2e3760', sunAz: 195, sunEl: -15, haze: '#3a3e66',
-   cloud: '#2a3256', cloudBase: '#1c2344', cloudShade: '#161c38', cover: .22, cirrus: .2, wind: .3,
-   seaFar: '#141c34', seaNear: '#0a1022', shallow: '#0d1426',
+   cloud: '#2a3256', cloudBase: '#232a4c', cloudShade: '#1c2344', cover: .22, cirrus: .2, wind: .3,
+   seaFar: '#1a2440', seaNear: '#0a1022', sea252: '#1a2440', sea300: '#141e38', sea400: '#0d1530', shallow: '#0a1022',
+   seaBodyFar: '#141c34', seaBodyNear: '#0a1022',
    sun: '#3a3e66', sunGlow: '#3a3e66',
    sand: '#362d31', dune: '#322929', duneDark: '#282223', grass: '#22221c', cedar: '#101517', land: '#1e2024',
    tint: '#2a2e50', sunY: 300, dusk: 1, night: 1}
@@ -97,7 +104,8 @@ const LIGHT = [
    hazeK: .3, whitecap: '#8a90b0', lamp: 1, stars: 1, moon: 1},
 ];
 // Material base colours in flat afternoon light (art-spec.md 2.4 and its section 1 tables; bible 7.1). Art.tone(name,
-// n) lights them for the current state, and also accepts a '#rrggbb' base directly. Add materials here.
+// n) lights them for the current state, and also accepts a '#rrggbb' base directly. Add materials here. The grey* keys
+// have gray* twins with the same values (either spelling works).
 const TONES = {
   // the anchor materials of art-spec 2.4
   granite: '#b9b3a8', sand: '#e3cfa0', canvas: '#e3d9c0', cedar: '#2f4632', goldenrod: '#e2b93b', scarlet: '#b3261e',
@@ -119,10 +127,10 @@ const TONES = {
   // people and their things (art-spec 1.12, bible 7.1)
   skinSea: '#d4a27e', hair: '#3b2a20', hairLight: '#5a3a24', indigo: '#2e3f66', indigoFaded: '#46597f',
   madder: '#9c3126', rust: '#a4552e', check: '#3c5a8a', linen: '#ede6d6', kerchief: '#f1ece0', shawl: '#e6dcc3',
-  shawlBorder: '#6b4f36', greyWool: '#7f7b73', cloak: '#8e2a22', shoes: '#2a2420', motherGown: '#3a3a44',
+  shawlBorder: '#6b4f36', greyWool: '#7f7b73', grayWool: '#7f7b73', cloak: '#8e2a22', shoes: '#2a2420', motherGown: '#3a3a44',
   slops: '#1f2a44', duck: '#e8e2d2', tarHat: '#151515', straw: '#cdb574', facings: '#1b2440', belts: '#f2f0e8',
-  brass: '#c9a23a', breeches: '#ece8de', greyTrousers: '#8a8a86', stock: '#5a3a24', steel: '#8e949a',
-  navy: '#19213a', gold: '#c9a227', homespun: '#6b5b45', greyCoat: '#7a776f', dullBlue: '#4a5568',
+  brass: '#c9a23a', breeches: '#ece8de', greyTrousers: '#8a8a86', grayTrousers: '#8a8a86', stock: '#5a3a24', steel: '#8e949a',
+  navy: '#19213a', gold: '#c9a227', homespun: '#6b5b45', greyCoat: '#7a776f', grayCoat: '#7a776f', dullBlue: '#4a5568',
   frock: '#d9cfb8', boxwood: '#d8b878', ferrule: '#b8913a', drumShell: '#2f5a55', drumNatural: '#8a6a44',
   hemp: '#c8b48a', leather: '#6b4a2e', calfskin: '#e9dfc8', sticks: '#4a3424', spyglass: '#2a2420'};
 // The composition contract (art-spec.md 1.1), world units at zoom 1. Positions only: nothing draws from it yet.
@@ -140,5 +148,6 @@ const GEO = {
   VESSELS: [{x: 385, kind: 'sloop'}, {x: 735, kind: 'schooner'}, {x: 1050, kind: 'chebacco'}],
   SHIP: {x: 640, y: 255, scale: .62},
   MOON: {x: 680, y0: 262, y1: 224, r: 26, halo: 70},     // N12: rising out of the sea almost due east (bible 5.6)
-  SURF: {y0: 472, y1: 486, swash0: 480, swash1: 490, period: 10.5},   // beach break and swash (art-spec 1.5, 3.8)
+  SURF: {y0: 471, y1: 484, swash0: 480, swash1: 490, wet: 497, period: 10.5},   // beach break, swash, wet sand
+                                                                                 // (art-spec 1.5, 3.8)
 };
