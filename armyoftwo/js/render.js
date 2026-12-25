@@ -426,8 +426,9 @@ function worldLayer(c, P, t, i, boats) {
 }
 // 8 and 9: a near boat (p >= .82) whose waterline lies above the waterline of the harbor vessel nearest it in x (its
 // y, S.schooners[i].y) is behind that vessel, so the vessel's bow and bowsprit go over it: it is drawn in layer 8
-// before the vessels, the others in layer 9 after them (a landing barge is always in front). Marks NEAR_B.behind[j] for
-// boats[j] (a reused array; boatXY is the contracted position). None while the vessels are hidden.
+// before the vessels, the others in layer 9 after them. A landing barge (p >= .98) is always in front, whatever the
+// vessels' y. Marks NEAR_B.behind[j] for boats[j] (a reused array; boatXY is the contracted position). None while the
+// vessels are hidden.
 const NEAR_B = {behind: new Uint8Array(32)};
 function nearBehind(boats) {
   const B = NEAR_B, vs = S.schooners, n = boats.length;
@@ -435,7 +436,7 @@ function nearBehind(boats) {
   const bh = B.behind; bh.fill(0, 0, n);
   if (Story.hides('schooners') || vs.length === 0) return bh;
   for (let j = 0; j < n; j++) {
-    const b = boats[j]; if (b.p < .82) continue;
+    const b = boats[j]; if (b.p < .82 || b.p >= .98) continue;
     const q = boatXY(b);
     let v = vs[0], d = Math.abs(v.x - q.x);
     for (let i = 1; i < vs.length; i++) { const e = Math.abs(vs[i].x - q.x); if (e < d) { d = e; v = vs[i]; } }
