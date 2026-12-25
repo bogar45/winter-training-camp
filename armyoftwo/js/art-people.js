@@ -62,15 +62,22 @@ const FIG_GL = new Float32Array(24); for (let i = 0; i < 8; i++) fgLinInto(FIG_G
 const FIG_TMP = new Float32Array(6);
 // A tone set: the lit, shaded and deep tone of every material for one light (and sepia or ghost amount), computed
 // lazily per material and kept until the light changes. Nothing is computed per frame once a light is steady.
-function fgNewTS() {
+function fgNewTS(hero) {
   return {key: -1, ver: 0, mv: new Int32Array(FIG_NM).fill(-1), lit: new Array(FIG_NM).fill('#000000'), sh: new Array(FIG_NM).fill('#000000'),
     dp: new Array(FIG_NM).fill('#000000'), E: 1, sk: .6, fr: 1, fg: 1, fb: 1, kr: 1, kg: 1, kb: 1, hi: .8, lo: .2, bw: .4, sep: 0, gh: 0,
-    g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', mulH: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0};
+    g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', mulH: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0,
+    hero: hero ? 1 : 0, krim: 'rgba(255,255,255,0)', krimA: 0, kglow: 0, lift: 1};
 }
-const FIG_TSL = fgNewTS(), FIG_TSG = [], FIG_TSS = [], FIG_TSA = [], FIG_TSAG = [];
-for (let i = 0; i < 4; i++) { FIG_TSA.push(fgNewTS()); FIG_TSAG.push(fgNewTS()); }
+const FIG_TSL = fgNewTS(), FIG_TSG = [], FIG_TSS = [], FIG_TSA = [], FIG_TSAG = [], FIG_TSHL = fgNewTS(1), FIG_TSHA = [];
+for (let i = 0; i < 4; i++) { FIG_TSA.push(fgNewTS()); FIG_TSAG.push(fgNewTS()); FIG_TSHA.push(fgNewTS(1)); }
 for (let i = 0; i <= 8; i++) { FIG_TSG.push(fgNewTS()); FIG_TSS.push(fgNewTS()); }   // per eighth of ghost / sepia
 let FIG_TS = FIG_TSL;
+// The playing pair's own light (the heroes' focal weight): up to mix 1.5 a rim of the key light along their lit
+// edges (krimA, the rim's alpha, .7 in afternoon and golden light, gone by mix 1.5); from mix 1.5 no rim, but a faint
+// warm glow behind the pair and faces and hands lifted about 10% in value (kglow 0..1; lift, the skin's multiplier in
+// linear light), easing back toward night, when the figures are silhouettes. m: the light's mix (fractions blend).
+function fgRimK(m) { const u = clamp((1.5 - m) / .35, 0, 1); return u * u * (3 - 2 * u); }
+function fgGlowK(m) { const a = clamp((m - 1.5) / .4, 0, 1), b = clamp((3 - m) / .5, 0, 1); return a * a * (3 - 2 * a) * b * b * (3 - 2 * b); }
 // The ghosts' rim per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk): a tone set that
 // paints every material flat in it, for the copy of the phantom laid one device px toward the light under it.
 const FIG_GRIM = ['#f8e4b4', '#ffd9a0', '#e8e8f6', '#e8f0ff'], FIG_TSR = [];
@@ -111,6 +118,10 @@ function fgLight(ts, L, st, f, sep, gh, key) {
   const ra = Math.min(.9, (L.rimK || 0) * (1 - sep) + gh * .55);
   ts.rimA = ra; ts.rim = rgba(L.rim, +ra.toFixed(3));
   ts.glint = mix(L.key, '#ffffff', .5); ts.shad = rgba(L.shadow, L.shadowA);
+  if (ts.hero) {                                        // the playing pair's key rim and dusk lift (fgRimK, fgGlowK)
+    const q = st + f, ka = .7 * fgRimK(q) * (1 - sep);
+    ts.krimA = ka; ts.krim = rgba(L.key, +ka.toFixed(3)); ts.kglow = sep > 0 ? 0 : fgGlowK(q); ts.lift = 1 + .233 * ts.kglow;
+  }
   return ts;
 }
 // The tone set for live drawing now (Art.light() is memoized at 1/64 of mix, so this recomputes only when that steps).
@@ -122,12 +133,20 @@ function fgLiveTS(sep, gh) {
 }
 // The tone set of integer light state s (0..3) for cached sprites; gh 1 = the ghost treatment.
 function fgStateTS(s, gh) { return fgLight(gh ? FIG_TSAG[s] : FIG_TSA[s], LIGHT[s], Math.min(2, s), s === 3 ? 1 : 0, 0, gh ? 1 : 0, s + (gh ? 16 : 0)); }
+// The playing pair's tone sets (drawSister): the same lights, with their key rim and dusk lift; sepia has neither.
+function fgHeroLiveTS(sep) {
+  if (sep > 0) return fgLiveTS(sep, 0);
+  const L = Art.light(), q = L.mix, st = Math.min(2, Math.floor(q)), f0 = q - st, f = f0 * f0 * (3 - 2 * f0);
+  return fgLight(FIG_TSHL, L, st, f, 0, 0, q);
+}
+function fgHeroStateTS(s) { return fgLight(FIG_TSHA[s], LIGHT[s], Math.min(2, s), s === 3 ? 1 : 0, 0, 0, s + 32); }
 function fgCalc(ts, m) {
   const i = m * 3, br = FIG_LIN[i], bgc = FIG_LIN[i + 1], bb = FIG_LIN[i + 2];
   for (let k = 0; k < 3; k++) {
     const n = k === 0 ? ts.hi : k === 1 ? ts.lo : ts.lo * .4, a = ts.sk * (1 - n);
     let r = ts.E * br * (ts.fr * a + ts.kr * n), g = ts.E * bgc * (ts.fg * a + ts.kg * n), b = ts.E * bb * (ts.fb * a + ts.kb * n);
     if (ts.night > 0) { const q = ts.night * .34; r += (.009 - r) * q; g += (.011 - g) * q; b += (.024 - b) * q; }   // toward a moonlit silhouette
+    if (ts.lift !== 1 && ((m >= FM.skin && m <= FM.skinD) || m === FM.lips || m === FM.cheek)) { r *= ts.lift; g *= ts.lift; b *= ts.lift; }
     if (ts.gh > 0) {
       const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y)) * (k === 0 ? .38 : k === 1 ? .2 : .08);
       r += (ts.g0r + (ts.g1r - ts.g0r) * w - r) * ts.gh; g += (ts.g0g + (ts.g1g - ts.g0g) * w - g) * ts.gh; b += (ts.g0b + (ts.g1b - ts.g0b) * w - b) * ts.gh;
@@ -160,6 +179,19 @@ function rbL(x, y) { if (FIG_RN < 2980) { FIG_RB[FIG_RN++] = 2; FIG_RB[FIG_RN++]
 function rbQ(cx, cy, x, y) { if (FIG_RN < 2980) { FIG_RB[FIG_RN++] = 3; FIG_RB[FIG_RN++] = cx; FIG_RB[FIG_RN++] = cy; FIG_RB[FIG_RN++] = x; FIG_RB[FIG_RN++] = y; } }
 function rbE(cx, cy, rx, ry, rot, a0, a1, ccw) {
   if (FIG_RN < 2980 && rx > 0 && ry > 0) { const B = FIG_RB; let n = FIG_RN; B[n++] = 4; B[n++] = cx; B[n++] = cy; B[n++] = rx; B[n++] = ry; B[n++] = rot; B[n++] = a0; B[n++] = a1; B[n++] = ccw ? 1 : 0; FIG_RN = n; }
+}
+// The playing pair's key rim (FG.kr): their lit edges, recorded just inside the outline, one stroke per rimmed part.
+const FIG_KB = new Float32Array(400);
+let FIG_KN = 0;
+function kbM(x, y) { if (FIG_KN < 390) { FIG_KB[FIG_KN++] = 1; FIG_KB[FIG_KN++] = x; FIG_KB[FIG_KN++] = y; } }
+function kbL(x, y) { if (FIG_KN < 390) { FIG_KB[FIG_KN++] = 2; FIG_KB[FIG_KN++] = x; FIG_KB[FIG_KN++] = y; } }
+function kbQ(cx, cy, x, y) { if (FIG_KN < 390) { FIG_KB[FIG_KN++] = 3; FIG_KB[FIG_KN++] = cx; FIG_KB[FIG_KN++] = cy; FIG_KB[FIG_KN++] = x; FIG_KB[FIG_KN++] = y; } }
+function kbE(cx, cy, rx, ry, rot, a0, a1) {                         // an arc, from its own (rotated) first point
+  if (FIG_KN < 385 && rx > 0 && ry > 0) {
+    const B = FIG_KB, c = Math.cos(rot), s = Math.sin(rot), x = rx * Math.cos(a0), y = ry * Math.sin(a0);
+    let n = FIG_KN; B[n++] = 1; B[n++] = cx + x * c - y * s; B[n++] = cy + x * s + y * c;
+    B[n++] = 6; B[n++] = cx; B[n++] = cy; B[n++] = rx; B[n++] = ry; B[n++] = rot; B[n++] = a0; B[n++] = a1; B[n++] = 0; FIG_KN = n;
+  }
 }
 function fgReplay(g, B, n) {
   g.beginPath();
@@ -515,14 +547,15 @@ function fgOutfit(type, seed) {
 /* ---------------- The painter ---------------- */
 // FG: the drawing context of the figure being painted: lod 0 (a few px) .. 3 (close-up), headPx the head in device px.
 // mask: the part kinds to paint (bit per kind); lay: the hero layers' live pass (fgLayerBlit draws the cached parts);
-// flat: bands flushed as the shade tone of flatM (the material being drawn).
-const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0};
+// flat: bands flushed as the shade tone of flatM (the material being drawn). kr: the key rim of the playing pair (only
+// drawSister sets it), krW its width in rig units.
+const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25};
 const FIG_PK = new Int8Array(16), FIG_PD = new Float32Array(16);
 let FIG_PN = 0;
 function fgPart(kind, d) { if (FIG_PN < 16) { FIG_PK[FIG_PN] = kind; FIG_PD[FIG_PN] = d; FIG_PN++; } }
 const FIG_TAU = Math.PI * 2;
 function fgPaint(g, R, O) {
-  FIG_SN = 0; FIG_RN = 0; FIG_PN = 0;
+  FIG_SN = 0; FIG_RN = 0; FIG_PN = 0; FIG_KN = 0;
   g.lineCap = 'round'; g.lineJoin = 'round';
   const woman = O.kind === 1, cy = Math.cos(R.yaw), backD = -(R.chD + 2) * cy;
   // parts and their depth (+ = nearer); legs sit behind the coat unless the knees come forward
@@ -554,26 +587,28 @@ function fgPaint(g, R, O) {
   if (lay) {                                    // the cached body parts must be contiguous in depth, else draw it all live
     let a = -1, b = -1;
     for (let i = 0; i < FIG_PN; i++) { const k = FIG_PK[i]; if (k === 1 || k === 2 || k === 3 || k === 9) { if (a < 0) a = i; b = i; } }
-    for (let i = a + 1; i < b; i++) { const k = FIG_PK[i]; if (k !== 1 && k !== 2 && k !== 3 && k !== 9) { lay = 0; FG.flat = 0; FIG_TS = fgLiveTS(0, 0); break; } }
+    for (let i = a + 1; i < b; i++) { const k = FIG_PK[i]; if (k !== 1 && k !== 2 && k !== 3 && k !== 9) { lay = 0; FG.flat = 0; FIG_TS = fgHeroLiveTS(0); break; } }
   }
+  const kr = FG.kr;
   for (let i = 0; i < FIG_PN; i++) {
     const k = FIG_PK[i];
     if (!(mask & (1 << k))) continue;
     fgFlushShade(g);                            // each part's shade on its own: a hand's is the warm skin shade
+    if (kr) fgKRFlush(g);                       // and its key rim, under the parts in front of it
     if (lay) {
-      if (k === 1 || k === 2 || k === 3 || k === 9) { if (!bodyDone) { fgLayerBlit(g, 0); bodyDone = 1; } continue; }
-      if (k === 6) { fgLayerBlit(g, 1); continue; }
-      if (k === 8) { fgLayerBlit(g, 2); continue; }
+      if (k === 1 || k === 2 || k === 3 || k === 9) { if (!bodyDone) { fgLayerBlit(g, 0); bodyDone = 1; if (kr) fgKRBody(R, O); } continue; }
+      if (k === 6) { fgLayerBlit(g, 1); if (kr) fgKRHead(R, O); continue; }
+      if (k === 8) { fgLayerBlit(g, 2); if (kr) fgKRDrum(R); continue; }
     }
     switch (k) {
       case 1: fgLeg(g, R, O, FJ_HPR, FJ_KNR, FJ_FTR); break;
       case 2: fgLeg(g, R, O, FJ_HPL, FJ_KNL, FJ_FTL); break;
-      case 3: if (woman) fgTorsoWoman(g, R, O); else fgTorsoMan(g, R, O); break;
+      case 3: if (woman) { fgTorsoWoman(g, R, O); if (kr) fgKRBody(R, O); } else fgTorsoMan(g, R, O); break;
       case 4: fgArm(g, R, O, FJ_SHR, FJ_ELR, FJ_HAR, 1); break;
       case 5: fgArm(g, R, O, FJ_SHL, FJ_ELL, FJ_HAL, -1); break;
-      case 6: fgHead(g, R, O); break;
+      case 6: fgHead(g, R, O); if (kr) fgKRHead(R, O); break;
       case 7: fgItem(g, R, O); break;
-      case 8: fgDrumPart(g, R); break;
+      case 8: fgDrumPart(g, R); if (kr) fgKRDrum(R); break;
       case 9: fgBack(g, R, O); break;
       case 10: fgHand(g, R, O, FJ_HAR, FJ_ELR, 1); break;
       case 11: fgHand(g, R, O, FJ_HAL, FJ_ELL, -1); break;
@@ -583,6 +618,61 @@ function fgPaint(g, R, O) {
   if (FG.lod >= 1 && FIG_RN > 0 && FIG_TS.rimA > .02) {
     g.strokeStyle = FIG_TS.rim; g.lineWidth = FG.ghost > 0 ? Math.max(FG.rimW, 100 / FG.dp) : FG.rimW; fgReplay(g, FIG_RB, FIG_RN); g.stroke();
   }
+  if (kr) fgKRFlush(g);
+}
+// Stroke the key rim recorded for the part just painted (one stroke per rimmed part).
+function fgKRFlush(g) {
+  if (FIG_KN > 0) { g.strokeStyle = FIG_TS.krim; g.lineWidth = FG.krW; fgReplay(g, FIG_KB, FIG_KN); g.stroke(); FIG_KN = 0; }
+}
+// The key rim's recorders (FG.kr; R1 and R2 light the pair from screen right and above, art-spec 2.4): each lays its
+// line half its width inside the outline it follows. The upper right of the hair (and Rebecca's knot):
+function fgKRHead(R, O) {
+  const hx = FX[FJ_HEAD], hy = FY[FJ_HEAD], hh = R.hh, ry = hh * .5, sp = Math.sin(R.hyaw), cp = Math.cos(R.hyaw);
+  const rx = hh * (.41 + .07 * Math.abs(sp)), h = FG.krW * .5;
+  if (cp < -.3) { kbE(hx, hy - ry * .06, rx * 1.04 - h, ry - h, 0, -1.4, .3); return; }
+  const o = -sp * rx * .1;
+  kbE(hx + o, hy - ry * .08, rx * 1.05 - h, ry * 1.02 - h, 0, -1.3, .1);
+  if (O.hairSt === 2) { const kx = hx - sp * rx * .88, ky = hy - ry * (.6 + .42 * (1 - Math.abs(sp))); kbE(kx, ky, ry * .42 - h, ry * .36 - h, 0, -1.75, -.2); }
+}
+// The lit shoulder, the bodice's (behind Abigail's braid only outward of it) or the evening shawl's, and on down the
+// bodice's side while the lit arm is raised across the body (fgKRLitArmIn), else the arm's own edge is the outline.
+function fgKRBody(R, O) {
+  if (R.item === FIG_IT.drum && R.pose !== 'lower') return;        // the drum worn high hides that shoulder
+  fgFrame();
+  const L = FF.L, aW = L * (R.hero ? .42 : .38), wS = fgHalfW(R.shW + .6, R.chD * 1.05), wW = fgHalfW(R.shW * .76, R.chD * .95), h = FG.krW * .5;
+  if (O.wrap === 1) {
+    kbM(ffx(L + 1.2 - h, wS * .5), ffy(L + 1.2 - h, wS * .5));
+    kbQ(ffx(L + .5 - h, wS + 1.2 - h), ffy(L + .5 - h, wS + 1.2 - h), ffx(L - 5, wS + .85 - h), ffy(L - 5, wS + .85 - h));
+  } else {
+    const b0 = O.hairSt === 3 ? .74 : .42;
+    kbM(ffx(L - h, wS * b0), ffy(L - h, wS * b0));
+    kbQ(ffx(L - h, wS - h), ffy(L - h, wS - h), ffx(L - 2.2, wS - h), ffy(L - 2.2, wS - h));
+  }
+  if (fgKRLitArmIn()) { const a1 = L - 2.2 + (aW - L + 2.2) * .6, b1 = wS + (wW - wS) * .6 - h; kbL(ffx(a1, b1), ffy(a1, b1)); }
+}
+// True when the arm on the lit (screen right) side reaches in across the body: its elbow left of its shoulder.
+function fgKRLitArmIn() { const r = FX[FJ_SHR] > FX[FJ_SHL]; return FX[r ? FJ_ELR : FJ_ELL] < FX[r ? FJ_SHR : FJ_SHL] - 1; }
+// The lit side's arm (shoulder a, elbow b, hand c; w the sleeve's width, as fgArm draws it) while it is held out from
+// the body, where its own edges and not the bodice's are the outline: the edge of each segment that faces the light
+// (up and to the right), short of the elbow's fold.
+function fgKRArm(ax, ay, bx, by, cx, cy, w) {
+  if (fgKRLitArmIn()) return;
+  const h = FG.krW * .5;
+  fgKRSeg(ax, ay, bx, by, w * .54 - h, w * .47 - h, 0, .82);
+  fgKRSeg(bx, by, cx, cy, w * .47 - h, w * .4 - h, .14, .8);
+}
+// The light-facing edge of the segment p-q (half-widths wp at p, wq at q) from fraction f0 to f1 along it.
+function fgKRSeg(px, py, qx, qy, wp, wq, f0, f1) {
+  const dx = qx - px, dy = qy - py, d = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / d, ny = dx / d, k = nx * .77 - ny * .64;
+  if (Math.abs(k) < .3 || wp <= 0 || wq <= 0) return;
+  const s = k > 0 ? 1 : -1, a = wp + (wq - wp) * f0, b = wp + (wq - wp) * f1;
+  kbM(px + dx * f0 + s * nx * a, py + dy * f0 + s * ny * a); kbL(px + dx * f1 + s * nx * b, py + dy * f1 + s * ny * b);
+}
+// The upper right of the drum's top hoop (outside its batter head).
+function fgKRDrum(R) {
+  fgDrumGeo(R);
+  const h = FG.krW * .5;
+  kbE(FD.tx, FD.ty, FD.rD + 1 - h, FD.minor + 1 - h, FD.rot, -1.25, .5);
 }
 // Helpers that use the torso frame: u (up the spine) and v (screen right of it), set by fgFrame.
 const FF = {px: 0, py: 0, nx: 0, ny: 0, ux: 0, uy: -1, vx: 1, vy: 0, L: 30};
@@ -662,6 +752,7 @@ function fgArm(g, R, O, sh, el, ha, sgn) {
     }
   }
   if (FG.lod >= 1) { sbLimb(ax, ay, bx, by, w); sbLimb(bx, by, wx, wy, w); }
+  if (FG.kr && FX[sh] > FX[sgn > 0 ? FJ_SHL : FJ_SHR]) fgKRArm(ax, ay, bx, by, cx, cy, w);
   if (O.epaul && sgn > 0 && FG.lod >= 1 && FZ[FJ_SHR] > -R.shW * .7) {   // one plain gold epaulette, on the RIGHT shoulder only
     const ex = ax + (bx - ax) * .06, ey = ay - .5, rot = Math.atan2(FY[FJ_SHR] - FY[FJ_NECK], FX[FJ_SHR] - FX[FJ_NECK]);
     g.fillStyle = fgL(FM.gold); g.beginPath(); g.ellipse(ex, ey, 3, 1.5, rot, 0, FIG_TAU); g.fill();
@@ -1224,6 +1315,10 @@ function fgItem(g, R, O) {
     if (lod >= 1) {
       g.strokeStyle = fgL(FM.brassP); g.lineWidth = w + .35; g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + ux * 1.6, ay + uy * 1.6); g.moveTo(bx - ux * 1.8, by - uy * 1.8); g.lineTo(bx, by); g.stroke();
     }
+    if (FG.kr) {                                                      // the key rim: a fine line along its upper edge
+      const s = ux >= 0 ? 1 : -1, nx = uy * s, ny = -ux * s, kw = Math.min(.55, FG.krW * .45), o = (w - kw) * .5;
+      g.strokeStyle = FIG_TS.krim; g.lineWidth = kw; g.beginPath(); g.moveTo(ax + nx * o, ay + ny * o); g.lineTo(bx + nx * o, by + ny * o); g.stroke();
+    }
     if (lod >= 2) {                                                   // six finger holes and the embouchure
       g.fillStyle = fgL(FM.hole); g.beginPath();
       const k0 = d * .32, step = d * .085;
@@ -1366,7 +1461,7 @@ function drawFigure(c, P, t, f) {
   const gh = f.ghost === true ? 1 : clamp(+f.ghost || 0, 0, 1), sep = clamp(+f.sepia || 0, 0, 1);
   const hold = f.hold ? (FIG_HOLD[f.hold] || 0) : -1;
   const O = fgSetup(type, f.pose || 'stand', f.view || 'front', +f.ph || 0, (f.seed | 0) | (f.hat === 0 ? 8 : 0), f.face, hold, +f.look || 0, f.wrap || 0, f.play);
-  FIG_TS = fgLiveTS(sep, gh); FG.t = t; FG.ghost = gh;
+  FIG_TS = fgLiveTS(sep, gh); FG.t = t; FG.ghost = gh; FG.kr = 0;
   fgLod(h * (+f.k > 0 ? +f.k : f.h == null ? fgWorldK() : fgDevScale(c)));
   // a cast shadow and contact shadow on land (R1, R2)
   const kc = f.cast != null ? +f.cast : (f.h == null ? (y < 470 ? .08 : y < 505 ? .12 : y < 560 ? .25 : .45) : 0);
@@ -1418,7 +1513,7 @@ function drawSister(c, P, t, name, o) {
   const sq = clamp(+o.squash || 0, 0, 1), lean = +o.lean || 0;
   let layers = 0;
   if (lay) layers = fgLayersReady(abi ? 1 : 0, h, kd);                  // may paint layers (before FIG_TS is set below)
-  FIG_TS = fgLiveTS(+o.sepia || 0, 0);
+  FIG_TS = fgHeroLiveTS(+o.sepia || 0);
   if (o.shadow) {
     c.save();
     if (Art.shadowXform(c, y, h, .45)) { c.translate(x, y); c.scale(h / 100, h / 100); c.fillStyle = FIG_TS.shad; c.beginPath(); fgSilhouette(c); c.fill(); }
@@ -1436,8 +1531,12 @@ function drawSister(c, P, t, name, o) {
   c.save(); c.translate(x, y); if (lean) c.rotate(lean);
   if (sq > 0) c.scale(1 + sq * .07, 1 - sq * .09);
   c.scale(h / 100, h / 100);
+  // the key rim (R1, R2): about 1.25 px wide at zoom 1, widening as the square root of a cutscene's zoom
+  FG.kr = FG.lod >= 1 && FIG_TS.krimA > .02 ? 1 : 0;
+  if (FG.kr) { const z = Math.max(.25, kd / deviceScale()); FG.krW = 125 / (h * Math.sqrt(z)); }
   if (layers) { FG.lay = 1; FG.flat = 1; FG.who = abi ? 1 : 0; fgPaint(c, R, O); FG.lay = 0; FG.flat = 0; FG.flatM = -1; }
   else fgPaint(c, R, O);
+  FG.kr = 0;
   c.restore();
 }
 
@@ -1464,7 +1563,7 @@ function fgLayerPaint(g, L, key) {
   const s = L.res, ts = FIG_TS;
   fgLayerOrigin(L);
   g.setTransform(s, 0, 0, s, 1 - (L.ox + L.x0) * s, 1 - (L.oy + L.y0) * s);
-  FIG_TS = fgStateTS(key & 3, 0); FG.mask = FIG_HL_MASK[L.layer]; FG.lay = 0; FG.flat = 0;
+  FIG_TS = fgHeroStateTS(key & 3); FG.mask = FIG_HL_MASK[L.layer]; FG.lay = 0; FG.flat = 0; FG.kr = 0;
   fgPaint(g, FR, FO);
   FG.mask = 0xFFFF; FIG_TS = ts;
 }
@@ -1510,6 +1609,13 @@ const GS_SC = 1.6, GS_DX = 28;
 const GS_R = {x: 0, y: 616, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 0, k: 1, layers: 1};
 const GS_A = {x: 0, y: 619, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 0, k: 1, layers: 1};
 const FIG_GS = {px: NaN, v: 0, rph: 0, hand: 0, prevD: 0, hitR: 0, hitL: 0, cheer: 0, rep: -1, blinkT: 2.3, blink: 0, worry: 0, look: 0, arr: 9, prevSign: 0, fadeT: 0};
+// The dusk glow (fgGlowK): one small radial sprite, its gradient made only while it is built, stretched over the pair.
+const FIG_GLOW_PX = 64, FIG_GLOW_OPT = {soft: true};
+function fgGlowPaint(g, w, h) {
+  const r = w * .5, gr = g.createRadialGradient(r, r, 0, r, r, r);
+  gr.addColorStop(0, 'rgba(255,218,172,1)'); gr.addColorStop(.5, 'rgba(255,212,166,.8)'); gr.addColorStop(.78, 'rgba(255,206,160,.32)'); gr.addColorStop(1, 'rgba(255,204,156,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}
 function drawGameSisters(c, P, t) {
   const g = S.sisters; if (!g || !(g.alpha > 0) || !Number.isFinite(S.sisX)) return;
   const G = FIG_GS, v = S.sisV || G.v, run = clamp(S.running || 0, 0, 1);
@@ -1531,6 +1637,12 @@ function drawGameSisters(c, P, t) {
   // that overlapping parts do not show through each other
   const fb = g.alpha < 1 ? fgFadeBegin(k) : null, gc = fb || c;
   if (g.alpha < 1 && !fb) { c.save(); c.globalAlpha *= g.alpha; }
+  // from mix 1.5 the key rim gives way to a faint warm glow behind the pair, which keeps them apart from the dusk sand
+  const kg = fgHeroLiveTS(0).kglow;
+  if (kg > .01) {
+    const cv = Art.cache.get('hero:glow', 0, FIG_GLOW_PX, FIG_GLOW_PX, fgGlowPaint, FIG_GLOW_OPT);
+    if (cv && cv.width > 0) { const ga = gc.globalAlpha; gc.globalAlpha = ga * .12 * kg; gc.drawImage(cv, S.sisX - 62, 476, 124, 96); gc.globalAlpha = ga; }
+  }
   drawSister(gc, P, t, 'rebecca', GS_R); fgAnchorSet(0, GS_R);
   drawSister(gc, P, t + .3, 'abigail', GS_A); fgAnchorSet(1, GS_A);
   if (fb) fgFadeEnd(c, g.alpha, k); else if (g.alpha < 1) c.restore();
