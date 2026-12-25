@@ -1675,8 +1675,9 @@ for (const k in HV_KINDS) {
 }
 // One harbor vessel (contract B.2). v = {x, y (waterline center), kind, scale = 1, face = 1 (−1 mirrors), burn = 0,
 // flames = false, burnt, towed, furled = true, bob = 0}. Charring follows burn (and burnt): the paint goes, the
-// seams glow, the sails burn away, and the masts come down as a burnt-out fire dies (burn below .6). Flames (and their
-// smoke) only when v.flames: the gameplay vessels burn with W4's particles (contracts B.3, one fire owner).
+// seams glow, the sails burn away, and the masts come down as a burnt-out fire dies (burn below .6). Flames only when
+// v.flames: the gameplay vessels burn with W4's particles (contracts B.3, one fire owner). No smoke here in any case:
+// story.js draws the June harbor's (N17) and the game's particles the gameplay vessels' (CD15).
 function drawHarborVessel(c, P, t, v) {
   const K = HV_KINDS[v.kind] || HV_KINDS.sloop, vs = v.scale || 1, vf = v.face === -1 ? -1 : 1, burn = clamp(v.burn || 0, 0, 1);
   const charring = v.burnt ? 1 : burn, stage = charring < .45 ? 0 : v.burnt && burn < .5 ? 2 : 1;
@@ -1738,22 +1739,12 @@ function hvEnsign(c, K, t, px, vf) {
   }
   c.restore();
 }
-// Flames on the hull and the furled sails, sized by burn, with a dark smoke column drifting right (June harbor, N17;
-// art-spec 1.10 colors): a bed of fire along the deck, tongues licking up from it and from the sails on the booms,
-// a flame climbing each mast, sparks, and the smoke billowing up and away downwind. Deterministic from t; no particles.
+// Flames on the hull and the furled sails, sized by burn (June harbor, N17; art-spec 1.10 colors): a bed of fire
+// along the deck, tongues licking up from it and from the sails on the booms, a flame climbing each mast, and sparks.
+// No smoke: it has one owner per context (CD15), story.js's N17 columns over the June harbor and the game's particles
+// in play. Deterministic from t; no particles.
 function hvFlames(c, K, t, burn, seed, vf) {
   const dir = (S.wind && S.wind.x < 0 ? -1 : 1) * vf, ga = c.globalAlpha;
-  // smoke: dark puffs low, lighter and wider higher up, leaning downwind
-  for (let pass = 0; pass < 2; pass++) {
-    c.fillStyle = shipTn(pass ? HVM_SMOKE_L : HVM_SMOKE_D); c.globalAlpha = ga * (pass ? .34 : .5) * burn; c.beginPath();
-    for (let i = 0; i < 12; i++) {
-      const a = (t * .16 + i / 12 + seed * .13) % 1; if ((a < .45) === !!pass) continue;
-      const r = (7 + a * 24) * (.55 + .45 * burn), x = (hash(i + seed * 7) - .5) * K.hl * .5 + dir * (a * a * 72 + a * 10), y = -K.midH - 8 - a * 92;
-      c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2);
-    }
-    c.fill();
-  }
-  c.globalAlpha = ga;
   // the bed of fire along the deck
   c.fillStyle = shipTn(HVM_FIRE); c.beginPath();
   c.moveTo(-K.hl * .86, hvSheer(K, -K.hl * .86) + 2.5);
