@@ -187,14 +187,16 @@ addEventListener('blur', () => {
 // (captured, so a drag may leave the canvas), and a quick flick moves one lane. On a phone whose letterbox bars are
 // wide enough, the left bar is a fife pad and the right bar a drum pad (W5 draws them).
 const drags = new Map();                                       // pointerId -> {x0, lx, lt, v, moved, lane0}
+// A touch in a letterbox bar is that bar's pad only while the pads are drawn (Layout.pads, set by main.js resize).
+// Where they are not (a notched phone's bars are too narrow for them) a touch in a bar does nothing at all: no note,
+// no ring, no dash, no pause.
 function padHit(p, touch) {
-  if (!touch || (p.x >= 0 && p.x <= W) || W * view.s >= innerWidth - 120) return null;
-  return p.x < 0 ? 'fife' : 'drum';
+  return touch && Layout.pads && (p.x < 0 || p.x > W) ? (p.x < 0 ? 'fife' : 'drum') : null;
 }
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (!inputReady) return;
-  const touch = e.pointerType === 'touch', p = toWorld(e), h = padHit(p, touch) || Layout.hit(p, {touch});
+  const touch = e.pointerType === 'touch', p = toWorld(e), h = touch && (p.x < 0 || p.x > W) ? padHit(p, touch) : Layout.hit(p, {touch});
   // a scene: a finger or button held down skips (B.10), and the zone it came down on tells the director a tap on the
   // music rows from one on the sea. Primary pointers only (a multi-touch gesture is one press), captured so that the
   // up always comes back here.
