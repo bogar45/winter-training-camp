@@ -67,7 +67,7 @@ function fgNewTS(hero) {
   return {key: -1, ver: 0, mv: new Int32Array(FIG_NM).fill(-1), lit: new Array(FIG_NM).fill('#000000'), sh: new Array(FIG_NM).fill('#000000'),
     dp: new Array(FIG_NM).fill('#000000'), E: 1, sk: .6, fr: 1, fg: 1, fb: 1, kr: 1, kg: 1, kb: 1, hi: .8, lo: .2, bw: .4, sep: 0, gh: 0,
     g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', mulH: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0,
-    hero: hero ? 1 : 0, krim: 'rgba(255,255,255,0)', krimA: 0, kglow: 0, lift: 1};
+    hero: hero ? 1 : 0, krim: 'rgba(255,255,255,0)', krimA: 0, kglow: 0, lift: 1, kcon: 'rgba(0,0,0,0)', kconA: 0, hairK: 1};
 }
 const FIG_TSL = fgNewTS(), FIG_TSG = [], FIG_TSS = [], FIG_TSA = [], FIG_TSAG = [], FIG_TSHL = fgNewTS(1), FIG_TSHA = [];
 for (let i = 0; i < 4; i++) { FIG_TSA.push(fgNewTS()); FIG_TSAG.push(fgNewTS()); FIG_TSHA.push(fgNewTS(1)); }
@@ -77,8 +77,14 @@ let FIG_TS = FIG_TSL;
 // edges (krimA, the rim's alpha, .7 in afternoon and golden light, gone by mix 1.5); from mix 1.5 no rim, but a faint
 // warm glow behind the pair and faces and hands lifted about 10% in value (kglow 0..1; lift, the skin's multiplier in
 // linear light), easing back toward night, when the figures are silhouettes. m: the light's mix (fractions blend).
+// With the dusk light low behind us the lifted faces and the dusk sand are still close in value, so two more things
+// keep the heads apart at dusk (kglow too): the hair a little deeper (hairK; the crown faces the darkening sky, not
+// the afterglow), and a fine dark umber contour around each head (kcon, FIG_KCON at FIG_KCONA; fgKContour), a
+// painter's edge, not a light: 1.15 px of the world outside the head at zoom 1 (at least 1.5 device px), so that the
+// head's outline stands at 3:1 or more against the dusk sand.
 function fgRimK(m) { const u = clamp((1.5 - m) / .35, 0, 1); return u * u * (3 - 2 * u); }
 function fgGlowK(m) { const a = clamp((m - 1.5) / .4, 0, 1), b = clamp((3 - m) / .5, 0, 1); return a * a * (3 - 2 * a) * b * b * (3 - 2 * b); }
+const FIG_KCON = '#1c0f08', FIG_KCONA = 1, FIG_KHAIR = .3;
 // The ghosts' rim tone per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk; by day near
 // white, as only a rim lighter than the sand reads on it), for the rim inside the phantom's outline (fgGhostCell).
 const FIG_GRIM = ['#fff6e0', '#ffe6c0', '#f2f0fa', '#e8f0ff'];
@@ -121,6 +127,7 @@ function fgLight(ts, L, st, f, sep, gh, key) {
   if (ts.hero) {                                        // the playing pair's key rim and dusk lift (fgRimK, fgGlowK)
     const q = st + f, ka = .7 * fgRimK(q) * (1 - sep);
     ts.krimA = ka; ts.krim = rgba(L.key, +ka.toFixed(3)); ts.kglow = sep > 0 ? 0 : fgGlowK(q); ts.lift = 1 + .233 * ts.kglow;
+    const kc = FIG_KCONA * ts.kglow; ts.kconA = kc; ts.kcon = rgba(FIG_KCON, +kc.toFixed(3)); ts.hairK = 1 - FIG_KHAIR * ts.kglow;
   }
   return ts;
 }
@@ -147,6 +154,7 @@ function fgCalc(ts, m) {
     let r = ts.E * br * (ts.fr * a + ts.kr * n), g = ts.E * bgc * (ts.fg * a + ts.kg * n), b = ts.E * bb * (ts.fb * a + ts.kb * n);
     if (ts.night > 0) { const q = ts.night * .34; r += (.009 - r) * q; g += (.011 - g) * q; b += (.024 - b) * q; }   // toward a moonlit silhouette
     if (ts.lift !== 1 && ((m >= FM.skin && m <= FM.skinD) || m === FM.lips || m === FM.cheek)) { r *= ts.lift; g *= ts.lift; b *= ts.lift; }
+    if (ts.hairK !== 1 && (m === FM.hairReb || m === FM.hairAbi)) { r *= ts.hairK; g *= ts.hairK; b *= ts.hairK; }
     if (ts.gh > 0) {
       const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y)) * (k === 0 ? .38 : k === 1 ? .2 : .08);
       r += (ts.g0r + (ts.g1r - ts.g0r) * w - r) * ts.gh; g += (ts.g0g + (ts.g1g - ts.g0g) * w - g) * ts.gh; b += (ts.g0b + (ts.g1b - ts.g0b) * w - b) * ts.gh;
@@ -548,8 +556,9 @@ function fgOutfit(type, seed) {
 // FG: the drawing context of the figure being painted: lod 0 (a few px) .. 3 (close-up), headPx the head in device px.
 // mask: the part kinds to paint (bit per kind); lay: the hero layers' live pass (fgLayerBlit draws the cached parts);
 // flat: bands flushed as the shade tone of flatM (the material being drawn). kr: the key rim of the playing pair (only
-// drawSister sets it), krW its width in rig units. gcell: a ghost's atlas cell is being painted (fgGhostCell).
-const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25, gcell: 0};
+// drawSister sets it), krW its width in rig units; kcW, the width of their dusk contour's stroke (fgKContour). gcell: a
+// ghost's atlas cell is being painted (fgGhostCell).
+const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0, kr: 0, krW: 1.25, kcW: 3, gcell: 0};
 const FIG_PK = new Int8Array(16), FIG_PD = new Float32Array(16);
 let FIG_PN = 0;
 function fgPart(kind, d) { if (FIG_PN < 16) { FIG_PK[FIG_PN] = kind; FIG_PD[FIG_PN] = d; FIG_PN++; } }
@@ -1025,10 +1034,12 @@ function fgHead(g, R, O) {
   const hx = FX[FJ_HEAD], hy = FY[FJ_HEAD], hh = R.hh, ry = hh * .5, psi = R.hyaw, sp = Math.sin(psi), cp = Math.cos(psi);
   const rx = hh * (.41 + .07 * Math.abs(sp)), lod = FG.lod, woman = O.kind === 1, faceOK = FG.headPx >= 8 && lod >= 1;
   const skin = O.skin, hat = R.hatInHand ? FH_NONE : O.hat, hm = O.hair, back = cp < -.3;
-  // neck
-  g.strokeStyle = fgL(skin); g.lineWidth = hh * (woman ? .26 : .33); g.beginPath(); g.moveTo(FX[FJ_NECK], FY[FJ_NECK] + 1.2); g.lineTo(hx + sp * hh * .06, hy + ry * .62); g.stroke();
   // Rebecca's knot, high at the back of the crown (in front of the hair when seen from behind)
   const kx = hx - sp * rx * .88, ky = hy - ry * (.6 + .42 * (1 - Math.abs(sp))) - (back ? ry * .02 : 0);
+  // the playing pair's dusk contour, under everything the head draws
+  if (FIG_TS.kconA > .02 && lod >= 1 && (hat !== FH_CLOSE || cp > -.2)) fgKContour(g, R, O, hx, hy, rx, ry, sp, cp, back, kx, ky);
+  // neck
+  g.strokeStyle = fgL(skin); g.lineWidth = hh * (woman ? .26 : .33); g.beginPath(); g.moveTo(FX[FJ_NECK], FY[FJ_NECK] + 1.2); g.lineTo(hx + sp * hh * .06, hy + ry * .62); g.stroke();
   if (O.hairSt === 2 && !back) { g.fillStyle = fgL(hm); g.beginPath(); g.ellipse(kx, ky, ry * .42, ry * .36, 0, 0, FIG_TAU); g.fill(); }
   // Abigail's braid: over the front of her left shoulder while that shoulder faces us, else down her back (fgBack)
   if (O.hairSt === 3 && cp > -.2 && sp < .35) {
@@ -1043,12 +1054,7 @@ function fgHead(g, R, O) {
     g.fill();
   }
   // skull and face
-  g.fillStyle = fgL(skin); g.beginPath(); g.ellipse(hx, hy, rx, ry, R.htilt, 0, FIG_TAU);
-  if (Math.abs(sp) > .55 && cp > -.3) {                               // nose and chin in profile
-    const s = sp > 0 ? 1 : -1, nx0 = hx + s * rx * .97;
-    g.moveTo(nx0, hy - ry * .05); g.lineTo(nx0 + s * hh * .085, hy + ry * .26); g.lineTo(nx0 - s * .2, hy + ry * .36); g.closePath();
-  }
-  g.fill();
+  g.fillStyle = fgL(skin); g.beginPath(); fgSkullPath(g, R, hx, hy, rx, ry, sp, cp); g.fill();
   // the face's shade (art-spec 1.12's skin pair): a narrow crescent along the contour on the side away from the key
   // light, in two soft steps, under the hair, never in as far as the nearer eye; none on small heads (a smudge there)
   if (lod >= 1 && FIG_TS.bw > 0 && FG.headPx >= 30 && !back) {
@@ -1063,18 +1069,7 @@ function fgHead(g, R, O) {
   }
   // hair: drawn back from a centre parting over the tops of the ears (women), short (men)
   if (hat !== FH_CLOSE || cp > -.2) {
-    g.fillStyle = fgL(hm); g.beginPath();
-    if (back) {                                                       // from behind: the whole head
-      g.ellipse(hx, hy - ry * .06, rx * 1.04, ry * 1.0, 0, 0, FIG_TAU);
-    } else {
-      const hd = woman ? .12 : .3, hc = woman ? -.5 : -.58, o = -sp * rx * .1;
-      g.ellipse(hx + o, hy - ry * .08, rx * 1.05, ry * 1.02, 0, Math.PI * .97, Math.PI * 2.03);
-      g.lineTo(hx + rx * 1.03 + o, hy + ry * hd * (1 - Math.max(0, sp) * .6));
-      g.quadraticCurveTo(hx + sp * rx * .42 + rx * .62, hy - ry * .6, hx + sp * rx * .45, hy + ry * hc);
-      g.quadraticCurveTo(hx + sp * rx * .42 - rx * .62, hy - ry * .6, hx - rx * 1.03 + o, hy + ry * hd * (1 + Math.min(0, sp) * .6));
-      g.closePath();
-    }
-    g.fill();
+    g.fillStyle = fgL(hm); g.beginPath(); fgHairPath(g, hx, hy, rx, ry, sp, woman, back, 0); g.fill();
     // the hair's own shade: a band on its upper side away from the light (the whole side from behind), not on the face
     if (lod >= 1 && FIG_TS.bw > 0) {
       const a1 = back ? Math.PI * .5 : Math.PI * 1.08, kb = Math.max(.5, 1 - FIG_TS.bw * .62);
@@ -1110,6 +1105,39 @@ function fgHead(g, R, O) {
   if (hat) fgHat(g, R, O, hat, hx, hy - ry * .02, rx, ry, sp, cp);
   // rim on the crown
   if (lod >= 1) rbE(hx, hy, rx, ry, 0, Math.PI * 1.05, Math.PI * 1.45, false);
+}
+// The skull (with nose and chin in profile) and the hair, added to the current path (fgHead fills them; fgKContour
+// strokes them). mv: start the hair's arc with a moveTo (a stroke after other shapes, so no joining line).
+function fgSkullPath(g, R, hx, hy, rx, ry, sp, cp) {
+  g.ellipse(hx, hy, rx, ry, R.htilt, 0, FIG_TAU);
+  if (Math.abs(sp) > .55 && cp > -.3) {                               // nose and chin in profile
+    const s = sp > 0 ? 1 : -1, nx0 = hx + s * rx * .97;
+    g.moveTo(nx0, hy - ry * .05); g.lineTo(nx0 + s * R.hh * .085, hy + ry * .26); g.lineTo(nx0 - s * .2, hy + ry * .36); g.closePath();
+  }
+}
+function fgHairPath(g, hx, hy, rx, ry, sp, woman, back, mv) {
+  if (back) {                                                         // from behind: the whole head
+    if (mv) g.moveTo(hx + rx * 1.04, hy - ry * .06);
+    g.ellipse(hx, hy - ry * .06, rx * 1.04, ry * 1.0, 0, 0, FIG_TAU);
+    return;
+  }
+  const hd = woman ? .12 : .3, hc = woman ? -.5 : -.58, o = -sp * rx * .1;
+  if (mv) g.moveTo(hx + o + rx * 1.05 * Math.cos(Math.PI * .97), hy - ry * .08 + ry * 1.02 * Math.sin(Math.PI * .97));
+  g.ellipse(hx + o, hy - ry * .08, rx * 1.05, ry * 1.02, 0, Math.PI * .97, Math.PI * 2.03);
+  g.lineTo(hx + rx * 1.03 + o, hy + ry * hd * (1 - Math.max(0, sp) * .6));
+  g.quadraticCurveTo(hx + sp * rx * .42 + rx * .62, hy - ry * .6, hx + sp * rx * .45, hy + ry * hc);
+  g.quadraticCurveTo(hx + sp * rx * .42 - rx * .62, hy - ry * .6, hx - rx * 1.03 + o, hy + ry * hd * (1 + Math.min(0, sp) * .6));
+  g.closePath();
+}
+// The playing pair's dusk contour (FIG_TS.kcon): one stroke, FG.kcW wide, along the skull, the hair and Rebecca's
+// knot, laid before any of them is filled, so that the head's own shapes cover its inner half (and the lines where
+// they meet) and only a fine dark line outside the head's outline is left; the neck, Abigail's braid and the hands and
+// fife, drawn later, cover it where they cross it.
+function fgKContour(g, R, O, hx, hy, rx, ry, sp, cp, back, kx, ky) {
+  g.strokeStyle = FIG_TS.kcon; g.lineWidth = FG.kcW; g.beginPath();
+  fgSkullPath(g, R, hx, hy, rx, ry, sp, cp); fgHairPath(g, hx, hy, rx, ry, sp, O.kind === 1, back, 1);
+  if (O.hairSt === 2) { g.moveTo(kx + ry * .42, ky); g.ellipse(kx, ky, ry * .42, ry * .36, 0, 0, FIG_TAU); }
+  g.stroke();
 }
 // A plaited braid from (sx, sy) through (cx, cy) to (ex, ey), w wide, with a ribbon tie at the end.
 function fgBraid(g, O, sx, sy, cx, cy, ex, ey, w) {
@@ -1511,6 +1539,11 @@ function drawSister(c, P, t, name, o) {
   if (R.pose === 'lower') { R.brow = 2; R.mouth = 0; }
   FG.t = t; FG.ghost = 0;
   const sq = clamp(+o.squash || 0, 0, 1), lean = +o.lean || 0;
+  // the dusk contour's stroke, of which the outer half shows: 1.15 px of the world at zoom 1 but at least 1.5 device
+  // px (so that some pixel along it is wholly dark), growing as z^.25 with a cutscene's zoom; set before the layers,
+  // which may paint it
+  const ds = deviceScale(), zk = Math.max(.25, kd / ds);
+  FG.kcW = 200 * Math.max(1.5, 1.15 * ds) * Math.pow(zk, .25) / (h * kd);
   let layers = 0;
   if (lay) layers = fgLayersReady(abi ? 1 : 0, h, kd);                  // may paint layers (before FIG_TS is set below)
   FIG_TS = fgHeroLiveTS(+o.sepia || 0);
@@ -1533,7 +1566,7 @@ function drawSister(c, P, t, name, o) {
   c.scale(h / 100, h / 100);
   // the key rim (R1, R2): about 1.25 px wide at zoom 1, widening as the square root of a cutscene's zoom
   FG.kr = FG.lod >= 1 && FIG_TS.krimA > .02 ? 1 : 0;
-  if (FG.kr) { const z = Math.max(.25, kd / deviceScale()); FG.krW = 125 / (h * Math.sqrt(z)); }
+  if (FG.kr) FG.krW = 125 / (h * Math.sqrt(zk));
   if (layers) { FG.lay = 1; FG.flat = 1; FG.who = abi ? 1 : 0; fgPaint(c, R, O); FG.lay = 0; FG.flat = 0; FG.flatM = -1; }
   else fgPaint(c, R, O);
   FG.kr = 0;
