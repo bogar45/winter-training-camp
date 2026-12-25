@@ -31,7 +31,7 @@ function newLamp(lit) { return lit ? {flames: 5, halo: 1} : {flames: 0, halo: 0}
 // The keeper's house (art-spec 4.2): smoke 0..1 chimney smoke; windows 0..1 warm lamplight; door 0 shut .. 1 open;
 // extras: the yard things (bench, woodpile).
 function newHouse() { return {smoke: .5, windows: 0, door: 0, extras: true}; }
-// The moon (N12): x, y its centre in world units (clipped at HORIZON); a 0..1 how far it shows. S.stars: null = the
+// The moon (N12): x, y its center in world units (clipped at HORIZON); a 0..1 how far it shows. S.stars: null = the
 // LIGHT table's amount for S.mix, or 0..1 set by a scene. S.wind: x the direction (+1 = blowing to screen right, the
 // wind of art-spec 1.6) and speed 0..1, for smoke, flags and cloud drift.
 function newMoon() { return {x: 680, y: 262, a: 0}; }

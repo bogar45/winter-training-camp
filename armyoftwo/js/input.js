@@ -134,7 +134,7 @@ addEventListener('blur', () => { if (inputReady && S.mode === 'play' && !S.pause
 // Pointers (C5). The music rows answer at once and take several fingers; the dunes follow a finger or the mouse
 // (captured, so a drag may leave the canvas), and a quick flick moves one lane. On a phone whose letterbox bars are
 // wide enough, the left bar is a fife pad and the right bar a drum pad (W5 draws them).
-const drags = new Map();                                       // pointerId -> {x0, t0, moved}
+const drags = new Map();                                       // pointerId -> {x0, lx, lt, v, moved}
 function padHit(p, touch) {
   if (!touch || (p.x >= 0 && p.x <= W) || W * view.s >= innerWidth - 120) return null;
   return p.x < 0 ? 'fife' : 'drum';
@@ -154,7 +154,7 @@ cv.addEventListener('pointerdown', e => {
   if (h === 'field') {
     const q = toScene(p);                                      // through the camera of the last frame (focus zooms)
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-    drags.set(e.pointerId, {x0: q.x, t0: eventTime(e), moved: false});
+    drags.set(e.pointerId, {x0: q.x, lx: q.x, lt: eventTime(e), v: null, moved: false});
     move(0, Layout.lane(q.x));
   }
 }, {passive: false});
@@ -162,15 +162,23 @@ cv.addEventListener('pointermove', e => {
   const d = drags.get(e.pointerId);
   if (!d || S.mode !== 'play' || S.paused) return;
   const x = toScene(toWorld(e)).x, cur = S.lane, nxt = clamp(cur + Math.sign(x - LANES[cur]), 0, 2);
+  dragSpeed(d, x, eventTime(e));
   // hysteresis: the finger must cross 60% of the way to the next dune
   if (nxt !== cur && Math.abs(x - LANES[cur]) > .6 * Math.abs(LANES[nxt] - LANES[cur])) { move(0, nxt); d.moved = true; }
 });
+// the finger's recent speed (world px/ms), smoothed over the last few moves (the browser may merge moves per frame)
+function dragSpeed(d, x, t) {
+  if (!(t > d.lt) || x === d.lx) return;
+  const v = (x - d.lx) / (t - d.lt); d.v = d.v == null ? v : d.v * .4 + v * .6; d.lx = x; d.lt = t;
+}
 function endDrag(e) {
   const d = drags.get(e.pointerId); if (!d) return;
   drags.delete(e.pointerId);
   if (e.type !== 'pointerup' || d.moved || S.mode !== 'play' || S.paused) return;
-  const dx = toScene(toWorld(e)).x - d.x0, v = dx / Math.max(1, eventTime(e) - d.t0);   // world px per ms
-  if (Math.abs(dx) > 50 && Math.abs(v) > 1.2) move(Math.sign(dx));                      // a flick moves one lane
+  // a flick moves one lane: 50 world px or more, still moving at .8 px/ms or more when the finger lifts
+  const x = toScene(toWorld(e)).x, t = eventTime(e); dragSpeed(d, x, t);
+  const dx = x - d.x0, v = t - d.lt < 80 && d.v != null ? d.v : 0;
+  if (Math.abs(dx) > 50 && Math.abs(v) > .8 && Math.sign(v) === Math.sign(dx)) move(Math.sign(dx));
 }
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag); cv.addEventListener('lostpointercapture', endDrag);
 cv.addEventListener('contextmenu', e => e.preventDefault());

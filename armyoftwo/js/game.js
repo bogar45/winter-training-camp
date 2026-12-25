@@ -48,7 +48,7 @@ function grandHuzzah() {
   pop('Grand Huzzah!', W / 2, 200, '#ffe08a', 60);
   if (A) { fanfare(A.currentTime, [67, 71, 74, 79, 83, 86]); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
 }
-// A boat's waterline centre in world units: on its path from the warship to its lane, or (wx, wy) for a posed story boat.
+// A boat's waterline center in world units: on its path from the warship to its lane, or (wx, wy) for a posed story boat.
 function boatXY(b) {
   if (b.wx != null) return {x: b.wx, y: b.wy};
   const p = b.p, e = Math.pow(p, 1.15);
@@ -89,7 +89,10 @@ function landBoat(b) {
 }
 // C4: a puff of sand kicked up behind the sisters' heels as they set off (dir +1 = the puff goes to screen right).
 function kickDust(x, dir) {
-  for (let i = 0; i < 7; i++) S.parts.push({type: 'dust', x: x + rand(-22, 22), y: 604 + rand(-4, 3), vx: dir * rand(30, 120), vy: rand(-46, -12), grav: 70, life: rand(.45, .8), max: .8, size: rand(3, 6.5), c: '#d9c39a'});
+  // pale sand of the hour (the palettes' sand, half way to white), so the puff reads on the dune by day and at dusk;
+  // y 584 is the dune face at the sisters' shins, where it shows over the front dune and its grass
+  const pb = palBlend(), c = shade(mix(PALETTES[pb.a].sand, PALETTES[pb.b].sand, pb.f), .5);
+  for (let i = 0; i < 10; i++) S.parts.push({type: 'dust', x: x + rand(-36, 30), y: 584 + rand(-6, 6), vx: dir * rand(30, 120) + rand(-15, 15), vy: rand(-40, -10), grav: 30, life: rand(.55, .9), max: .9, size: rand(5, 11), c});
 }
 
 // ---- the clock (B.1, controls-perf C2) ----
@@ -97,7 +100,8 @@ function kickDust(x, dir) {
 // tools, or an engine whose frame times use another time base). Then the game never follows the audio clock and
 // judges input as it did before. wasHidden: the page was hidden since the last frame. holdT: how long the music has
 // been missing in a round whose song clock runs (a resume takes a moment: the game waits for it, up to .5 s).
-let frameTrust = true, frameNow = 0, frameFresh = false, wasHidden = false, holdT = 0;
+// pausedSeen: S.paused as the last frame saw it; resumeWait: after a pause, the game holds until the music runs again.
+let frameTrust = true, frameNow = 0, frameFresh = false, wasHidden = false, holdT = 0, pausedSeen = false, resumeWait = false;
 document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
 // clockDt(raw, now): the game seconds to advance for a frame whose rAF interval was raw seconds, now its rAF
 // timestamp; always in [0, .5]. During a round it follows the music: S.clock becomes the chart time that will be heard
@@ -110,10 +114,15 @@ function clockDt(raw, now) {
   frameNow = now > 0 ? now : perf; frameFresh = true;
   Sync.sample(perf);
   if (!(raw > 0)) raw = 0;
+  if (S.paused !== pausedSeen) { pausedSeen = S.paused; if (S.mode === 'play') pauseBand(S.paused); }
   if (wasHidden || raw > 1) { wasHidden = false; holdT = 0; return 0; }
   let dt = raw < .5 ? raw : .5;
   if (S.mode !== 'play' || S.paused) return dt;
   if (frameTrust && A) {
+    if (resumeWait) {                                           // back from a pause: hold until the music runs again
+      if (!Sync.ok && (holdT += raw) < .5) return 0;
+      resumeWait = false; holdT = 0;
+    }
     if (Sync.ok) {
       holdT = 0;
       if (S.songCtx0 == null) anchorSong(lastFrameTs);        // the music came (back): pick it up from the last frame
@@ -127,6 +136,14 @@ function clockDt(raw, now) {
   if (raw > .1 || dt > .1) S.graceUntil = S.clock + dt;
   return dt;
 }
+// Pause drops the band notes already queued (the context suspends a moment after the pause, and would play them, and
+// carry the song on, when it resumes); resume schedules the band again from where the game stopped, on a new anchor,
+// so the picture carries on exactly where it paused.
+function pauseBand(paused) {
+  if (paused) { stopBand(.03); S.songCtx0 = null; return; }
+  S.schedK = Math.max(0, Math.ceil((S.clock - S.origin) / S.e8 - 1e-6));
+  resumeWait = frameTrust && !!A; holdT = 0;
+}
 // stepGame(dt): advance the game by dt in sub-steps of at most 1/30 s.
 function stepGame(dt) {
   const n = Math.max(1, Math.ceil(dt * 30 - 1e-9)), h = dt / n;
@@ -137,6 +154,7 @@ function stepGame(dt) {
 // The backing band, scheduled LOOK seconds ahead on the song clock (sample-exact, C2) into the round's band bus.
 // Notes the music has already passed (after a stall) are skipped, never bunched up.
 function scheduleBand(t) {
+  if (resumeWait) return;                                       // no song clock yet: nothing can be placed right
   if (!bandBus) newBandBus();
   const live = songLive(), now = A.currentTime, k = live ? 0 : clockOff();
   while (S.origin + S.schedK * S.e8 < t + LOOK) {

@@ -33,8 +33,10 @@ const Settings = {
   ms(x) { x = Math.round(x); return (x > 0 ? '+' : x < 0 ? '\u2212' : '') + Math.abs(x) + ' ms'; },
   wireless() { return !!A && (A.outputLatency || 0) + (A.baseLatency || 0) > .08; },
 
-  // The title card's way in (screens.js maps data-act="settings" to Settings.open(titleScreen)).
-  titleButton() { this.style(); return '<div><button class="setlink" data-act="settings">Settings and drum tuning</button></div>'; },
+  // The title card's way in (screens.js maps data-act="settings" to Settings.open(titleScreen)). It sits in the card's
+  // top corner, so it shows even when the card is taller than the screen and scrolls; on narrow screens it falls back
+  // into the flow under the start button.
+  titleButton() { this.style(); return '<button class="setlink corner" data-act="settings">Settings</button>'; },
 
   // The settings card; back() returns to the card that opened it.
   open(back) {
@@ -208,6 +210,8 @@ const Settings = {
 .nudge{font-family:Georgia,serif;font-size:19px;line-height:1;width:40px;height:30px;padding:0;border-radius:15px;border:1.5px solid var(--ink-soft);background:rgba(255,255,255,.35);color:var(--ink);cursor:pointer}
 .nudge:active,.setlink:active{transform:translateY(1px)}
 .setlink{font-family:"IM Fell English SC",Georgia,serif;font-size:17px;color:var(--navy);background:none;border:none;border-bottom:1px dotted var(--navy);border-radius:0;padding:0 2px;margin:10px 4px 0;cursor:pointer}
+.card:has(>.setlink.corner){position:relative}
+.setlink.corner{position:absolute;top:12px;right:16px;margin:0;font-size:16px}
 .tune-pad{width:150px;height:150px;margin:10px auto 8px;border-radius:50%;cursor:pointer;touch-action:none;transition:transform .06s;
   background:radial-gradient(circle at 50% 44%,#f8eed4 0 50%,#e0cfa4 51% 57%,#a8322f 58% 66%,#6e1b1c 67% 100%);
   box-shadow:0 0 0 3px #e9c98a inset,0 6px 0 #4a1011,0 10px 22px rgba(0,0,0,.3)}
@@ -216,7 +220,8 @@ const Settings = {
 .dots{display:flex;gap:6px;justify-content:center;margin:6px 0 14px}
 .dots i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink-soft);box-sizing:border-box}
 .dots i.on{background:var(--red-deep);border-color:var(--red-deep)}
-@media (max-width:640px),(max-height:520px){.set{gap:6px 8px}.set b{font-size:16px}.tune-pad{width:104px;height:104px}}`;
+@media (max-width:640px),(max-height:520px){.set{gap:6px 8px}.set b{font-size:16px}.tune-pad{width:104px;height:104px}}
+@media (max-width:520px){.setlink.corner{position:static;display:block;margin:10px auto 0}}`;
     document.head.appendChild(s);
   }
 };
