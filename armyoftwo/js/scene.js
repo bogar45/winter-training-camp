@@ -340,13 +340,17 @@ const Scene2D = (() => {
   }
 
   /* ---------------- per-palette colour strings ---------------- */
-  const PC = {P: null, waveLight: '', waveDark: '', fog: '', seam: ''};
+  const PC = {P: null, waveLight: '', waveDark: '', fog: '', seam: '', chopL: '', chopD: '', chopM: ''};
   function colours(P) {
     if (PC.P === P) return PC;
     PC.P = P;
     const hz = hexOr(P.horizon, P.skyLow), dusk = clamp(num(P.dusk, 0), 0, 1);
     PC.waveLight = mixHex(hz, '#ffffff', .25 * (1 - num(P.night, 0)));
     PC.waveDark = mixHex(hexOr(P.sea400, P.seaNear), hexOr(P.glSkyTop, P.skyTop), .35);
+    // the chop's tones (drawChop): sea252 lightened, sea400 darkened, and the moonlit ones toward the moon path's gold
+    PC.chopL = mixHex(hexOr(P.sea252, hexOr(P.seaFar, '#7f9fb0')), '#ffffff', .2);
+    PC.chopD = mixHex(hexOr(P.sea400, hexOr(P.seaNear, '#3f6f80')), '#000000', .28);
+    PC.chopM = mixHex(PC.chopL, '#f6cc8e', .55);
     // sea mist: the horizon whitened by day, a lifted horizon colour at dusk
     PC.fog = mixHex(mixHex(hz, '#ffffff', .3), mixHex(mixHex(hz, P.skyLow, .45), '#ffffff', .1), dusk);
     PC.seam = mixHex(hz, '#ffffff', .2);
@@ -825,54 +829,101 @@ const Scene2D = (() => {
     c.globalAlpha = ga;
   }
   // Chop (play zoom, fading out as the ripples come in): short wave strokes over y 280-460, lighter ones from sea252
-  // and darker ones from sea400, longer, taller and denser toward the beach. Three bands, each one cached tile per
-  // light state ('chop2d:i', crossfaded like the sea's colours) as wide as the world and drifting right at its depth's
-  // speed: two drawImage calls a band.
-  const CHOP_Y = [280, 340, 400, 460], CHOP_N = [150, 130, 110], CHOP_O = {soft: true, res: 1};
-  const CHOP = CHOP_N.map((n, b) => {
+  // and darker ones from sea400, longer, taller and denser toward the beach, in three bands drifting right at their
+  // depths' speeds. Drawn live, as paths on a 1/CHQ px grid (integers: no boxed doubles, as the surf's): cached tiles
+  // of them held 1-4 MB per light state at DPR 2, in a cache already at its limit. Six fills, one per tone and
+  // strength. With the night (P.night) they fade, and the light ones come back only under the moon's path (S.moon),
+  // as moonlit chop toward the path's colour, strongest at its middle (three fills): the open night sea stays smooth.
+  const CHOP_Y = [280, 340, 400, 460], CHOP_N = [150, 130, 110], CHQ = 64;
+  const CHOP = (() => {
     // nearer the beach some come in short broken runs along a crest (up to three strokes of one tone, end to end with
-    // uneven gaps); each stroke has one of three strengths, the dark ones fading toward the horizon
-    const r = Art.rng(4211 + b), y0 = CHOP_Y[b], bh = CHOP_Y[b + 1] - y0, a = new Float32Array(n * 4);
-    for (let i = 0; i < n;) {
-      const v = Math.pow(r(), .8), y = y0 + 2 + v * (bh - 4), u = (y - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]), dark = r() < .5 ? 0 : 3;
-      let x = r() * W;
-      for (let m = 1 + Math.floor(r() * (1 + 2 * u)); m > 0 && i < n; m--, i++) {
-        const l = (4 + 11 * u) * (.45 + .8 * r());
-        a[i * 4] = x + l; a[i * 4 + 1] = y - y0 + (r() - .5) * .8; a[i * 4 + 2] = l; a[i * 4 + 3] = dark + Math.floor(r() * 3);
-        x += 2 * l + (1 + 8 * u) * (.3 + 1.4 * r());
-      }
-    }
-    const name = 'chop2d:' + b, draw = (g, w, h, st) => {
-      const Pk = PALETTES[st], k = w / W, lt = mixHex(hexOr(Pk.sea252, Pk.seaFar), '#ffffff', .2), dk = mixHex(hexOr(Pk.sea400, Pk.seaNear), '#000000', .28);
-      const uc = (y0 + bh / 2 - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]);
-      g.setTransform(k, 0, 0, k, 0, 0);
-      for (let pass = 0; pass < 6; pass++) {
-        g.fillStyle = pass > 2 ? dk : lt; g.globalAlpha = (pass > 2 ? .3 + .25 * uc : .42) * (.5 + .25 * (pass % 3)); g.beginPath();
-        for (let i = 0; i < n; i++) {
-          if (a[i * 4 + 3] !== pass) continue;
-          const y = a[i * 4 + 1], l = a[i * 4 + 2], u = (y + y0 - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]), th = 1.2 + .7 * u;
-          for (let x = a[i * 4] - W; x < W + l; x += W) {
-            if (x + l < 0 || x - l > W) continue;
-            g.moveTo(x - l, y); g.quadraticCurveTo(x, y - th * 2, x + l, y); g.quadraticCurveTo(x, y + th * .6, x - l, y);
-          }
-        }
-        g.fill();
-      }
-    };
-    return {name, draw, y0, h: bh};
-  });
-  function drawChop(c, P, tm) {
-    const ds = Math.max(.01, deviceScale()), z = VR.k / ds, k = 1 - sst(1.3, 2.2, z);
-    if (k <= .01 || VR.y1 < CHOP_Y[0] || VR.y0 > CHOP_Y[3]) return;
-    const ga = c.globalAlpha, q = cloudQ(mixQ()), wind = clamp(num(P.wind, .5), 0, 1);
-    const cr = Math.min(1.5, Math.ceil(ds * 4) / 4);   // as the clouds' (skyOverlay): down only past 30%
-    if (cr > CHOP_O.res || cr < CHOP_O.res * .7) CHOP_O.res = cr;
+    // uneven gaps); each stroke has one of three strengths, the dark ones stronger toward the beach. Per stroke: x
+    // (centre, before the drift), y and half length in world px; y, half length and the two control heights in grid
+    // units; its band. Sorted by pass (tone * 3 + strength): pass p holds o[p] .. o[p + 1] - 1.
+    const n = CHOP_N[0] + CHOP_N[1] + CHOP_N[2], tmp = [];
+    const DK = [[0, 0, 1], [0, 1, 2], [1, 1, 2]];    // a dark stroke's pass strength by band and drawn strength
     for (let b = 0; b < 3; b++) {
-      const C = CHOP[b]; if (VR.y1 < C.y0 || VR.y0 > C.y0 + C.h) continue;
-      const off = fr(tm * (1.2 + (C.y0 + C.h / 2 - HZ) * .045) * (.5 + wind) / W) * W;
-      c.globalAlpha = ga * k * (.8 + .2 * Math.sin(tm * .6 + b * 2.1));
-      for (let x = off - W; x < VR.x1; x += W) if (x + W > VR.x0) Art.cache.crossfade(c, C.name, q, x, C.y0, W, C.h, C.draw, CHOP_O);
+      const r = Art.rng(4211 + b), y0 = CHOP_Y[b], bh = CHOP_Y[b + 1] - y0;
+      for (let i = 0; i < CHOP_N[b];) {
+        const v = Math.pow(r(), .8), y = y0 + 2 + v * (bh - 4), u = (y - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]), dark = r() < .5 ? 0 : 3;
+        let x = r() * W;
+        for (let m = 1 + Math.floor(r() * (1 + 2 * u)); m > 0 && i < CHOP_N[b]; m--, i++) {
+          const l = (4 + 11 * u) * (.45 + .8 * r()), yy = y + (r() - .5) * .8, st = Math.floor(r() * 3);
+          const th = 1.2 + .7 * (yy - CHOP_Y[0]) / (CHOP_Y[3] - CHOP_Y[0]);
+          tmp.push({x: x + l, y: yy, l, th, b, p: dark ? 3 + DK[b][st] : st});
+          x += 2 * l + (1 + 8 * u) * (.3 + 1.4 * r());
+        }
+      }
     }
+    tmp.sort((p, q) => p.p - q.p || p.b - q.b || p.x - q.x);
+    const o = {x: new Float32Array(n), y: new Float32Array(n), l: new Float32Array(n), iy: new Int32Array(n), il: new Int32Array(n),
+      iu: new Int32Array(n), id: new Int32Array(n), b: new Uint8Array(n), o: new Int32Array(7)};
+    for (let i = 0; i < n; i++) {
+      const e = tmp[i];
+      o.x[i] = e.x; o.y[i] = e.y; o.l[i] = e.l; o.b[i] = e.b;
+      o.iy[i] = Math.round(e.y * CHQ); o.il[i] = Math.round(e.l * CHQ); o.iu[i] = Math.round((e.y - e.th * 2) * CHQ); o.id[i] = Math.round((e.y + e.th * .6) * CHQ);
+      o.o[e.p + 1] = i + 1;
+    }
+    for (let p = 1; p < 7; p++) if (o.o[p] < o.o[p - 1]) o.o[p] = o.o[p - 1];
+    return o;
+  })();
+  const CHOP_A = [.21, .315, .42, .2, .33, .46];       // each pass's alpha: light, then dark, by strength
+  const CHOP_OFF = new Float64Array(3);                 // each band's drift this frame (world px)
+  let chopMx = 680, chopMw = 0;                         // the moon's path this frame: x, and its strength
+  // one pass's strokes into the current path: every copy in view (lv < 0), or the light strokes under the moon's path
+  // (the copy nearest it) whose strength there, their own less one beyond .55 and two beyond .85 of the path's half
+  // width, is lv
+  function chopPath(c, p, lv) {
+    const C = CHOP, X = C.x, vx0 = VR.x0, vx1 = VR.x1, vy0 = VR.y0 - 3, vy1 = VR.y1 + 3, mx = chopMx;
+    for (let i = C.o[p], e = C.o[p + 1]; i < e; i++) {
+      const y = C.y[i]; if (y < vy0 || y > vy1) continue;
+      const l = C.l[i], base = X[i] + CHOP_OFF[C.b[i]];
+      let xc, xe;
+      if (lv < 0) { xc = base - W * Math.floor((base + l - vx0) / W); xe = vx1 + l; }
+      else {
+        const hw = 4 + .3 * (y - HZ);
+        let dx = base - mx; dx -= W * Math.round(dx / W);
+        const ad = dx < 0 ? -dx : dx;
+        if (ad > hw || p - (ad > .85 * hw ? 2 : ad > .55 * hw ? 1 : 0) !== lv) continue;
+        xc = mx + dx; if (xc + l < vx0 || xc - l > vx1) continue;
+        xe = xc;
+      }
+      const iy = C.iy[i], il = C.il[i], iu = C.iu[i], id = C.id[i];
+      for (; xc <= xe; xc += W) {
+        const ix = xc * CHQ | 0;
+        c.moveTo(ix - il, iy); c.quadraticCurveTo(ix, iu, ix + il, iy); c.quadraticCurveTo(ix, id, ix - il, iy);
+      }
+    }
+  }
+  function drawChop(c, P, tm) {
+    const z = VR.k / Math.max(.01, deviceScale()), k = 1 - sst(1.3, 2.2, z);
+    if (k <= .01 || VR.y1 < CHOP_Y[0] - 3 || VR.y0 > CHOP_Y[3] + 3 || VR.x1 < 0 || VR.x0 > W) return;
+    const pc = colours(P), ga = c.globalAlpha, wind = clamp(num(P.wind, .5), 0, 1), nt = clamp(num(P.night, 0), 0, 1);
+    for (let b = 0; b < 3; b++) CHOP_OFF[b] = fr(tm * (1.2 + (CHOP_Y[b] + 30 - HZ) * .045) * (.5 + wind) / W) * W;
+    // the moon's path (as moon() places it): its x, and how much of it shows (the disc's alpha and how far it is up)
+    const m = S.moon;
+    chopMw = 0;
+    if (nt > 0 && m && m.a > 0) {
+      if (!moonQ) moonGeo();
+      chopMx = num(m.x, mX); chopMw = clamp(m.a, 0, 1) * clamp((HZ + mR - num(m.y, mY0)) / (2 * mR), 0, 1);
+    }
+    c.save(); c.scale(1 / CHQ, 1 / CHQ);
+    const kd = ga * k * (1 - nt);
+    if (kd > .004) for (let p = 0; p < 6; p++) {
+      const a = kd * CHOP_A[p] * (.8 + .2 * Math.sin(tm * .6 + p * 2.1));
+      if (a > .004) { c.globalAlpha = a; c.fillStyle = p < 3 ? pc.chopL : pc.chopD; c.beginPath(); chopPath(c, p, -1); c.fill(); }
+    }
+    // moonlit chop: the light strokes under the path, each at its strength there (three fills)
+    const am = ga * k * nt * chopMw;
+    if (am > .004) {
+      c.fillStyle = pc.chopM;
+      for (let lv = 0; lv < 3; lv++) {
+        c.globalAlpha = am * CHOP_A[lv] * 1.15 * (.85 + .15 * Math.sin(tm * .9 + lv * 1.9)); c.beginPath();
+        for (let p = lv; p < 3; p++) chopPath(c, p, lv);
+        c.fill();
+      }
+    }
+    c.restore();
     c.globalAlpha = ga;
   }
   // the 2D sea without its surf (gl-sky-sea.js paints it under its fades), and with it
@@ -959,9 +1010,11 @@ const Scene2D = (() => {
   }
   // The foam the breakers leave behind: dots on a hashed grid (cells 7 x 2.2 from y 476 to 484, on with p .3, radius
   // .35-.8) for each of the 8 seeds the sets cycle through. DOTS[k]: x, y, r per dot, built once per seed. At play
-  // zoom they are drawn from a cached strip per seed and light state (DOT_DRAW), else live (dotsLive, on the grid).
+  // zoom they are drawn from a cached strip (DOT_DRAW), else live (dotsLive, on the grid). The strip is one family,
+  // 'surfdots', keyed by light state and holding the seed in dotK: when the seed changes (once a set period) the
+  // family is freed, so the cache holds one strip per light state in use (a family per seed held up to 5 MB at DPR 2).
   const DOTS = [], DOT_X0 = -16, DOT_W = W + 32, DOT_Y0 = 472, DOT_H = 16, DOT_O = {res: 1};
-  const DOT_NM = [0, 1, 2, 3, 4, 5, 6, 7].map(k => 'surfdots:' + k);
+  let dotK = -1;
   function dotList(k) {
     if (DOTS[k]) return DOTS[k];
     const seed = 9 + k * 11, cw = 7, rh = 2.2, p = .3, r0 = .35, r1 = .8, out = [];
@@ -982,13 +1035,13 @@ const Scene2D = (() => {
       c.moveTo((x + r * 1.6) * SQ | 0, y); c.ellipse(x * SQ | 0, y, r * 1.6 * SQ | 0, r * SQ | 0, 0, 0, TAU);
     }
   }
-  const DOT_DRAW = DOT_NM.map((nm, k) => (g, w, h, st) => {
-    const D = dotList(k), sx = w / DOT_W, sy = h / DOT_H;
+  const DOT_DRAW = (g, w, h, st) => {
+    const D = dotList(dotK < 0 ? 0 : dotK), sx = w / DOT_W, sy = h / DOT_H;
     g.setTransform(sx, 0, 0, sy, -DOT_X0 * sx, -DOT_Y0 * sy);
     g.fillStyle = LIGHT[Math.max(0, Math.min(LIGHT.length - 1, st | 0))].whitecap; g.beginPath();
     for (let i = 0; i < D.length; i += 3) { const x = D[i], y = D[i + 1], r = D[i + 2]; g.moveTo(x + r * 1.6, y); g.ellipse(x, y, r * 1.6, r, 0, 0, TAU); }
     g.fill();
-  });
+  };
   function surf(c, P, t) {
     if (!geoQ) surfGeo();
     const SETP = gPer;
@@ -1019,8 +1072,9 @@ const Scene2D = (() => {
       if (z < 1.05) {
         const dr = Math.min(2, Math.max(.5, Math.ceil(deviceScale() * 4) / 4));   // as the clouds': down only past 30%
         if (dr > DOT_O.res || dr < DOT_O.res * .7) DOT_O.res = dr;
+        if (dk !== dotK) { if (dotK >= 0) Art.cache.invalidate('surfdots'); dotK = dk; }
         c.restore(); c.globalAlpha = ga * .3;
-        Art.cache.crossfade(c, DOT_NM[dk], LA + LF, DOT_X0, DOT_Y0, DOT_W, DOT_H, DOT_DRAW[dk], DOT_O);
+        Art.cache.crossfade(c, 'surfdots', LA + LF, DOT_X0, DOT_Y0, DOT_W, DOT_H, DOT_DRAW, DOT_O);
         c.globalAlpha = ga; c.save(); c.scale(1 / SQ, 1 / SQ);
       } else { c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); dotsLive(c, dk, x0, x1); c.fill(); }
       // wet sand behind the retreating swash, with a sky sheen just below its edge (outlines every s15 px)
@@ -1124,6 +1178,9 @@ const Scene2D = (() => {
     }
     return a;
   })();
+  // GEO.MOON's numbers for the chop's moonlit path (drawChop), read on first use (as surfGeo)
+  let moonQ = false, mX = 680, mY0 = 262, mR = 26;
+  function moonGeo() { const G = GEO.MOON; mX = num(G.x, 680); mY0 = num(G.y0, 262); mR = num(G.r, 26); moonQ = true; }
   function moon(c, P, t, m) {
     if (!m || !(m.a > 0)) return;
     moonSprites();
