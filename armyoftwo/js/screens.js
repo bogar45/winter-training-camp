@@ -26,6 +26,9 @@ const Screens = {
                          // when that leaves it at least this tall
   MIN_TITLE: 220,        // CSS px: the title keeps the strip free for the warm-up when that leaves it this tall
   LINE: 48,              // CSS px scrolled by an arrow key
+  DOCK_X: 468,           // world px: the docked title's right edge, short of the warship's jib boom (x 480)
+  DOCK_MIN: 400,         // CSS px: the docked title's width, at least (narrower, it stays a wide card over the scene)
+  DOCK_MAX: 520,         // and at most (a big screen: a broadside, not a wall of text)
   shownAt: 0, guard: 0, fitTimer: 0,
   SEEN_KEY: 'armyoftwo.seenPrologue',
   NUM: ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'],
@@ -37,7 +40,10 @@ const Screens = {
   saved: () => S.schooners.filter(s => !s.burnt).length,
   newGame() { resetGame(); roundIntro(0); },               // Play Again, Try Again: replays skip the prologue (narrative 1.5)
   diffName: () => (DIFFS[S.diff] || DIFFS.recruit).name,
-  bestLine: () => S.best ? `Best score as ${Screens.diffName()}: ${S.best.toLocaleString()}` : '',
+  // A count the game made, in the lining figures of the end cards' numbers (index.html .num); dates such as 1814 stay
+  // in IM Fell's own figures.
+  fig: s => `<span class="num">${s}</span>`,
+  bestLine: () => S.best ? `Best score as ${Screens.diffName()}: ${Screens.fig(S.best.toLocaleString())}` : '',
   quiet(p) { if (p && p.catch) p.catch(() => {}); },        // suspend() and resume() may reject; never log
   reduced: () => !!Settings.get('reducedMotion'),
 
@@ -63,13 +69,26 @@ const Screens = {
     const top = Math.min(b0 - 1, Math.max(t0, g.y + (hud ? hudFoot : 10) * g.s));
     const strip = Math.max(top + 1, Math.min(b0, g.y + HW_Y * g.s - 8));
     const title = card.classList.contains('k-title'), pads = title && Layout.pads;
-    os.setProperty('--ol', Math.max(12, I.l + 6, pads ? g.x : 0) + 'px');
-    os.setProperty('--or', Math.max(12, I.r + 6, pads ? innerWidth - g.x - W * g.s : 0) + 'px');
-    // the card's natural height: measured with no height limit, in the same width
+    const ol = Math.max(12, I.l + 6, pads ? g.x : 0);
+    let or = Math.max(12, I.r + 6, pads ? innerWidth - g.x - W * g.s : 0);
+    // the card's natural height: measured with no height limit, in the width its box gives it
+    const measure = () => { card.style.maxHeight = 'none'; const n = card.offsetHeight; card.style.maxHeight = ''; return n; };
+    os.setProperty('--ol', ol + 'px');
     os.setProperty('--ot', wTop + 'px'); os.setProperty('--ob', (vh - wFoot) + 'px');
-    card.style.maxHeight = 'none';
-    const need = card.offsetHeight;
-    card.style.maxHeight = '';
+    // The title docks at the left when it fits there whole, a narrow broadside that ends before the warship (world x
+    // DOCK_X), so the painting shows: the ship, the barges, the sisters and the light (index.html .dock).
+    let dock = false;
+    card.classList.remove('dock');
+    if (title && !pads) {
+      const w = Math.min(Screens.DOCK_MAX, g.x + Screens.DOCK_X * g.s - ol);
+      if (w >= Screens.DOCK_MIN && strip - top >= Screens.MIN_TITLE) {
+        card.classList.add('dock'); os.setProperty('--or', (innerWidth - ol - w) + 'px');
+        if (measure() <= strip - top) { dock = true; or = innerWidth - ol - w; } else card.classList.remove('dock');
+      }
+    }
+    overlay.classList.toggle('dock', dock);
+    os.setProperty('--or', or + 'px');
+    const need = measure();
     let box, atTop = true;
     if (need <= strip - top || (title && strip - top >= Screens.MIN_TITLE)) { box = [top, strip]; atTop = title; }
     else if (need <= b0 - top || b0 - top >= Screens.MIN_TALL) box = [top, b0];
@@ -79,8 +98,8 @@ const Screens = {
     Screens.more();
   },
   // The view is resized by main.js's own listener, after this file's (it may wait up to a quarter second for a frame):
-  // fit at once, and again once the view has surely changed.
-  refit() { setTimeout(Screens.fit, 0); clearTimeout(Screens.fitTimer); Screens.fitTimer = setTimeout(Screens.fit, 400); },
+  // fit at once, and again once the view has surely changed (a turned phone may report its new size late).
+  refit() { setTimeout(Screens.reflow, 0); clearTimeout(Screens.fitTimer); Screens.fitTimer = setTimeout(Screens.reflow, 400); },
   // The element that scrolls the card's text: .bd, or the gazette's column in the wide victory and defeat spread.
   scroller() {
     for (const el of card.querySelectorAll('.bd, .rp')) {
@@ -110,9 +129,18 @@ const Screens = {
   // press.
   quit() {
     show(`<div class="bd"><h2>Leave this game?</h2><div class="sub">Your score for this game will be lost.</div></div>
-      <div class="ft"><button class="btn big" data-act="go">Keep Playing</button><button class="btn ghost" data-act="home">Quit</button></div>`,
-      {go: togglePause, home: () => { S.paused = false; titleScreen(); }}, 'pause');
+      <div class="ft"><button class="btn big" data-act="go" data-esc>Keep Playing</button><button class="btn ghost" data-act="home">Quit</button></div>`,
+      {go: togglePause, home: () => { S.paused = false; Screens.resumeAudio(); titleScreen(); }}, 'pause');
   },
+  // Pausing silences the music without a click: audio.js's audioPause fades the master out and then suspends the
+  // context, and audioResume resumes it at the set volume (contracts.md note 11). With an audio.js that has neither,
+  // the context is suspended and resumed directly, as before.
+  pauseAudio() { if (typeof audioPause === 'function') audioPause(); else if (A) Screens.quiet(A.suspend()); },
+  resumeAudio() { if (typeof audioResume === 'function') audioResume(); else if (A) { Screens.quiet(A.resume()); applyVolume(); } },
+  // Settings from the pause card. The sound is back on while Settings is open (the band stays stopped), so a new
+  // volume is heard and the drum can be tuned by ear; its Done (or Escape) brings back the pause card, which silences
+  // it again.
+  pauseSettings() { Screens.resumeAudio(); Settings.open(showPause); },
   page(dy) { const sc = Screens.scroller(); if (sc) sc.scrollBy({top: dy, behavior: Screens.reduced() ? 'auto' : 'smooth'}); },
   atEnd(sc) { return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2; },
 
@@ -120,8 +148,50 @@ const Screens = {
   setDiff(k) {
     S.diff = k; store.set('armyoftwo.diff', k); S.best = store.get(bestKey(), 0);
     card.querySelectorAll('.pill').forEach(b => { const on = b.dataset.act === 'd_' + k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    const bl = card.querySelector('.best'); if (bl) bl.textContent = Screens.bestLine();
+    const bl = card.querySelector('.best'); if (bl) bl.innerHTML = Screens.bestLine();
   },
+
+  // The rotate prompt (index.html #rotate). A touch screen held upright (taller than 1.15 times its width) shrinks the
+  // game to a thin band, so a small card asks the player to turn it sideways, over the title and every card. A round in
+  // play pauses first, and its pause card waits under the prompt. A playing scene cannot pause, so the prompt waits for
+  // the scene's next card (show() checks again). Turning the screen sideways hides it; "Play anyway" hides it for the
+  // rest of the visit (sessionStorage, so a new visit asks again). While it shows, the card under it is inert, and
+  // keys never reach the game or the card: Enter, Space and Escape mean "Play anyway".
+  ROT_KEY: 'armyoftwo.rotateOk',
+  ROT_PHONE: 'Turn your phone sideways to play',
+  ROT_TABLET: 'Turn your tablet sideways to play',
+  rotOn: false, rotMem: false,
+  rotOk() { if (Screens.rotMem) return true; try { return !!sessionStorage.getItem(Screens.ROT_KEY); } catch (e) { return false; } },
+  rotWant: () => touchUI() && innerHeight > innerWidth * 1.15 && !Screens.rotOk(),
+  rotCheck() {
+    const want = Screens.rotWant();
+    if (want && !Screens.rotOn) {
+      if (S.mode === 'story' && Story.active) return;
+      Screens.rotShow(true);
+    } else if (!want && Screens.rotOn) Screens.rotShow(false);
+    if (want && S.mode === 'play' && !S.paused) togglePause();
+  },
+  rotShow(on) {
+    const el = document.getElementById('rotate'); if (!el) return;
+    Screens.rotOn = on;
+    el.classList.toggle('hide', !on); el.setAttribute('aria-hidden', on ? 'false' : 'true');
+    overlay.inert = on;
+    if (on) {
+      const h = el.querySelector('h2'); if (h) h.textContent = innerWidth >= 600 ? Screens.ROT_TABLET : Screens.ROT_PHONE;
+      document.documentElement.classList.toggle('rm', Screens.reduced());
+      const b = el.querySelector('button'); if (b) b.focus({preventScroll: true});
+      return;
+    }
+    const a = document.activeElement; if (a && el.contains(a)) a.blur();
+    const h = !overlay.classList.contains('hide') && card.querySelector('#card-h'); if (h) h.focus({preventScroll: true});
+  },
+  rotDismiss() {
+    Screens.rotMem = true;
+    try { sessionStorage.setItem(Screens.ROT_KEY, '1'); } catch (e) {}
+    Screens.rotShow(false);
+  },
+  // A resize or a turn of the device: the prompt first (it may pause play and open the pause card), then the card.
+  reflow() { Screens.rotCheck(); Screens.fit(); },
 };
 
 // Shows a card. actions maps each data-act to its function (called with no arguments). kind (optional, this file's
@@ -140,11 +210,14 @@ function show(html, actions, kind, focus) {
   Screens.guard = !kind ? 0 : k === 'done' ? Screens.GUARD_PLAY_MS : Screens.GUARD_MS;
   const h = card.querySelector('h1, h2');
   if (h) { h.id = 'card-h'; h.tabIndex = -1; card.setAttribute('aria-labelledby', 'card-h'); } else card.removeAttribute('aria-labelledby');
-  card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
-    b.blur();                                             // K1: a focused button must never take a later Space or Enter
+  card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', e => {
+    // K1: a focused button must never take a later Space or Enter. A difficulty pill pressed from the keyboard (Enter
+    // or Space: a click with no pointer, detail 0) keeps the focus, so Tab goes on to the next control; pressed with a
+    // mouse or a finger it lets go, so Enter still sounds the alarm.
+    if (!(e.detail === 0 && b.classList.contains('pill'))) b.blur();
     if (overlay.classList.contains('hide')) return;       // a second click while the card fades out does nothing
     if (performance.now() - Screens.shownAt < Screens.guard) return;   // a press left over from play or a scene
-    initAudio();
+    if (!S.paused) initAudio();                           // a paused round's cards keep the music silent (Resume wakes it)
     const f = actions && actions[b.dataset.act]; if (f) f();
   }));
   const chip = card.querySelector('.morechip');
@@ -152,6 +225,7 @@ function show(html, actions, kind, focus) {
   Screens.fit();
   const f = (focus && card.querySelector(focus)) || h;
   if (f) f.focus({preventScroll: true});
+  Screens.rotCheck();                                     // an upright phone: the rotate prompt goes over the card
 }
 function hide() {
   overlay.classList.add('hide');
@@ -187,6 +261,14 @@ document.addEventListener('keydown', e => {
 });
 card.addEventListener('scroll', () => Screens.more(), {capture: true, passive: true});   // scroll events do not bubble
 addEventListener('resize', Screens.refit); addEventListener('orientationchange', Screens.refit);
+// The rotate prompt's own button, and its keys: while it shows, no key reaches the game or the card under it (this
+// runs in the capture phase, before input.js and the listeners above); Tab still moves the focus.
+{ const b = document.getElementById('rotate-ok'); if (b) b.addEventListener('click', () => Screens.rotDismiss()); }
+document.addEventListener('keydown', e => {
+  if (!Screens.rotOn || e.key === 'Tab') return;
+  e.stopPropagation();
+  if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') { e.preventDefault(); if (!e.repeat) Screens.rotDismiss(); }
+}, true);
 
 function howTo() {
   return touchUI()
@@ -198,12 +280,14 @@ function saveBest() { S.best = store.get(bestKey(), 0); if (S.score > S.best) { 
 
 // The title state (contracts.md B.1): coming back from a game (any mode but 'title') starts a fresh one with the
 // camera at rest; always the afternoon palette and no mist. The card: the masthead with the source line and the
-// "What really happened?" link, the story in two columns, the warm-up line, then the difficulty and the button.
+// "What really happened?" link, the story in two columns, the warm-up line, then the difficulty and the button. On a
+// screen with room, fit() docks it at the left as one narrow column, beside the warship and the barges.
 function titleScreen() {
   if (!DIFFS[S.diff]) S.diff = 'recruit';                 // a stored value from another version
   if (S.mode !== 'title') { resetGame(); S.cam = {x: W / 2, y: HW_Y / 2, z: 1}; S.focus = null; }
   S.mode = 'title'; S.mix = 0; S.fog = 0; S.best = store.get(bestKey(), 0);
-  S.boats = [{lane: 0, p: .35, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
+  // two barges rowing in from the warship, both to the right of a docked card (fit): one just below the ship, one nearer
+  S.boats = [{lane: 1, p: .4, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
   const T = STORY.text.title, seen = !!store.get(Screens.SEEN_KEY, false), touch = touchUI();
   show(`<div class="bd">
       <div class="mast"><h1>${T.h1}</h1><div class="sub">${T.sub}</div><div class="rule"></div>
@@ -263,7 +347,7 @@ function endRound() {
       <div class="rule"></div>
       <div class="stats">
         <div class="stat"><div class="n">${st.repelled}</div><div class="l">barges turned back</div></div>
-        <div class="stat"><div class="n">${saved}/${S.schooners.length}</div><div class="l">harbor ships saved (+${bonus.toLocaleString()})</div></div>
+        <div class="stat"><div class="n">${saved}/${S.schooners.length}</div><div class="l">harbor ships saved (+${Screens.fig(bonus.toLocaleString())})</div></div>
         <div class="stat"><div class="n">${S.maxCombo}</div><div class="l">longest streak</div></div>
         <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">score</div></div>
       </div>${tune ? `<p class="small">${tune}</p>` : ''}
@@ -277,8 +361,8 @@ function gazette(won) {
   const G = STORY.text.gazette, st = S.stats, saved = Screens.saved(), lost = S.schooners.length - saved, word = Screens.word;
   const yards = Math.max(5, Math.round((1 - st.closest) * 400)), barges = n => n === 1 ? 'barge' : 'barges';
   const head = !won ? G.heads.lost : saved === S.schooners.length && st.miss === 0 && st.perfect + st.good > 0 ? G.heads.perfect : saved === S.schooners.length ? G.heads.allSaved : st.boss ? G.heads.boss : G.heads.won;
-  const L = [Screens.fill(G.lines.men, {men: Math.max(st.maxMen, 10).toLocaleString()})];
-  if (st.closest > .6) L.push(Screens.fill(G.lines.close, {yards}));
+  const L = [Screens.fill(G.lines.men, {men: Screens.fig(Math.max(st.maxMen, 10).toLocaleString())})];
+  if (st.closest > .6) L.push(Screens.fill(G.lines.close, {yards: Screens.fig(yards)}));
   if (st.panic) L.push(Screens.fill(G.lines.panic, {n: word(st.panic, true), barges: barges(st.panic)}));
   if (st.huzzahs) L.push(Screens.fill(G.lines.huzzah, {cheers: st.huzzahs === 1 ? 'a thunderous cheer' : word(st.huzzahs) + ' thunderous cheers'}));
   if (st.boss) L.push(G.lines.boss);
@@ -293,6 +377,7 @@ function gazette(won) {
 // the "What Really Happened?" card, Back returns here with the replay button focused, so Enter goes on to a new game.
 function victory() {
   S.mode = 'between';   // called as the epilogue's onDone: never leave the game in 'story' (contracts.md B.9)
+  S.mixTarget = 3;      // the epilogue ends at night: keep the night sky behind the card (S.round would ease it to dusk)
   const V = STORY.text.victory, rec = saveBest(), st = S.stats, saved = Screens.saved();
   const hits = st.perfect + st.good, acc = Math.round(100 * hits / Math.max(1, hits + st.miss));
   const html = `<div class="bd">
@@ -346,18 +431,25 @@ function truthCard(back, again = true) {
       ${T.sections.map(s => `<section><h3>${s.h}</h3><ul>${s.items.map(i => `<li>${i}</li>`).join('')}</ul></section>`).join('')}
       <section class="srcs"><p class="src">${T.sources}</p><p class="src">${T.credits}</p></section>
     </div>
-    <div class="ft"><button class="btn" data-act="back">${T.buttons.back}</button>${again ? `<button class="btn alt" data-act="again">${T.buttons.again}</button>` : ''}</div>`,
+    <div class="ft"><button class="btn" data-act="back" data-esc>${T.buttons.back}</button>${again ? `<button class="btn alt" data-act="again">${T.buttons.again}</button>` : ''}</div>`,
     {back, again: Screens.newGame}, 'truth');
 }
 function togglePause() {
   if (S.mode !== 'play') return;
+  // Settings (or the drum's tuning) is open over the paused round: P, Escape and the pause button never resume the
+  // round behind it; its own Done and Back lead back to the pause card. The pause and quit cards are kind 'pause'.
+  if (S.paused && !overlay.classList.contains('hide') && !card.classList.contains('k-pause')) return;
   S.paused = !S.paused;
-  if (S.paused) {
-    if (A) Screens.quiet(A.suspend());
-    show(`<div class="bd"><h2>Paused</h2><div class="sub">The barges wait…</div><div class="rule"></div>${howTo()}</div>
-      <div class="ft"><button class="btn big" data-act="go">Resume</button><button class="btn ghost" data-act="home">Quit</button></div>`,
-      {go: togglePause, home: Screens.quit}, 'pause');
-  } else { hide(); if (A) Screens.quiet(A.resume()); }
+  if (S.paused) showPause();
+  else { hide(); Screens.resumeAudio(); }
+}
+// The pause card: Resume, Settings and Quit. The round stays paused (S.paused, so S.clock stands still) through
+// Settings and the drum's tuning, which return here; showing the card silences the music again.
+function showPause() {
+  Screens.pauseAudio();
+  show(`<div class="bd"><h2>Paused</h2><div class="sub">The barges wait…</div><div class="rule"></div>${howTo()}</div>
+    <div class="ft"><button class="btn big" data-act="go">Resume</button><button class="btn alt" data-act="settings">Settings</button><button class="btn ghost" data-act="home">Quit</button></div>`,
+    {go: togglePause, settings: Screens.pauseSettings, home: Screens.quit}, 'pause');
 }
 // A hidden page pauses play (B.9). During a scene the director suspends the AudioContext until the page returns
 // (story.js; a GainNode cannot be paused); S.clock stops by itself because no frames run.
