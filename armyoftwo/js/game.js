@@ -339,13 +339,19 @@ function update(dt) {
     S.boats.length = w;
   }
 
-  // schooner fires (contracts.md B.3: W4's particles are the flames of the gameplay vessels; burn is their intensity)
+  // schooner fires (contracts.md B.3: W4's particles are the flames of the gameplay vessels; burn is their intensity).
+  // After a defeat (every vessel burnt and the round over: the defeat scene and its card, until resetGame) the harbor
+  // keeps smoking as a fire of burn .8 would (40 puffs a second at burn 1, so 32): tall dark columns that lean with the
+  // wind and rise above the card. burn itself keeps its decay (B.3), so the hulls and the glow do not change.
+  let ruin = S.mode !== 'play' && S.schooners.length > 0;
+  for (const s of S.schooners) if (!s.burnt) ruin = false;
   for (const s of S.schooners) {
     if (!s.burnt) continue;
     s.burnT = (s.burnT || 0) + dt;
     const fierce = s.burnT < 7;
     s.burn = fierce ? 1 : Math.max(.25, 1 - (s.burnT - 7) / 10);
-    if (Math.random() < dt * (fierce ? 40 : 6)) S.parts.push({type: 'smoke', x: s.x + rand(-25, 25), y: s.y - rand(20, 50), vx: rand(5, 18), vy: rand(-30, -18), life: rand(2.5, 4), max: 4, size: rand(8, 16), c: '#3a3434'});
+    if (ruin) { if (Math.random() < dt * 40 * .8) S.parts.push({type: 'smoke', x: s.x + rand(-16, 16), y: s.y - rand(20, 45), vx: rand(8, 22), vy: rand(-95, -72), life: rand(5.5, 6.5), max: 6.5, size: rand(10, 16), grow: 6, c: '#3a3434'}); }
+    else if (Math.random() < dt * (fierce ? 40 : 6)) S.parts.push({type: 'smoke', x: s.x + rand(-25, 25), y: s.y - rand(20, 50), vx: rand(5, 18), vy: rand(-30, -18), life: rand(2.5, 4), max: 4, size: rand(8, 16), c: '#3a3434'});
     if (fierce && Math.random() < dt * 60) S.parts.push({type: 'fire', x: s.x + rand(-34, 34), y: s.y - rand(0, 40), vx: rand(-8, 8), vy: rand(-70, -40), life: rand(.5, .9), max: .9, size: rand(6, 12), c: '#ffb040'});
     if (Math.random() < dt * (fierce ? 18 : 4)) S.parts.push({type: 'ember', x: s.x + rand(-30, 30), y: s.y - rand(10, 50), vx: rand(5, 30), vy: rand(-60, -25), life: rand(1.5, 3), max: 3, size: rand(1.2, 2.4), c: '#ffb050', ph: Math.random() * 6});
   }
