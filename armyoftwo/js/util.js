@@ -272,12 +272,16 @@ const Art = {
     },
     drop() { const e = this.ve; this.free(this.vf, e.key, e); this.st.evT[this.vt]++; this.vf = this.ve = null; this.st.evicted++; },
     // render() calls it once per frame. The camera's zoom bucket comes from the last frame's S.camView; a new shot
-    // begins when that bucket or S.mode changes or the zoom jumps by more than 12% (NaN counts as a jump).
+    // begins when that bucket or S.mode changes or the zoom jumps by more than 12% (NaN counts as a jump). When the
+    // screen caches (ext) grew past what LIMIT leaves for art, as the HUD's do at a round's start, art is freed here in
+    // eviction order rather than at its next build; what the last frame drew stays, so a screen too big for LIMIT on its
+    // own cannot empty the cache.
     tick() {
       this.left = this.perFrame; this.rebuilt = 0; this.frame++; this.st.msFrame = 0;
       const v = S.camView, z = v !== null && v !== undefined && v.z > 0 ? v.z : 1, b = this.zb(z), q = z / this.segZ;
       if (b !== this.zbNow || S.mode !== this.segMode || !(q <= 1.12 && q >= 1 / 1.12)) { this.seg++; this.segMode = S.mode; }
       this.zbNow = b; this.segZ = z;
+      if (this.bytes + this.ext > this.LIMIT) this.evict(null, this.frame - 1);
     },
     // evictedByTier is the live count array (read it; it is not a copy, so stats() allocates nothing for it).
     stats() {
