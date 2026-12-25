@@ -614,8 +614,9 @@ function styPrewarmLand(nx, m) {
   R.x0 = c.x - 640 / z; R.x1 = c.x + 640 / z; R.y0 = c.y - 305 / z; R.y1 = c.y + 305 / z;
   return LandArt.prewarm(z >= 1.15 ? 1 : 0, state, 3, R);
 }
-// The last 1.5 s of a shot: the next shot's harbor smoke (styHarbor's pictures) and its slate (stySlate's picture, in
-// the look that shot gives it), one a frame, each flushed (getImageData) so the cut does not pay for rasterizing either.
+// The last 1.5 s of a shot: the next shot's harbor smoke (styHarbor's pictures), its fire tint when it is sepia
+// (styFireTint's sprite) and its slate (stySlate's picture, in the look that shot gives it), one a frame, each flushed
+// (getImageData) so the cut does not pay for rasterizing either.
 function styPrewarmNext(nx) {
   if (STY.pwSh !== nx || STY.pwFk !== STY.fontKey) {    // worked out once per coming shot
     STY.pwSh = nx; STY.pwFk = STY.fontKey; STY.pwSlate = null; STY.pwHarbor = false;
@@ -630,6 +631,7 @@ function styPrewarmNext(nx) {
     const k = Math.min(deviceScale() * 1.65, 2.5), w = 150 * k, h = 360 * k;
     if (!Art.cache.has('storysmoke0', 0, w, h)) cv = Art.cache.get('storysmoke0', 0, w, h, stySmokeDraw);
     else if (!Art.cache.has('storysmoke1', 1, w, h)) cv = Art.cache.get('storysmoke1', 1, w, h, stySmokeDraw);
+    else if (nx.grade === 'sepia' && !Art.cache.has('storytint', 0, 64, 64)) cv = Art.cache.get('storytint', 0, 64, 64, styTintDraw);
   }
   const L = STY.pwSlate;
   if (cv === null && L !== null) {
