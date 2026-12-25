@@ -1,5 +1,6 @@
 'use strict';
-/* The Army of Two: game logic */
+/* The Army of Two: game logic: scaring, boats, the update step. Owner: W4 (controls, timing and audio).
+   See aot/contracts.md B.1 and B.2 for update()'s hooks (Story.update, shipsUpdate, peopleUpdate) and the boat fields. */
 function scare(power) {
   const sl = laneOfSisters();
   for (const b of S.boats) {
@@ -38,13 +39,22 @@ function grandHuzzah() {
   pop('Grand Huzzah!', W / 2, 200, '#ffe08a', 60);
   if (A) { fanfare(A.currentTime, [67, 71, 74, 79, 83, 86]); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
 }
+// A boat's waterline centre in world units: on its path from the warship to its lane, or (wx, wy) for a posed story boat.
 function boatXY(b) {
+  if (b.wx != null) return {x: b.wx, y: b.wy};
   const p = b.p, e = Math.pow(p, 1.15);
   return {x: lerp(SHIP.x + (b.lane - 1) * 46, LANES[b.lane] - 10, p), y: lerp(SHIP.y + 6, BEACH - 4, e)};
 }
-function boatScale(b) { return .32 + .88 * Math.pow(b.p, 1.05); }
+function boatScale(b) { return b.ws != null ? b.ws : .32 + .88 * Math.pow(b.p, 1.05); }
+// A new boat at the warship, rowing (no side effects). kind 'barge' | 'launch' (the great launch, the round-3 boss).
+// Story boats (N18) are made with it too, then given st: 'demo' and story: true.
+function newBoat(lane, kind) {
+  const launch = kind === 'launch';
+  return {lane, p: 0, fear: 0, st: 'row', t: 0, shiver: 0, ph: Math.random() * 6, landT: 0, alpha: 0, boss: launch, tough: launch ? 1.9 : 1,
+    kind: launch ? 'launch' : 'barge', yaw: 0, row: 1, sync: 1, hats: 0};
+}
 function spawnBoat(lane, boss) {
-  S.boats.push({lane, p: 0, fear: 0, st: 'row', t: 0, shiver: 0, ph: Math.random() * 6, landT: 0, alpha: 0, boss: !!boss, tough: boss ? 1.9 : 1});
+  S.boats.push(newBoat(lane, boss ? 'launch' : 'barge'));
   if (boss) { pop("The Admiral's own barge!", SHIP.x, SHIP.y - 60, '#ffe08a', 38); S.focus = {x: SHIP.x, y: SHIP.y, until: S.clock + 1.6}; if (A) boom(A.currentTime, .45, 55, .8); }
   const sx = SHIP.x + (lane - 1) * 30;
   for (let i = 0; i < 6; i++) S.parts.push({type: 'splash', x: sx + rand(-10, 10), y: SHIP.y + 6, vx: rand(-20, 20), vy: rand(-40, -15), life: .7, max: .7, size: 2, c: '#ffffff'});
@@ -65,20 +75,29 @@ function landBoat(b) {
 }
 
 let cardAction = null;
+// The frame loop's clock hooks (main.js calls them every frame; contracts). clockDt(raw, now): the game seconds to
+// advance for a frame whose rAF interval was raw seconds, now its rAF timestamp (C2 slaves this to the audio clock).
+// stepGame(dt): advance the game by dt (C2 splits it into sub-steps). Stubs: today's clamp and one update().
+function clockDt(raw, now) { return Math.min(.05, raw); }
+function stepGame(dt) { update(dt); }
 function update(dt) {
   S.clock += dt;
   const t = S.clock;
-  S.mix = lerp(S.mix, S.round, 1 - Math.exp(-dt * .6));
-  if (Math.abs(S.mix - S.round) < .001) S.mix = S.round;
+  // time of day: Story owns S.mix during scenes; otherwise ease toward S.mixTarget (R5 pre-warm) or the round's palette
+  if (S.mode !== 'story') {
+    const pre = S.mixTarget != null, tg = pre ? S.mixTarget : S.round;
+    S.mix = lerp(S.mix, tg, 1 - Math.exp(-dt * (pre ? 1.5 : .6)));
+    if (Math.abs(S.mix - tg) < .001) S.mix = tg;
+  }
 
   updateSisters(dt);
   S.animF = Math.max(0, S.animF - dt * 6); S.animD = Math.max(0, S.animD - dt * 7);
   S.shake = Math.max(0, S.shake - dt * 30);
   S.flash = Math.max(0, S.flash - dt * .9); S.huzzahT = Math.max(0, S.huzzahT - dt);
   if (S.mode !== 'story') S.fog = Math.max(0, S.fog - dt / 16);
-  sceneUpdate(dt);
-  // cutscenes drive their own camera, actors and timeline
-  if (S.mode === 'story') Story.update(dt);
+  sceneUpdate(dt); shipsUpdate(dt); peopleUpdate(dt);
+  // cutscenes drive their own camera, actors, boats and timeline
+  if (S.mode === 'story') { Story.update(dt); const cam = Story.camera(); if (cam) S.cam = cam; }
   else {
     let tz = 1, tx = CX, ty = CY;
     if (S.focus && S.clock < S.focus.until) { tz = 1.09; tx = S.focus.x; ty = S.focus.y; }
@@ -120,8 +139,9 @@ function update(dt) {
     S.toy = Math.max(0, S.toy - dt * 10); S.meter = clamp(30 + Math.sin(t * .4) * 25 + S.toy, 0, 100);
   }
 
-  // boats
+  // boats (not in scenes: Story moves every boat while S.mode is 'story', narrative N18)
   const R = ROUNDS[S.round], sl = laneOfSisters();
+  if (S.mode !== 'story') {
   for (const b of S.boats) {
     b.t += dt; b.shiver = Math.max(0, b.shiver - dt); b.alpha = Math.min(1, b.alpha + dt * 2);
     if (b.st === 'row' && S.mode === 'play') {
@@ -140,6 +160,7 @@ function update(dt) {
     }
   }
   S.boats = S.boats.filter(b => !((b.st === 'flee' && b.p <= .01) || (b.st === 'landed' && b.landT > 5) || (b.st === 'demo' && false)));
+  }
 
   // schooner fires
   for (const s of S.schooners) {

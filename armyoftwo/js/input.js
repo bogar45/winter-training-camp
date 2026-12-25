@@ -1,11 +1,13 @@
 'use strict';
-/* The Army of Two: input */
-let lastFramePerf = performance.now();
-function inputClock() { return S.clock + clamp((performance.now() - lastFramePerf) / 1000, 0, .05); }
+/* The Army of Two: input. Owner: W4 (controls, timing and audio). See aot/contracts.md B.8 and B.10.
+   cv, cx, view, toWorld, toScene, touchUI and the HUD hit zones (Layout) live in view.js (W5). */
+let lastFramePerf = performance.now();          // kept: the test tools assign it; C1 judges from lastFrameTs instead
+// The chart time of an input. e (optional) is the DOM event; tests call press(lane) with no event.
+function inputClock(e) { return S.clock + clamp((performance.now() - lastFramePerf) / 1000, 0, .05); }
 function beatPulse() { if (S.mode !== 'play') return 0; const x = (S.clock - S.origin) / (S.e8 * 2); if (x < -4) return 0; return Math.max(0, 1 - (x - Math.floor(x)) * 3.5); }
 function laneOfSisters() { let best = 0; for (let i = 1; i < 3; i++) if (Math.abs(LANES[i] - S.sisX) < Math.abs(LANES[best] - S.sisX)) best = i; return best; }
 
-function press(lane) {
+function press(lane, e) {
   if (S.mode === 'title') {
     initAudio();
     if (lane === 0) { S.animF = 1; let k = S.toyK % 64; while (MEL[k] == null) k = (k + 1) % 64; S.toyK = k + 1; if (A) fifeTone(A.currentTime, MEL[k] + 12, .28, .2); }
@@ -15,7 +17,7 @@ function press(lane) {
     return;
   }
   if (S.mode !== 'play' || S.paused) return;
-  const t = inputClock();
+  const t = inputClock(e);
   if (lane === 0) S.animF = 1; else S.animD = 1;
   let best = null, bd = 9;
   for (let i = S.ni; i < S.notes.length; i++) {
@@ -71,7 +73,7 @@ const KEYMAP = {KeyF: () => press(0), KeyD: () => press(0), KeyJ: () => press(1)
   Digit1: () => move(0, 0), Digit2: () => move(0, 1), Digit3: () => move(0, 2), Space: () => grandHuzzah()};
 addEventListener('keydown', e => {
   if (e.repeat) return;
-  if (S.mode === 'story') { e.preventDefault(); Story.skip(); return; }
+  if (S.mode === 'story') { e.preventDefault(); Story.skip(e.key); return; }
   if ((e.code === 'Enter' || e.code === 'Space') && !overlay.classList.contains('hide')) {
     const b = card.querySelector('.btn'); if (b) { e.preventDefault(); b.click(); } return;
   }
@@ -79,17 +81,14 @@ addEventListener('keydown', e => {
   const f = KEYMAP[e.code]; if (f) { e.preventDefault(); f(); }
 });
 
-const cv = document.getElementById('c'), cx = cv.getContext('2d');
-let view = {s: 1, ox: 0, oy: 0, dpr: 1};
-function toWorld(e) { return {x: (e.clientX * view.dpr - view.ox) / (view.s * view.dpr), y: (e.clientY * view.dpr - view.oy) / (view.s * view.dpr)}; }
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (S.mode === 'story') { Story.skip(); return; }
-  const p = toWorld(e);
-  if (S.mode === 'title' && p.y >= HW_Y - 4) { press(p.y < (ROW_Y[0] + ROW_Y[1]) / 2 ? 0 : 1); return; }
+  if (S.mode === 'story') { Story.skip('pointer'); return; }
+  const p = toWorld(e), h = Layout.hit(p);
+  if (S.mode === 'title') { if (h === 'fife' || h === 'drum') press(h === 'fife' ? 0 : 1, e); return; }
   if (S.mode !== 'play') return;
-  if (p.y < 70 && p.x > W - 80) { togglePause(); return; }
-  if (p.y < 80 && Math.abs(p.x - W / 2) < 190) { grandHuzzah(); return; }
-  if (p.y >= HW_Y - 4) { press(p.y < (ROW_Y[0] + ROW_Y[1]) / 2 ? 0 : 1); return; }
-  if (p.y > HORIZON) { let b = 0; for (let i = 1; i < 3; i++) if (Math.abs(LANES[i] - p.x) < Math.abs(LANES[b] - p.x)) b = i; move(0, b); }
+  if (h === 'pause') { togglePause(); return; }
+  if (h === 'huzzah') { grandHuzzah(); return; }
+  if (h === 'fife' || h === 'drum') { press(h === 'fife' ? 0 : 1, e); return; }
+  if (h === 'field') move(0, Layout.lane(p.x));    // C5: Layout.lane(toScene(p).x), drags and flicks
 });

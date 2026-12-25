@@ -1,11 +1,24 @@
 'use strict';
-/* The Army of Two: the land: Cedar Point, the lighthouse and keeper's house, dunes, cedars, beach */
+/* The Army of Two: the land: Cedar Point, the lighthouse and keeper's house, dunes, cedars, beach.
+   Owner: W2 (land, light and sky). Contracts (aot/contracts.md B.3): drawPoint, drawLighthouse(lamp), drawHouse(h),
+   LAND_EARLY, drawShore, drawBackDune, drawFrontDune; backDuneY, frontDuneY and CEDARS are read by others.
+   The stubs draw today's land: the tower, lantern, beam and house all still come from drawLighthouse. */
+// Render-order switch (read by render.js): false = today's order, the lighthouse and house drawn after the shore
+// (layer 12); true = art-spec 4.8, the point, tower, house and the story 'point' band drawn before the harbor vessels
+// (layers 7a-7d). W2 sets it true in the same change that removes the old bluff.
+const LAND_EARLY = false;
+// Cedar Point land, First Cliff, the bar surf, boulders and the tower's cast shadow (layer 7a). Stub: nothing.
+function drawPoint(c, P, t) {}
+// The keeper's house and yard from h = S.house (layer 7c, or right after the lighthouse). Stub: nothing (today's house
+// is still part of drawLighthouse).
+function drawHouse(c, P, t, h = S.house) {}
 const CEDARS = [30, 98, 160, 462, 515, 818, 858, 1150, 1248].map((x, i) => ({x, h: 62 + hash(i + 40) * 46, w: 22 + hash(i + 60) * 12}));
 const HATCH = Array.from({length: 260}, (_, i) => ({x: hash(i + 500) * W, d: 6 + hash(i + 900) * 40, len: 7 + hash(i + 700) * 14, light: hash(i + 1100) < .45, back: i < 90}));
 const backDuneY = x => 518 + Math.sin(x * .011) * 9 + Math.sin(x * .027 + 1) * 5;
 const frontDuneY = x => { let y = 598; for (const L of LANES) y -= 30 * Math.exp(-Math.pow((x - L) / 115, 2)); return y + Math.sin(x * .05) * 2; };
 
-function drawLighthouse(c, P, t) {
+// The tower and its lantern, lit from lamp = S.lamp. Stub: today's tower, lantern, beam and house; lamp is not read.
+function drawLighthouse(c, P, t, lamp = S.lamp) {
   const bx = 1188, by = 452;
   // bluff
   c.fillStyle = mix('#6b625a', P.duneDark, .4);
@@ -91,7 +104,6 @@ function drawBackDune(c, P, t) {
       c.beginPath(); c.moveTo(cd.x - w, yy); c.lineTo(cd.x + sway * (k + 1) * .3, yy - cd.h * .38); c.lineTo(cd.x + w, yy); c.fill();
     }
   }
-  drawMilitia(c, P, t);
 }
 
 function drawFrontDune(c, P, t) {

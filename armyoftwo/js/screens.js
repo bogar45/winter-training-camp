@@ -1,12 +1,12 @@
 'use strict';
-/* The Army of Two: screens */
+/* The Army of Two: cards and screens (title, round, end, pause). Owner: W6 (story, text and screens).
+   See aot/contracts.md B.9 (the Story wiring), B.13 (text ownership), show()/hide(). touchUI() is in view.js. */
 const overlay = document.getElementById('overlay'), card = document.getElementById('card');
 function show(html, actions) {
   card.innerHTML = html; overlay.classList.remove('hide');
   card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => { initAudio(); actions[b.dataset.act](); }));
 }
 function hide() { overlay.classList.add('hide'); }
-const touchUI = () => matchMedia('(pointer:coarse)').matches;
 function howTo() {
   return touchUI()
     ? `<div class="how"><b>Fife</b><span>Tap the top music row when a gold note reaches the circle.</span><b>Drum</b><span>Tap the bottom row when a red drum note arrives.</span><b>Run</b><span>Tap a dune on the beach to dash there with your sister.</span><b>Huzzah!</b><span>When the militia meter turns gold, tap it for a Grand Huzzah that frightens every barge.</span></div>`
@@ -51,7 +51,7 @@ function endRound() {
   S.mode = 'between';
   if (A) fanfare(A.currentTime + .1, [67, 71, 74, 79]);
   const st = S.stats;
-  const last = S.round === 2;
+  const last = S.round === 2, tune = Settings.autoTune();
   if (last) { victory(); return; }
   show(`<div class="sub">Round ${S.round + 1} complete</div><h2>The barges turn back!</h2>
     <div class="rule"></div>
@@ -60,7 +60,7 @@ function endRound() {
       <div class="stat"><div class="n">${saved}/3</div><div class="l">ships saved (+${bonus.toLocaleString()})</div></div>
       <div class="stat"><div class="n">${S.maxCombo}</div><div class="l">longest streak</div></div>
       <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">score</div></div>
-    </div>
+    </div>${tune ? `<p class="small">${tune}</p>` : ''}
     <button class="btn" data-act="go">Onward</button>`,
     {go: () => roundIntro(S.round + 1)});
 }

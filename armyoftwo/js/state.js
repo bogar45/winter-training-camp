@@ -1,13 +1,40 @@
 'use strict';
-/* The Army of Two: state */
+/* The Army of Two: game state, charts and round set-up. Owner: W4 (controls, timing and audio).
+   The fields marked "contract" below are shared state; their meaning is frozen in aot/contracts.md B.1. */
 const S = {
   mode: 'title', clock: 0, round: 0, mix: 0, score: 0, combo: 0, maxCombo: 0, meter: 0,
   lane: 1, sisX: LANES[1], running: 0, notes: [], ni: 0, boats: [], spawns: [], parts: [], rings: [], pops: [],
   schooners: [], shake: 0, origin: 0, e8: .3, schedK: 0, endT: -1, stats: null, animF: 0, animD: 0,
   countIn: [], nextCannon: 6, militiaA: new Array(16).fill(0), best: 0, diff: store.get('armyoftwo.diff', 'recruit'), paused: false,
-  cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, huzzahT: 0, fog: 0, flash: 0, P: PALETTES[0]
+  cam: {x: W / 2, y: HW_Y / 2, z: 1}, focus: null, toy: 0, toyK: 0, huzzahT: 0, fog: 0, flash: 0, P: PALETTES[0],
+  // contract: scene state that story acts change and the art draws (defaults draw today's scene)
+  warship: newWarship(), lamp: newLamp(false), house: newHouse(), moon: newMoon(), stars: null, wind: {x: 1, speed: .4},
+  sisters: newSisters(),
+  // contract: controls state (C4), the pre-warm blend target (R5) and the last frame's camera (written by render)
+  sisV: 0, lean: 0, runPhase: 0, lastLane: 1, mixTarget: null, camView: null
 };
-function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnt: false, lane: i, bob: Math.random() * 6})); }
+// The warship (narrative N3; art-spec 1.8 and 4.3). Gameplay keeps her at anchor: sails furled, cable out. x, y: world
+// position of the waterline amidships; scale .62 in play; alpha; visible; sail 0 furled, (0, .6] loosed, (.6, 1] sheeted
+// home; aloft 0..1 men on the yards; cable 1 riding to the anchor .. 0 anchor catted; officer 0 hidden, .5 at the rail,
+// 1 spyglass raised (N7); hoist: boats being hoisted out, [{id, kind: 'barge' | 'launch' | 'cutter', lane, ph: 0..1}]
+// (N4); heel: degrees, + = mast tops to the right; gun.t: seconds since the recall gun fired (-1 = not fired; N10;
+// shipsUpdate advances it); ensign: false only if a shot needs her bare; vx: world px/s while she moves (bow wave).
+function newWarship() {
+  return {x: SHIP.x, y: SHIP.y, scale: .62, alpha: 1, visible: true, sail: 0, aloft: 0, cable: 1, officer: 0, hoist: [],
+    heel: 0, gun: {t: -1}, ensign: true, vx: 0};
+}
+// The lantern (N8): flames 0..5 small flames lit, halo 0..1 the faint steady halo. Dark by day, lit at sunset.
+function newLamp(lit) { return lit ? {flames: 5, halo: 1} : {flames: 0, halo: 0}; }
+// The keeper's house (art-spec 4.2): smoke 0..1 chimney smoke; windows 0..1 warm lamplight; door 0 shut .. 1 open;
+// extras: the yard things (bench, woodpile).
+function newHouse() { return {smoke: .5, windows: 0, door: 0, extras: true}; }
+// The moon (N12): x, y its centre in world units (clipped at HORIZON); a 0..1 how far it shows. S.stars: null = the
+// LIGHT table's amount for S.mix, or 0..1 set by a scene. S.wind: x the direction (+1 = blowing to screen right, the
+// wind of art-spec 1.6) and speed 0..1, for smoke, flags and cloud drift.
+function newMoon() { return {x: 680, y: 262, a: 0}; }
+// The gameplay sisters (layer 16): alpha 0..1; lower 0 playing .. 1 instruments lowered (the defeat scene).
+function newSisters() { return {alpha: 1, lower: 0}; }
+function newSchooners() { return LANES.map((x, i) => ({x: x + 112, y: 482, burn: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: GEO.VESSELS[i].kind})); }
 S.schooners = newSchooners();
 function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0, closeCalls: 0, closest: 0, huzzahs: 0, boss: false, panic: 0, maxMen: 0}; }
 
@@ -40,6 +67,7 @@ function resetGame() {
   const D = DIFFS[S.diff] || DIFFS.recruit; PERFECT = D.perfect; GOOD = D.good;
   S.score = 0; S.combo = 0; S.maxCombo = 0; S.meter = 0; S.round = 0; S.stats = newStats();
   S.schooners = newSchooners(); S.boats = []; S.parts = []; S.pops = [];
+  S.warship = newWarship(); S.lamp = newLamp(false); S.house = newHouse(); S.moon = newMoon(); S.stars = null; S.sisters = newSisters();
 }
 
 function startRound(r) {
@@ -66,5 +94,6 @@ function startRound(r) {
     if (A) stick(atClock(t));
   }
   if (r === 0) S.fog = Math.max(S.fog, .8);
+  S.lamp = newLamp(r === 2); S.sisters = newSisters(); S.mixTarget = null;
   S.mode = 'play';
 }

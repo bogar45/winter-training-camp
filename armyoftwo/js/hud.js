@@ -1,5 +1,6 @@
 'use strict';
-/* The Army of Two: hud & highway */
+/* The Army of Two: the HUD panels and the music strip (highway). Owner: W5 (render pipeline).
+   Panel geometry comes from Layout (view.js), which input.js also uses for hit-testing (aot/contracts.md B.8). */
 function drawHighway(c, t) {
   const g = c.createLinearGradient(0, HW_Y, 0, H);
   g.addColorStop(0, '#efdfb4'); g.addColorStop(1, '#d9c08a');
@@ -76,8 +77,8 @@ function panel(c, x, y, w, h) {
 function drawHUD(c, t) {
   if (S.mode !== 'play' && S.mode !== 'between') return;
   // left: round + score
-  panel(c, 14, 12, 390, 62);
-  drawCameo(c, 50, 43, t);
+  const LL = Layout.left; panel(c, LL.x, LL.y, LL.w, LL.h);
+  drawCameo(c, 50, 43, 26, S.P, null, t);
   c.textAlign = 'left'; c.fillStyle = '#6e1b1c'; c.font = '20px "IM Fell English SC", Georgia';
   c.fillText(`Round ${S.round + 1}: ${ROUNDS[S.round].name}`, 86, 37);
   c.fillStyle = '#2a1a0e'; c.font = '24px "IM Fell English SC", Georgia'; c.fillText(S.score.toLocaleString(), 86, 64);
@@ -85,8 +86,8 @@ function drawHUD(c, t) {
   const mult = 1 + Math.min(2, Math.floor(S.combo / 10) * .5);
   c.fillText(mult > 1 ? `×${mult} streak bonus` : 'points', 392, 63);
   // centre: phantom militia meter
-  const mw = 380, mx = W / 2 - mw / 2;
-  panel(c, mx, 12, mw, 62);
+  const LM = Layout.meter, mw = LM.w, mx = LM.x;
+  panel(c, mx, LM.y, mw, LM.h);
   c.textAlign = 'center'; c.fillStyle = '#1d2f4f'; c.font = '18px "IM Fell English SC", Georgia';
   const men = Math.round(S.meter * 9.5);
   const ready = S.meter >= 99 && S.mode === 'play';
@@ -98,7 +99,7 @@ function drawHUD(c, t) {
   if (ready) { gg.addColorStop(0, '#b8860b'); gg.addColorStop(1, '#ffe08a'); } else { gg.addColorStop(0, '#2c4673'); gg.addColorStop(1, '#6f9de0'); }
   c.fillStyle = gg; rr(c, mx + 18, 46, Math.max(14, (mw - 36) * S.meter / 100), 14, 7); c.fill();
   // right: schooners & barges
-  panel(c, W - 290, 12, 276, 62);
+  const LR = Layout.right; panel(c, LR.x, LR.y, LR.w, LR.h);
   c.textAlign = 'left'; c.fillStyle = '#2a1a0e'; c.font = '16px "IM Fell English SC", Georgia';
   c.fillText('Harbor ships', W - 278, 33);
   for (let i = 0; i < 3; i++) {
@@ -113,7 +114,7 @@ function drawHUD(c, t) {
   c.fillText('Barges coming', W - 66, 33);
   c.font = '26px "IM Fell English SC", Georgia'; c.fillText(`${left} / ${S.spawns.length}`, W - 66, 62);
   // pause button
-  c.fillStyle = '#2a1a0e'; c.fillRect(W - 46, 30, 6, 22); c.fillRect(W - 34, 30, 6, 22);
+  const LP = Layout.pause; c.fillStyle = '#2a1a0e'; c.fillRect(LP.x, LP.y, 6, LP.h); c.fillRect(LP.x + LP.w - 6, LP.y, 6, LP.h);
   // count-in
   if (S.mode === 'play') {
     const beat = S.e8 * 2;

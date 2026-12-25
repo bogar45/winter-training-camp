@@ -1,5 +1,6 @@
 'use strict';
-/* The Army of Two: constants */
+/* The Army of Two: constants: the world's geometry, difficulty and rounds, the tune. Owner: W6 (story, text and
+   screens) for the words in ROUNDS; the numbers are shared contracts (aot/contracts.md B.13): change none without a request. */
 const W = 1280, H = 720;
 const HORIZON = 250, BEACH = 488;
 const LANES = [270, 620, 950];

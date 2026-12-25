@@ -1,0 +1,565 @@
+'use strict';
+/* The Army of Two: story and cutscene data, v1 (fact-checked: see the Fact-check log at the end of narrative.md).
+   Source of truth: aot/bible.md. Each shot's `src` names the bible sections its words rest on.
+   Units: seconds; world units (1280 x 610 scene above the bottom bar).
+   - shot.t is scene-relative; caption, act and sfx times are shot-relative.
+   - cam {x, y, z}: the world point shown at screen (640, 305) and the zoom, exactly as S.cam.
+     Every value is pre-clamped to render()'s limits: x in [640/z, 1280 - 640/z], y in [305/z, 610 - 305/z].
+     cam.at/cam.dur say when the move runs inside the shot; before it the camera holds `from`, after it `to`.
+     The string 'burnt' for x means: mean x of the burnt harbor ships, clamped for that zoom.
+   - mix: S.mix time of day. 0 afternoon, 1 golden hour, 2 dusk, 3 night (NEW palette, see N12).
+     A number is set at shot start and held; {from, to} runs linearly across the shot; 'keep' leaves it.
+   - tag: the small pill drawn on the caption plate (null = none). voice: narrator | rebecca | game.
+   - view: 'world' (in-engine scene), 'map' (N1), 'chapter' (N14), 'card1870' (N13).
+   - hide: game layers the shot suppresses, on top of DEFAULT_HIDE. 'gameSisters' = the gameplay sisters (layer 16);
+     'warship' = the ship and its reflection; 'schooners' = the three harbor ships; 'boats' = every barge.
+   - fade: optional seconds; the shot cuts in from black and fades up over that time.
+   - note: the stage direction in plain words (section 2 of narrative.md expands it).
+   - dramatized: true when the shot shows an invented event, line or staging. */
+const STORY = {
+  version: 1,
+  meta: {totalSeconds: 120.0, winningGameSeconds: 108.0, source: 'aot/bible.md'},
+
+  // Hidden in every cutscene, on top of each shot's own `hide` list.
+  // 'militia' is the meter-driven phantom militia in drawBackDune; scenes draw their own with militia.ghosts.
+  DEFAULT_HIDE: ['hud', 'highway', 'fireflies', 'pops', 'rings', 'militia'],
+
+  TAGS: {
+    DRAMA: 'Dramatized',                       // invented for the game
+    TOLD: 'As Rebecca told it',                // family account: Rebecca's own tellings, printed from 1874 on
+    TRAD: 'Scituate tradition',                // later local retellings (Walbach, 1914 and 1921)
+    QUOTE: 'Rebecca, as quoted in 1878',       // attested lines (Harper's, June 1878, known to us only secondhand)
+    RECREATED: 'Re-created',                   // a real object redrawn from its recorded words
+  },
+
+  VOICES: {
+    narrator: {font: 'italic 27px "IM Fell English", Georgia', color: '#2a1a0e'},
+    rebecca: {font: '27px "IM Fell English", Georgia', color: '#1d2f4f'},
+    game: {font: '26px "IM Fell English SC", Georgia', color: '#6e1b1c', flourish: '✦'},
+  },
+
+  scenes: {
+
+    /* ---------------- PROLOGUE: plays from the title card's "Sound the Alarm" ---------------- */
+    prologue: {
+      title: 'Prologue', length: 45.0, skippable: true,
+      next: 'roundIntro(0)',
+      enter: {boats: [], fog: .25, meter: 0, lamp: 0, schooners: 'fresh',
+              warship: {x: 1000, y: 255, scale: .62, sail: 1, visible: false}},
+      shots: [
+        {id: 'P1', name: 'Storybook map: the war',
+         note: 'Parchment map, north up, not to scale. The labels fade in; the camera drifts toward the harbor mouth.', fade: 0.5, t: 0, dur: 4.6, view: 'map',
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 687, y: 300, z: 1.08}, at: 0, dur: 4.6, ease: 'io'},
+         slate: 'Scituate, Massachusetts · 1814',
+         acts: [{at: 0, dur: 1.4, who: 'map', do: 'labels'}],
+         sfx: [{at: 0, cue: 'wind', gain: .08, fadeIn: 1.5, loop: true},
+               {at: .6, cue: 'gulls', n: 2},
+               {at: 1.0, cue: 'drumRoll', dur: 2.6, from: .03, to: .09}],
+         captions: [{from: .2, to: 4.5, voice: 'narrator', tag: null,
+           text: 'In 1814, during the War of 1812, British warships are raiding the New England coast.'}],
+         dramatized: false, src: '§1 summary; §2 (18 Jun 1812, 25 Apr 1814)', newElements: ['N1', 'N15']},
+
+        {id: 'P2', name: 'Storybook map: the June raid',
+         note: 'A dashed red route of little boat marks rows in from the bay, through the mouth and into the harbor; three flame marks bloom at its end.', t: 4.6, dur: 3.4, view: 'map',
+         cam: {from: {x: 687, y: 300, z: 1.08}, to: {x: 700, y: 305, z: 1.15}, at: 0, dur: 3.4, ease: 'linear'},
+         slate: 'Scituate Harbor · June 1814',
+         acts: [{at: .1, dur: 2.3, who: 'map', do: 'route', path: 'june'},
+                {at: 2.3, dur: 1.0, who: 'map', do: 'flames'}],
+         sfx: [{at: .2, cue: 'oars', gain: .04, dur: 2.2},
+               {at: 2.3, cue: 'crackle', gain: .05, fadeIn: .6, loop: true}],
+         captions: [{from: .2, to: 3.3, voice: 'narrator', tag: null,
+           text: 'In June, British boats rowed into Scituate Harbor.'}],
+         dramatized: false, src: '§2 (11 Jun 1814); §11 #12', newElements: ['N1']},
+
+        {id: 'P3', name: 'Sepia flashback: the harbor burns',
+         note: 'A sepia memory of June: ten harbor vessels along the beach line, nine burning and one towed off by a British boat, so the picture matches the caption. No warship is shown, because which ship sent the boats is not known.', fade: 0.4, t: 8.0, dur: 4.6, view: 'world', grade: 'sepia', mix: 0,
+         cam: {from: {x: 700, y: 400, z: 1.6}, to: {x: 720, y: 405, z: 1.65}, at: 0, dur: 4.6, ease: 'linear'},
+         slate: 'Scituate Harbor · June 1814',
+         hide: ['warship', 'schooners', 'boats', 'gameSisters'],
+         acts: [{at: 0, who: 'harbor', do: 'vessels', list: [
+                   {x: 330, kind: 'sloop', burn: 1}, {x: 470, kind: 'schooner', burn: 1},
+                   {x: 600, kind: 'chebacco', burn: 0, towed: true}, {x: 760, kind: 'schooner', burn: 1},
+                   {x: 900, kind: 'sloop', burn: 1}, {x: 1040, kind: 'chebacco', burn: 1},
+                   {x: 400, kind: 'sloop', far: true, burn: 1}, {x: 560, kind: 'schooner', far: true, burn: 1},
+                   {x: 830, kind: 'chebacco', far: true, burn: 1}, {x: 980, kind: 'sloop', far: true, burn: 1}]},
+                {at: 0, who: 'harbor', do: 'raiders', list: [
+                   {x: 420, y: 470, face: -1}, {x: 640, y: 466, face: -1, towing: 600, drift: {dx: -10, dy: -18}},
+                   {x: 950, y: 474, face: 1}]}],
+         sfx: [{at: 0, cue: 'muffle', on: true},
+               {at: 0, cue: 'crackle', gain: .12, loop: true},
+               {at: 4.2, cue: 'crackle', to: 0, fade: .4}],
+         captions: [{from: .2, to: 4.5, voice: 'narrator', tag: null,
+           text: 'Accounts say they burned or carried off about ten fishing boats and small trading ships.'}],
+         dramatized: false, src: '§1; §2 (11 Jun 1814); §6.2 (vessel types); §11 #12 ("about ten", "accounts say")',
+         newElements: ['N2', 'N17']},
+
+        {id: 'P4', name: 'Chapter card',
+         note: 'Chapter card on plain parchment: the story moves from June to September.', fade: 0.3, t: 12.6, dur: 2.4, view: 'chapter',
+         acts: [{at: 0, dur: 2.4, who: 'chapter', do: 'title',
+                 title: 'September 1814', sub: 'The story Rebecca Bates told, years later'}],
+         sfx: [{at: 0, cue: 'muffle', on: false}, {at: .1, cue: 'stick', gain: .2}],
+         captions: [],
+         dramatized: false, src: '§1; §11 #1 and #2 (date "as the story is told")', newElements: ['N14']},
+
+        {id: 'P5', name: 'The warship anchors and lowers two barges',
+         note: 'The warship comes in bow-first from the right under sail, furls, anchors far out beyond the bar, then hoists two barges off her booms with tackles from the yards. The camera pushes in.', fade: 0.4, t: 15.0, dur: 4.8, view: 'world', mix: 0,
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 215, z: 2.2}, at: 1.4, dur: 2.6, ease: 'io'},
+         slate: 'Scituate Light · September 1814',
+         hide: ['gameSisters'],
+         acts: [{at: 0, who: 'warship', do: 'place', x: 1000, y: 255, scale: .62, sail: 1, visible: true},
+                {at: 0, dur: 2.6, who: 'warship', do: 'glide', toX: 640, ease: 'out'},
+                {at: 2.0, dur: .9, who: 'warship', do: 'furl', to: 0},
+                {at: 2.6, who: 'warship', do: 'anchor'},
+                {at: 3.0, dur: 1.4, who: 'warship', do: 'hoistOut',
+                 boats: [{lane: 0, kind: 'barge'}, {lane: 2, kind: 'barge', delay: .3}]},
+                {at: 4.4, who: 'boats', do: 'row', lanes: [0, 2], rate: .006, max: .16}],
+         sfx: [{at: 0, cue: 'surf', gain: .08, loop: true},
+               {at: .4, cue: 'creak'},
+               {at: 2.6, cue: 'anchorSplash'},
+               {at: 3.1, cue: 'creak'}, {at: 3.5, cue: 'creak'},
+               {at: 4.4, cue: 'oars', gain: .05, loop: true}],
+         captions: [{from: .3, to: 4.6, voice: 'narrator', tag: 'As Rebecca told it',
+           text: 'A British warship anchors beyond the sandbar. She lowers two barges, long rowing boats.'}],
+         dramatized: false, src: '§1 caption lines; §5.3 (the bar); §8.1 (74 at anchor, sails furled); §8.2 (hoisting out); §8.3 (barges: long and narrow); §11 #4, #8',
+         newElements: ['N3', 'N4']},
+
+        {id: 'P6', name: 'Cedar Point: the keeper is away',
+         note: 'Close on the keeper’s house: chimney smoke; the sisters step out of the door. An optional, uncaptioned mother may stand in the doorway.', t: 19.8, dur: 3.8, view: 'world', mix: 0,
+         cam: {from: {x: 1013, y: 405, z: 2.4}, to: {x: 1034, y: 400, z: 2.6}, at: 0, dur: 3.8, ease: 'linear'},
+         hide: ['gameSisters'],
+         acts: [{at: 0, who: 'house', do: 'smoke'},
+                {at: 0, who: 'sisters', do: 'place', inside: true, sc: .5},
+                {at: .5, dur: 1.0, who: 'rebecca', do: 'walk', from: {x: 1112, y: 452}, to: {x: 1086, y: 459}},
+                {at: .8, dur: 1.0, who: 'abigail', do: 'walk', from: {x: 1112, y: 452}, to: {x: 1104, y: 460}},
+                {at: 1.3, who: 'mother', do: 'place', x: 1112, y: 452, sc: .5, optional: true}],
+         sfx: [{at: .4, cue: 'door'}, {at: .6, cue: 'steps', dur: 1.2}],
+         captions: [{from: .2, to: 3.6, voice: 'narrator', tag: 'As Rebecca told it',
+           text: 'The lighthouse keeper, Simeon Bates, is away in the village.'}],
+         dramatized: false, src: '§1; §3.1; §11 #6 (mother in the background, if at all)', newElements: ['N5', 'N16']},
+
+        {id: 'P7', name: 'Cedar Point: the sisters',
+         note: 'The sisters turn toward the sea. Small name labels appear above them.', t: 23.6, dur: 4.2, view: 'world', mix: 0,
+         cam: {from: {x: 1034, y: 400, z: 2.6}, to: {x: 1067, y: 420, z: 3.0}, at: 0, dur: 4.2, ease: 'io'},
+         hide: ['gameSisters'],
+         acts: [{at: .3, who: 'sisters', do: 'turn', face: -1},
+                {at: .6, dur: 3.2, who: 'sisters', do: 'label', r: 'Rebecca, 21', a: 'Abigail, about 16'}],
+         sfx: [{at: 0, cue: 'gulls', n: 1}],
+         captions: [{from: .1, to: 4.1, voice: 'narrator', tag: 'As Rebecca told it',
+           text: 'Two of his daughters are at the lighthouse: Rebecca, 21, and Abigail, about 16.'}],
+         dramatized: false, src: '§3.1 (dates; the Bateses had other daughters too); §11 #7 (ages)', newElements: ['N5']},
+
+        {id: 'P8', name: 'Cedar Point: a fife and a drum',
+         note: 'The fife lies on a bench by the door and the drum stands by the step. Nobody has picked them up yet: that waits for Rebecca’s line in P9.', t: 27.8, dur: 4.6, view: 'world', mix: 0,
+         cam: {from: {x: 1067, y: 420, z: 3.0}, to: {x: 1073, y: 425, z: 3.1}, at: 0, dur: 4.6, ease: 'linear'},
+         hide: ['gameSisters'],
+         acts: [{at: 0, who: 'props', do: 'place', fife: {x: 1094, y: 447}, drum: {x: 1117, y: 456}}],
+         sfx: [],
+         captions: [{from: .2, to: 4.5, voice: 'narrator', tag: 'Scituate tradition',
+           text: 'The soldiers who guarded the light have gone. They left a fife and a drum.'}],
+         dramatized: false, src: '§1; §3.3; §3.4 ("an instrument the soldiers had at the light-house"); §7.7; §11 #15',
+         newElements: ['N6']},
+
+        {id: 'P9', name: 'Cedar Point: Rebecca decides',
+         note: 'Rebecca turns to Abigail and points: you take the drum. Only after the line does Abigail lift the drum and Rebecca take up the fife and try one note. One snare tap closes the shot.', t: 32.4, dur: 3.2, view: 'world', mix: 0,
+         cam: {from: {x: 1073, y: 425, z: 3.1}, to: {x: 1078, y: 428, z: 3.2}, at: 0, dur: 3.2, ease: 'linear'},
+         hide: ['gameSisters'],
+         acts: [{at: .1, who: 'rebecca', do: 'turn', face: 1}, {at: .3, who: 'rebecca', do: 'gesture'},
+                {at: 1.3, who: 'abigail', do: 'pickUp', item: 'drum'},
+                {at: 1.9, who: 'rebecca', do: 'pickUp', item: 'fife'}],
+         sfx: [{at: 1.3, cue: 'drumLift'}, {at: 2.2, cue: 'fifeNote', midi: 79, dur: .3, gain: .06},
+               {at: 2.8, cue: 'snare', gain: .18}],
+         captions: [{from: .1, to: 3.1, voice: 'rebecca', tag: 'Rebecca, as quoted in 1878',
+           text: '“You take the drum, I’ll take the fife.”'}],
+         dramatized: false, src: '§1 caption table; §3.4 (Harper\'s 1878, quoted secondhand)', newElements: ['N6']},
+
+        {id: 'P10', name: 'They hide',
+         note: 'They run behind the cedars at the foot of the lighthouse and crouch out of sight of the water. The camera pulls back to the barges, still rowing in.', t: 35.6, dur: 5.2, view: 'world', mix: 0,
+         cam: {from: {x: 1078, y: 428, z: 3.2}, to: {x: 880, y: 380, z: 1.6}, at: .8, dur: 3.6, ease: 'io'},
+         hide: ['gameSisters'],
+         acts: [{at: .3, dur: 2.0, who: 'sisters', do: 'run', to: {r: {x: 1142, y: 470}, a: {x: 1164, y: 472}}},
+                {at: 2.3, dur: .5, who: 'sisters', do: 'crouch', behindCedars: true},
+                {at: 0, who: 'boats', do: 'row', lanes: [0, 2], rate: .006, max: .16}],
+         sfx: [{at: .3, cue: 'steps', dur: 2.0, fast: true},
+               {at: 3.6, cue: 'drumBeat', bpm: 92, gain: .1, until: 'sceneEnd'}],
+         captions: [{from: .2, to: 5.0, voice: 'narrator', tag: 'As Rebecca told it',
+           text: 'They hide behind a line of cedars, out of sight of anyone on the water.'}],
+         dramatized: false, src: '§3.3 ("behind a line of cedars" is Rebecca’s, as summarized; "behind the lighthouse" is Walbach’s); §4.6 (line of cedars); §12.2 (they hid)', newElements: ['N5']},
+
+        {id: 'P11', name: 'Your turn',
+         note: 'Hand-off to play: the small sisters fade, the gameplay sisters fade in at the middle dune, playing, and three faint ghost militia appear. The tune rings on under the round card.', t: 40.8, dur: 4.2, view: 'world', mix: 0,
+         cam: {from: {x: 880, y: 380, z: 1.6}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 3.0, ease: 'io'},
+         hide: [],
+         acts: [{at: 0, dur: .6, who: 'sisters', do: 'fadeOut'},
+                {at: .4, dur: .8, who: 'gameSisters', do: 'fadeIn', lane: 1, pose: 'play'},
+                {at: 0, who: 'boats', do: 'row', lanes: [0, 2], rate: .006, max: .16},
+                {at: 1.0, dur: 3.0, who: 'militia', do: 'ghosts', xs: [440, 488, 540], alpha: .35}],
+         sfx: [{at: .2, cue: 'fifePhrase', measures: [0, 1], bpm: 92, gain: .1, ringOut: true},
+               {at: .2, cue: 'drumBeat', bpm: 92, gain: .12, beats: 8, ringOut: true}],
+         captions: [{from: .2, to: 4.1, voice: 'game', tag: null,
+           text: 'Your turn! Play Yankee Doodle so it sounds like militia on the march.'}],
+         dramatized: false, src: '§1 ("militia on the march"); §10.1; §10.3 (start with just the two)', newElements: []},
+      ],
+    },
+
+    /* ---------------- INTERLUDE 1: round-1 "Onward" -> Story.play('interlude1', () => roundIntro(1)) ---------------- */
+    interlude1: {
+      title: 'Interlude: a second try', length: 13.0, skippable: true,
+      next: 'roundIntro(1)',
+      enter: {boats: 'keep', lamp: 0},
+      shots: [
+        {id: 'I1.1', name: 'The officer and his spyglass',
+         note: 'Push in on the warship’s quarterdeck: a British officer in a blue coat raises a brass spyglass toward the shore.', fade: 0.3, t: 0, dur: 4.4, view: 'world', mix: {from: 0, to: .3},
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 705, y: 228, z: 4.0}, at: 0, dur: 2.0, ease: 'io'},
+         hide: ['gameSisters'],
+         acts: [{at: 0, who: 'warship', do: 'place', x: 640, y: 255, scale: .62, sail: 0, visible: true},
+                {at: 1.4, dur: .6, who: 'warship', do: 'officer', pose: 'spyglass'}],
+         sfx: [{at: 0, cue: 'surf', gain: .06, loop: true}, {at: 0, cue: 'wind', gain: .05, loop: true},
+               {at: 1.7, cue: 'clink'}],
+         captions: [{from: .3, to: 4.2, voice: 'narrator', tag: 'Dramatized',
+           text: 'On the warship, a British officer searches the shore with a spyglass.'}],
+         dramatized: true, src: '§3.2 (an unnamed British officer); §7.5 (uniform)', newElements: ['N7']},
+
+        {id: 'I1.2', name: 'Through the spyglass',
+         note: 'His view, through a round spyglass mask with a slight hand shake: only dunes and cedars, with no one in sight, and a distant, muffled fife and drum. No ghost militia here: the caption says he sees nobody.', t: 4.4, dur: 4.4, view: 'world', overlay: 'spyglass', mix: {from: .3, to: .5},
+         cam: {from: {x: 505, y: 468, z: 2.8}, to: {x: 525, y: 472, z: 2.8}, at: 0, dur: 4.4, ease: 'linear',
+               shake: {amp: 5, hz: [.4, .7]}},
+         hide: ['gameSisters', 'boats'],
+         acts: [{at: 0, who: 'spyglass', do: 'iris', r: 250}],
+         sfx: [{at: .3, cue: 'fifePhrase', measures: [0, 1], bpm: 92, gain: .035, lowpass: 900},
+               {at: .3, cue: 'drumBeat', bpm: 92, gain: .04, beats: 8, lowpass: 700}],
+         captions: [{from: .2, to: 4.3, voice: 'narrator', tag: 'Dramatized',
+           text: 'He sees only dunes and cedars, but he hears a fife and a drum.'}],
+         dramatized: true, src: '§1 (no one on the water could see them); §10.3 (the real sound was one fife and one drum)', newElements: ['N7']},
+
+        {id: 'I1.3', name: 'More boats (a game device)',
+         note: 'Wide: the warship hoists out three more barges. The caption says plainly that this is the game.', t: 8.8, dur: 4.2, view: 'world', mix: {from: .5, to: .8},
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 4.2, ease: 'linear'},
+         hide: [],
+         acts: [{at: .4, dur: 1.6, who: 'warship', do: 'hoistOut',
+                 boats: [{lane: 1, kind: 'barge'}, {lane: 0, kind: 'barge', delay: .4}, {lane: 2, kind: 'barge', delay: .8}]},
+                {at: 2.0, who: 'boats', do: 'row', lanes: [0, 1, 2], rate: .01, max: .04}],
+         sfx: [{at: .4, cue: 'creak'}, {at: 1.8, cue: 'drumRoll', dur: 2.2, from: .04, to: .12},
+               {at: 2.0, cue: 'oars', gain: .05, loop: true}],
+         captions: [{from: .1, to: 4.2, voice: 'narrator', tag: null,
+           text: 'In the story there were two barges. In this game, the British try again!'}],
+         dramatized: true, src: '§1 ("In the game there are many barges. In the story there were two."); rule 2 for game text ("The game’s structure is invention")',
+         newElements: ['N4']},
+      ],
+    },
+
+    /* ---------------- INTERLUDE 2: round-2 "Onward" -> Story.play('interlude2', () => roundIntro(2)) ---------------- */
+    interlude2: {
+      title: 'Interlude: the light is lit', length: 12.6, skippable: true,
+      next: 'roundIntro(2)',
+      enter: {boats: 'keep', lamp: 0},
+      shots: [
+        {id: 'I2.1', name: 'Sunset: the light is lit',
+         note: 'Close on the lantern at sunset. It starts dark; five small oil flames in a tight cluster light one after another, then a faint, steady halo. No beam, no reflectors, and no one shown in the lantern.', fade: 0.3, t: 0, dur: 4.6, view: 'world', mix: {from: 1.0, to: 1.6},
+         cam: {from: {x: 1080, y: 380, z: 3.2}, to: {x: 1092, y: 372, z: 3.4}, at: 0, dur: 4.6, ease: 'linear'},
+         hide: ['gameSisters'],
+         acts: [{at: 0, who: 'lamp', do: 'set', on: 0},
+                {at: 1.0, dur: 1.25, who: 'lamp', do: 'light', flames: 5, gap: .25},
+                {at: 1.2, dur: 1.5, who: 'lamp', do: 'halo', to: 1}],
+         sfx: [{at: 0, cue: 'wind', gain: .05, loop: true}, {at: 1.0, cue: 'flame', n: 5, gap: .25}],
+         captions: [{from: .2, to: 4.5, voice: 'narrator', tag: null,
+           text: 'Lighthouse keepers lit their whale-oil lamps at sunset and kept them burning all night.'}],
+         dramatized: false, src: '§1 caption table and §4.3 (documented for keepers in general); §4.1 and §11 #17 (the lamp itself is unknown); §11 #18 (show it lit, say nothing of wartime)',
+         newElements: ['N8']},
+
+        {id: 'I2.2', name: 'The great launch is lowered',
+         note: 'The warship lowers her launch, the biggest boat, with a small gun in the bow. Marines climb in and the double-banked oars start.', t: 4.6, dur: 4.6, view: 'world', mix: {from: 1.6, to: 1.8},
+         cam: {from: {x: 640, y: 220, z: 2.2}, to: {x: 640, y: 225, z: 2.6}, at: 0, dur: 4.6, ease: 'linear'},
+         hide: ['gameSisters'],
+         acts: [{at: .3, dur: 2.2, who: 'warship', do: 'hoistOut', boats: [{lane: 1, kind: 'launch'}]},
+                {at: 2.5, dur: .8, who: 'boats', do: 'marinesBoard', kind: 'launch', n: 3},
+                {at: 3.3, who: 'boats', do: 'row', lanes: [1], kind: 'launch', rate: .01, max: .03}],
+         sfx: [{at: .3, cue: 'creak'}, {at: 1.2, cue: 'creak'}, {at: 2.4, cue: 'splash'},
+               {at: 3.3, cue: 'oars', gain: .07, double: true, loop: true}],
+         captions: [{from: .3, to: 4.4, voice: 'narrator', tag: 'Dramatized',
+           text: 'Now the warship lowers her biggest boat: the launch, with a bow gun.'}],
+         dramatized: true, src: '§8.2 (hoisting out); §8.3 (launch, bow carronade, boss name)', newElements: ['N4', 'N9']},
+
+        {id: 'I2.3', name: 'One last try',
+         note: 'Wide at dusk: the last boats pull for the shore. A drum roll leads into the round card.', t: 9.2, dur: 3.4, view: 'world', mix: {from: 1.8, to: 2.0},
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 3.4, ease: 'linear'},
+         hide: [],
+         acts: [{at: 0, who: 'boats', do: 'row', lanes: [0, 1, 2], rate: .01, max: .05}],
+         sfx: [{at: 0, cue: 'drumRoll', dur: 3.2, from: .05, to: .14}],
+         captions: [{from: .2, to: 3.3, voice: 'game', tag: null,
+           text: 'One last try before dark. Play your hearts out!'}],
+         dramatized: true, src: 'a game device: rule 2 for game text ("The game’s structure is invention")', newElements: []},
+      ],
+    },
+
+    /* ---------------- VICTORY EPILOGUE: endRound() after round 3 -> Story.play('epilogue', victory) ---------------- */
+    epilogue: {
+      title: 'Epilogue', length: 37.4, skippable: true,
+      next: 'victory()',
+      enter: {boats: 'keep', lamp: 1, ensureFleeing: {min: 2, add: [{lane: 0, p: .5}, {lane: 2, p: .45}]}},
+      shots: [
+        {id: 'E1', name: 'The barges turn back',
+         note: 'Wide: the barges turn back. The gameplay sisters fade, because in the story they are hidden behind the cedars. The ghost militia glow on the dunes, then fade.', t: 0, dur: 5.0, view: 'world', mix: 2,
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 5.0, ease: 'linear'},
+         hide: [],
+         acts: [{at: 0, dur: .6, who: 'gameSisters', do: 'fadeOut'},
+                {at: 0, who: 'sisters', do: 'place', r: {x: 1142, y: 470}, a: {x: 1164, y: 472}, sc: .5,
+                 pose: 'crouch', inst: 'play', behindCedars: true},
+                {at: 0, dur: 4.0, who: 'militia', do: 'ghosts', count: 'meter', fade: true},
+                {at: 0, dur: 5.0, who: 'boats', do: 'flee', rate: .06}],
+         sfx: [{at: 0, cue: 'fifePhrase', measures: [6, 7], bpm: 116, gain: .1},
+               {at: 0, cue: 'drumBeat', bpm: 116, gain: .1, beats: 8}],
+         captions: [{from: .3, to: 4.9, voice: 'narrator', tag: 'As Rebecca told it',
+           text: 'To the British, it sounds like the militia marching to the shore. The barges turn back.'}],
+         dramatized: false, src: '§1 caption table; §3.3', newElements: []},
+
+        {id: 'E2', name: 'One gun',
+         note: 'Close on the warship: one puff of white smoke from one gunport. The boom arrives 5 seconds later, as if from about a mile away.', t: 5.0, dur: 6.6, view: 'world', mix: 2,
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 215, z: 2.2}, at: 0, dur: 1.4, ease: 'io'},
+         hide: ['gameSisters'],
+         acts: [{at: 0, dur: 6.6, who: 'boats', do: 'flee', rate: .06},
+                {at: .8, who: 'warship', do: 'fireOne', port: {x: -40, y: -21}, boomDelay: 5.0}],
+         sfx: [{at: 5.8, cue: 'cannon'}],
+         captions: [{from: .3, to: 5.3, voice: 'narrator', tag: 'Scituate tradition',
+           text: 'The story goes that a single gun from the ship called the barges back.'}],
+         dramatized: false, src: '§1 caption table; §8.1 (one gun; about 5 s of delay per mile); §11 #10',
+         newElements: ['N10']},
+
+        {id: 'E3', name: 'She makes sail',
+         note: 'The boats reach the ship and fade. Men go aloft, the sails drop and fill, the anchor comes up, and she stands out to sea, growing smaller.', t: 11.6, dur: 6.0, view: 'world', mix: 2,
+         cam: {from: {x: 640, y: 215, z: 2.2}, to: {x: 560, y: 260, z: 1.4}, at: 1.5, dur: 4.5, ease: 'io'},
+         hide: ['gameSisters'],
+         acts: [{at: 0, dur: 1.2, who: 'boats', do: 'fadeAtShip'},
+                {at: 0, dur: 1.0, who: 'warship', do: 'aloft', to: 1},
+                {at: 1.0, dur: 1.5, who: 'warship', do: 'makeSail', to: 1},
+                {at: 1.5, dur: 1.0, who: 'warship', do: 'weigh'},
+                {at: 2.5, dur: 3.5, who: 'warship', do: 'standOut', toX: 360, toY: 249, toScale: .36, toAlpha: .75}],
+         sfx: [{at: .2, cue: 'creak'}, {at: 1.0, cue: 'sails'}, {at: 1.5, cue: 'capstan', dur: 1.0},
+               {at: 2.5, cue: 'wind', gain: .07, fadeIn: 1.0, loop: true}],
+         captions: [{from: .3, to: 4.0, voice: 'narrator', tag: 'Scituate tradition',
+           text: 'Then the warship makes sail and is gone.'}],
+         dramatized: false, src: '§1 caption table; §8.1 (leaving)', newElements: ['N11']},
+
+        {id: 'E4', name: 'Out from the cedars',
+         note: 'Close on the cedars by the lighthouse at dusk, lamp lit. The sisters rise from behind the cedars and step out; Rebecca lowers her fife. A soft, slow fife phrase. The caption is the narrator quoting what Rebecca said about her playing many years later, not a line spoken in this moment.', t: 17.6, dur: 4.4, view: 'world', mix: 2,
+         cam: {from: {x: 1034, y: 410, z: 2.6}, to: {x: 1040, y: 415, z: 2.7}, at: 0, dur: 4.4, ease: 'linear'},
+         hide: ['gameSisters', 'boats', 'warship'],
+         acts: [{at: 0, who: 'lamp', do: 'set', on: 1},
+                {at: 0, who: 'sisters', do: 'place', r: {x: 1142, y: 470}, a: {x: 1164, y: 472}, sc: .5,
+                 pose: 'crouch', inst: 'held', behindCedars: true},
+                {at: .4, dur: .8, who: 'sisters', do: 'stand', dx: -48},
+                {at: 1.4, who: 'rebecca', do: 'lowerFife'}],
+         sfx: [{at: .4, cue: 'fifePhrase', measures: [0, 1], bpm: 84, gain: .06, flat7: true, ringOut: true}],
+         captions: [{from: .3, to: 3.9, voice: 'narrator', tag: 'Rebecca, as quoted in 1878',
+           text: 'Years later, Rebecca said, “‘Yankee Doodle’ was my masterpiece.”'}],
+         dramatized: false, src: '§1 caption table; §3.4 and §10.1 (Harper\'s 1878, quoted secondhand: her old-age remark on the four tunes she could play); §10.1 (optional C-natural turn)', newElements: ['N5']},
+
+        {id: 'E5', name: 'That night: moonrise',
+         note: 'Night, with the warship gone. Stars fade in; a large orange moon, nearly full, rises out of the sea almost straight ahead; the light shines steady, and the two small sisters stand beside it.', fade: 0.5, t: 22.0, dur: 5.4, view: 'world', mix: 3,
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 5.4, ease: 'linear'},
+         slate: 'That night · 1 September 1814, says one lighthouse history',
+         hide: ['gameSisters', 'boats', 'warship'],
+         acts: [{at: 0, who: 'lamp', do: 'set', on: 1},
+                {at: 0, dur: 1.5, who: 'stars', do: 'fadeIn'},
+                {at: .4, dur: 5.0, who: 'moon', do: 'rise', x: 680, y0: 262, y1: 224}],
+         sfx: [{at: 0, cue: 'surf', gain: .07, loop: true}, {at: 0, cue: 'wind', gain: .03, loop: true}],
+         captions: [{from: .3, to: 5.0, voice: 'narrator', tag: null,
+           text: 'If the date is right, a nearly full moon rose out of the sea that night.'}],
+         dramatized: false, src: '§2 (one lighthouse history gives 1 September); §5.6 (1 Sep 1814 moonrise about 7:50 pm LMT at 94°, 95% lit); §5.7 (first stars in the east); §11 #2',
+         newElements: ['N12']},
+
+        {id: 'E6', name: 'Decades later',
+         note: 'A re-created card from the 1870s on cream card stock, with a small Re-created pill.', fade: 0.4, t: 27.4, dur: 5.0, view: 'card1870',
+         slate: 'Scituate · the 1870s',
+         acts: [{at: 0, dur: .8, who: 'card1870', do: 'show'}],
+         sfx: [{at: .2, cue: 'paper'}, {at: .8, cue: 'fifePhrase', measures: [4, 5], bpm: 92, gain: .05}],
+         captions: [{from: .2, to: 4.9, voice: 'narrator', tag: null,
+           text: 'No record of it from 1814 has been found. Decades later, Rebecca told the story herself.'}],
+         dramatized: false, src: 'intro rule 1 ("No British log, report or 1814 newspaper account has been found"); §1 caption table; §11 #1', newElements: ['N13']},
+
+        {id: 'E7', name: 'The American Army of Two',
+         note: 'A gold underline sweeps under AMERICAN ARMY OF TWO; the title The Army of Two fades in; a soft fanfare.', t: 32.4, dur: 5.0, view: 'card1870',
+         acts: [{at: .4, dur: 1.2, who: 'card1870', do: 'underline', line: 'AMERICAN ARMY OF TWO'},
+                {at: 2.8, dur: 1.2, who: 'card1870', do: 'title', text: 'The Army of Two'}],
+         sfx: [{at: 3.6, cue: 'fanfare', notes: [67, 71, 74, 79], gain: .6}],
+         captions: [{from: .3, to: 4.7, voice: 'narrator', tag: null,
+           text: 'In the 1870s, Rebecca signed cards calling herself one of “the American Army of Two.”'}],
+         dramatized: false, src: '§2 (cards, about 1876–77); §3.3 (the name is documented on Rebecca’s cards; coiner unknown); §11 #24', newElements: ['N13']},
+      ],
+    },
+
+    /* ---------------- DEFEAT OUTRO: endRound() with no ship saved -> Story.play('defeat', defeat) ---------------- */
+    defeat: {
+      title: 'Defeat', length: 12.0, skippable: true,
+      next: 'defeat()',
+      enter: {boats: 'keep', lamp: 'keep'},
+      shots: [
+        {id: 'D1', name: 'The harbor burns (game)',
+         note: 'Push in on the burning harbor ships. The gameplay sisters lower their instruments.', t: 0, dur: 4.4, view: 'world', mix: 'keep',
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 'burnt', y: 419, z: 1.6}, at: 0, dur: 2.0, ease: 'io'},
+         hide: [],
+         acts: [{at: 0, who: 'gameSisters', do: 'lower'}],
+         sfx: [{at: 0, cue: 'crackle', gain: .12, loop: true}, {at: .2, cue: 'sourFall'}],
+         captions: [{from: .2, to: 4.2, voice: 'narrator', tag: 'Dramatized',
+           text: 'In this game, the barges reached the beach, and the harbor ships are burning.'}],
+         dramatized: true, src: '§12.4 (defeat is a game outcome)', newElements: []},
+
+        {id: 'D2', name: 'Rebecca’s story',
+         note: 'Pull back to the wide view as the crackle dies down.', t: 4.4, dur: 4.6, view: 'world', mix: 'keep',
+         cam: {from: {x: 'burnt', y: 419, z: 1.6}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 2.5, ease: 'io'},
+         hide: [],
+         acts: [],
+         sfx: [{at: 2.5, cue: 'crackle', to: .04, fade: 2.0}],
+         captions: [{from: .2, to: 4.5, voice: 'narrator', tag: 'As Rebecca told it',
+           text: 'In Rebecca’s story, the barges turned back, and nothing burned that day.'}],
+         dramatized: false, src: '§1; §11 #1 (never "This is exactly what happened"); §12.4 (nothing burned that day)', newElements: []},
+
+        {id: 'D3', name: 'Try again',
+         note: 'The sisters raise their instruments again: a snare tap and two fife notes.', t: 9.0, dur: 3.0, view: 'world', mix: 'keep',
+         cam: {from: {x: 640, y: 305, z: 1}, to: {x: 640, y: 305, z: 1}, at: 0, dur: 3.0, ease: 'linear'},
+         hide: [],
+         acts: [{at: .2, who: 'gameSisters', do: 'raise'}],
+         sfx: [{at: .3, cue: 'snare', gain: .2}, {at: .6, cue: 'fifeNote', midi: 79, dur: .25, gain: .08},
+               {at: .9, cue: 'fifeNote', midi: 83, dur: .5, gain: .08}],
+         captions: [{from: 0, to: 3.0, voice: 'game', tag: null,
+           text: 'Take up the fife and drum, and try again!'}],
+         dramatized: false, src: 'a game prompt (no claim about history)', newElements: []},
+      ],
+    },
+  },
+
+  /* ---------------- Replacement in-game text ---------------- */
+  text: {
+    skip: {touch: 'Tap to skip', keys: 'Press any key to skip', confirmTouch: 'Tap again to skip'},
+
+    title: {
+      h1: 'The Army of Two',
+      sub: 'Scituate Harbor, Massachusetts · 1814',
+      paras: [
+        'British boats have already burned ships in this harbor once. Now a British warship is back, the lighthouse keeper is away in the village, and his daughters <b>Rebecca</b> and <b>Abigail Bates</b> have only a fife and a drum.',
+        'Play <i>Yankee Doodle</i> in time. Every good note makes the British believe more militia (local part-time soldiers) are marching to the shore. Turn back each barge before it lands, or a harbor ship will burn.',
+      ],
+      credit: 'Based on the story Rebecca Bates told, years later, and on Scituate tradition.',
+      truthLink: 'What really happened?',
+      button: 'Sound the Alarm',
+    },
+
+    // Round card: `${n} barges will row for the harbor. ${tip}` then two small lines: `Did you know? ${fact}` and `${note}`.
+    rounds: [
+      {name: 'The Barges Come', sub: 'Afternoon · Scituate Light, September 1814',
+       tip: 'Run to the dune in front of a barge. Your music frightens the boat straight ahead the most.',
+       fact: 'Some tellings say the barges were after two vessels loaded with flour at the wharf.',
+       note: 'In the game there are many barges. In the story there were two.'},
+      {name: 'The Barges Come Again', sub: 'Golden hour · The sun sinks toward the harbor',
+       tip: 'The tune quickens, and extra fife notes join in. Keep your streak going to grow the phantom militia.',
+       fact: 'In 1814 Scituate Light was only three years old, and shorter than it is today.',
+       note: 'This second try is made up for the game.'},
+      {name: 'The Last Barges', sub: 'Dusk · The sky darkens over the sea',
+       tip: 'Last of all comes the warship’s great launch, with a gun in her bow. Run between the dunes and play your hearts out.',
+       fact: 'In 1814 Scituate Light showed one steady light. It did not flash or sweep.',
+       note: 'The dusk attack and the great launch are made up for the game.'},
+    ],
+    roundCard: {kicker: 'Round {r} of 3', count: '{n} barges will row for the harbor.', fact: 'Did you know? {fact}', button: 'Strike Up the Tune'},
+    roundComplete: {kicker: 'Round {r} complete', h2: 'The barges turn back!', button: 'Onward'},
+
+    victory: {
+      h1: 'Huzzah!', sub: 'The barges turn back, and the warship sails away',
+      teaser: 'Two sisters, two barges, one fife and one drum. How much of it is true? Find out.',
+      buttons: {truth: 'What Really Happened?', again: 'Play Again', home: 'Title'},
+    },
+
+    defeat: {
+      h2: 'The harbor burns', sub: 'Too many barges reached the beach',
+      real: 'That is only the game. In the story Rebecca told, the barges turned back, and nothing burned that day.',
+      tip: 'Tip: run to the dune in front of the closest barge. Your music frightens the boat straight ahead far more than the ones down the beach.',
+      buttons: {again: 'Try Again', truth: 'What Really Happened?', home: 'Title'},
+    },
+
+    gazette: {
+      kicker: 'As a newspaper might have told it…',
+      mast: 'The Phantom Gazette',
+      dateline: 'Scituate, September 1814 · An imagined front page · {edition} edition',
+      foot: 'Made up from your game. No 1814 newspaper story about the sisters has ever been found.',
+      heads: {
+        lost: 'Fire in Scituate Harbor',
+        perfect: 'Not One Note Astray! British Barges Turn Back',
+        allSaved: 'Not a Ship Lost at Scituate',
+        boss: 'Great Launch Turns Back at Scituate',
+        won: 'British Barges Routed at Scituate',
+      },
+      lines: {
+        men: 'Officers aboard the British warship put the hidden American force at no fewer than <b>{men} men</b>.',
+        close: 'One barge came within <b>{yards} yards</b> of the beach before its crew lost their nerve.',
+        panic: '<b>{n}</b> {barges} turned back in a panic after seeing comrades flee.',   // {barges}: barge if n is 1
+        huzzah: 'Witnesses report {cheers} rolling over the dunes.',  // {cheers}: a thunderous cheer, or {n} thunderous cheers
+        boss: 'The warship’s great launch was seen pulling hard for home.',
+        landed: '{n} {barges} reached the shore, and {lost} of the town’s ships {were} lost to fire.',  // {were}: was if lost is 1
+        wonEnd: 'Of the musicians responsible, nothing is yet known.',
+        lostEnd: 'Townsfolk say a fife was heard, but the British grew bold.',
+      },
+    },
+
+    truth: {
+      title: 'What Really Happened?',
+      sub: 'The record, the story, and the game',
+      sections: [
+        {h: 'What the records show', items: [
+          'Scituate Light was built in 1811. Simeon Bates was its first keeper.',
+          'In June 1814, during the War of 1812, British boats raided Scituate Harbor. Accounts say they burned or carried off about ten fishing boats and small trading ships.',
+          'Rebecca Bates was 21 in September 1814. Her sister Abigail was about 16.',
+        ]},
+        {h: 'The story Rebecca told, years later', items: [
+          'In September 1814, as the story is usually told, a British warship anchored off the harbor and lowered two barges (long rowing boats).',
+          'Their father, the keeper, was away in the village.',
+          'Rebecca and Abigail took up a fife and a drum the soldiers had left. They hid behind a line of cedars, out of sight of anyone on the water, and played “Yankee Doodle.”',
+          'The British took the music for militia on the march, and the barges turned back.',
+          'In most tellings, Rebecca played the fife and Abigail the drum.',
+        ]},
+        {h: 'What later tellings add', items: [
+          'Soldiers had been guarding the light, but that day they were gone.',
+          'Some tellings say the sisters hid behind the lighthouse, or behind the sand hills of Cedar Point.',
+          'The story goes that a gun from the ship called the barges back, and she sailed away.',
+          'Some tellings say the barges were after two vessels loaded with flour.',
+        ]},
+        {h: 'A mystery', items: [
+          'Rebecca remembered the ship as HMS <i>La Hogue</i>, a 74-gun warship. But records show <i>La Hogue</i> leaving Halifax, Nova Scotia, for England on 22 August 1814 and reaching Portsmouth, England, on 20 September. In early September she was crossing the Atlantic. Either the ship or the date is wrong, and no record says which.',
+        ]},
+        {h: 'What the game made up', items: [
+          'The many barges (the story has two) and the three rounds.',
+          'The game’s afternoon-to-dusk rounds are made up for play.',
+          'The great launch, the ghostly militia, the Grand Huzzah, the shouts from the boats and the newspaper.',
+          'In the game you can see the sisters on the dunes. In the story they stayed out of sight.',
+          'The burning ships when you lose. In Rebecca’s story, nothing burned that day.',
+          'Captions marked “Dramatized” show things no source records.',
+        ]},
+        {h: 'Scituate then and now', items: [
+          'About 3,000 people lived in Scituate, which then included today’s Norwell. They fished, traded along the coast, built ships and farmed. The British blockade (warships stopping ships from sailing in or out) and the raids hurt the fishing badly.',
+          'No record of the story from 1814 has been found. Years later, Rebecca told it herself, to writers and visitors.',
+          'In the 1870s she sold signed cards, reportedly for about 10 cents each. On them she called herself one of “the American Army of Two.”',
+          'No medal or pension for the sisters has ever been found.',
+          'Rebecca died in 1881 and Abigail in 1886. Both are buried in Union Cemetery, Scituate Harbor.',
+          'In 1827 about 15 feet of brick were added to the tower, so it is taller today. The light was restored and relit in 2024.',
+          'Scituate Light still stands on Cedar Point, in the care of the Scituate Historical Society, which opens the tower on some open-house days. The keeper’s house is a private home.',
+        ]},
+      ],
+      sources: 'Sources: Rebecca Bates’s account in “Along the South Shore,” <i>Harper’s New Monthly Magazine</i>, June 1878; Charles Barnard, “Rebecca the Drummer,” <i>St. Nicholas</i>, 1874; Mary Emerson Walbach, <i>Boston Herald</i>, 1914, and <i>Old Scituate</i>, 1921; Scituate Historical Society; U.S. Coast Guard and U.S. Lighthouse Society histories of Scituate Light; <i>Vital Records of Scituate</i>.',
+      credits: 'History notes compiled for this game from the sources above. The pictures and music are made in code; the pictures are illustrations, not records.',
+      buttons: {back: 'Back', again: 'Play Again'},
+    },
+
+    pops: {
+      bossSpawn: 'The great launch, with her bow gun!',
+      bossFlee: 'The launch turns back!',
+      flee: ['Retreat!', 'Back water!', 'Pull for the ship!'],
+      firstFlee: 'Militia! A whole regiment of them!',
+      landed: 'They have landed!',
+    },
+
+    readmeLines: {
+      rounds: 'There are three rounds: afternoon, golden hour, then dusk with the lighthouse lit. Each round has a faster tempo and more barges, and round 3 ends with the warship’s great launch, a tougher boss with a gun in her bow (she never fires it).',
+      gazette: 'Each game ends with an imagined front page from *The Phantom Gazette*, written from what happened in your game.',
+      story: 'Short, skippable cutscenes tell the story Rebecca Bates told years later, and what later Scituate tellings added, with small tags that say which is which. A *What Really Happened?* card sorts out what is recorded, what is only told, and what the game made up.',
+    },
+    readme: 'A fife-and-drum rhythm game set at Scituate Light in 1814, during the War of 1812. You play Rebecca and Abigail Bates, two of the lighthouse keeper’s daughters. Barges full of British sailors and marines row in from a warship anchored offshore. Play *Yankee Doodle* in time and the British come to believe a whole militia is hiding in the cedars.',
+  },
+};
+if (typeof module === 'object' && module.exports) module.exports = STORY;

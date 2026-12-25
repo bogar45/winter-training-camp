@@ -1,6 +1,7 @@
 'use strict';
-/* The Army of Two: scene drawing */
-// Per-frame visual-only state (flags, gulls, wakes...). Called from update() every frame, in every mode.
+/* The Army of Two: scene drawing: palettes, sky, sea, fog, glows, particles, the 2D light. Owner: W2 (land, light and
+   sky). palette(), Art.light, Art.tone, Art.ftAt, Art.shadowXform, Art.contactShadow, drawParticles() and the particle types are contracts (aot/contracts.md B.3, B.6). */
+// Per-step visual-only state (flags, gulls, wakes...). Called from update() every step, in every mode.
 function sceneUpdate(dt) {}
 const CLOUDS = Array.from({length: 9}, (_, i) => ({x: hash(i) * 1500 - 100, y: 40 + hash(i + 9) * 140, s: .6 + hash(i + 3) * .9, v: 4 + hash(i + 5) * 8,
   puffs: Array.from({length: 6}, (_, k) => ({dx: (k - 2.5) * 34 + hash(i * 7 + k) * 20, dy: -hash(i * 3 + k) * 26, r: 30 + hash(i * 5 + k) * 26}))}));
@@ -29,10 +30,43 @@ const CX = W / 2, CY = HW_Y / 2;
 const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 
 function palette() {
-  const a = Math.floor(S.mix), b = Math.min(2, a + 1), t = S.mix - a, A1 = PALETTES[a], B1 = PALETTES[b], o = {};
+  const a = Math.floor(S.mix), b = Math.min(PALETTES.length - 1, a + 1), t = S.mix - a, A1 = PALETTES[a], B1 = PALETTES[b], o = {};
   for (const k in A1) o[k] = typeof A1[k] === 'number' ? lerp(A1[k], B1[k], t) : mix(A1[k], B1[k], t);
   return o;
 }
+// Art.light(P): the light for the 2D art, the LIGHT states (palettes.js) blended at S.mix with smoothstep, memoized at
+// 1/64 of mix (it allocates only when that changes). P is accepted for art-spec compatibility and not read. Fields are
+// LIGHT's, plus mix (the quantized mix) and sunLine (art-spec 2.6: the fraction of each object's height still in
+// sunlight: 1 until mix 1.3, 0 from mix 1.6). Angles blend linearly.
+const LIGHT_NOW = Object.assign({mix: -1, sunLine: 1}, LIGHT[0]);
+Art.light = function (P) {
+  const q = Math.round(clamp(S.mix, 0, LIGHT.length - 1) * 64) / 64;
+  if (q === LIGHT_NOW.mix) return LIGHT_NOW;
+  const a = Math.min(LIGHT.length - 2, Math.floor(q)), f0 = q - a, f = f0 * f0 * (3 - 2 * f0), A = LIGHT[a], B = LIGHT[a + 1];
+  for (const k in A) LIGHT_NOW[k] = typeof A[k] === 'number' ? lerp(A[k], B[k], f) : mix(A[k], B[k], f);
+  LIGHT_NOW.mix = q; LIGHT_NOW.sunLine = 1 - clamp((q - 1.3) / .3, 0, 1);
+  return LIGHT_NOW;
+};
+// Art.tone(name, n): a material colour (TONES) lit for the current state: n is 0..1 (0 in shade, 1 in full key) or a
+// facet 'lit' | 'shade' | 'R' | 'F' | 'L' (art-spec 2.4). Stub: the base colour, unlit.
+Art.tone = function (name, n) { return TONES[name] || '#ff00ff'; };
+// Art.ftAt(y): pixels per foot at ground line y (art-spec 1.1): 2.6 at the point and house, 5.0 from the back dune down.
+Art.ftAt = function (y) { return y <= 456 ? 2.6 : y >= 526 ? 5 : 2.6 + (y - 456) / 70 * 2.4; };
+// Art.shadowXform(c, y0, h, k): shears c so that a silhouette drawn standing on ground line y0 (height h, world units)
+// becomes its cast shadow (art-spec 2.5); k is the ground foreshortening there (.08 at the point, .12 beach, .25 back
+// dune, .45 the heroes). Returns false, changing nothing, when the light casts no shadows (dusk, night).
+Art.shadowXform = function (c, y0, h, k) {
+  const L = Art.light(); if (L.cast < .5 || h <= 0) return false;
+  const r = L.castRel * Math.PI / 180, dx = -h * L.castL * Math.sin(r), dy = -h * L.castL * Math.cos(r) * k;
+  c.translate(0, y0); c.transform(1, 0, -dx / h, -dy / h, 0, 0); c.translate(0, -y0);
+  return true;
+};
+// Art.contactShadow(c, x, y, w, a): the soft ellipse under feet or a keel at (x, y), w the object's width, a 0..1.
+// Stub: a plain ellipse (W2 makes it a cached sprite).
+Art.contactShadow = function (c, x, y, w, a = 1) {
+  const L = Art.light(); c.fillStyle = rgba(L.shadow, L.shadowA * a);
+  c.beginPath(); c.ellipse(x, y, w * .3, w * .075, 0, 0, Math.PI * 2); c.fill();
+};
 function drawSky(c, P, t) {
   let g = c.createLinearGradient(0, 0, 0, HORIZON);
   g.addColorStop(0, P.skyTop); g.addColorStop(.62, P.skyMid); g.addColorStop(1, P.skyLow);
@@ -164,7 +198,7 @@ function drawRings(c) {
 function drawParticles(c, layer) {
   for (const p of S.parts) {
     const a = clamp(p.life / p.max, 0, 1);
-    const L = p.type === 'spark' ? 'front' : (p.type === 'note' || p.type === 'ember' || p.type === 'mist' || p.type === 'hat') ? 'mid' : 'back';
+    const L = p.type === 'spark' ? 'front' : (p.type === 'note' || p.type === 'ember' || p.type === 'mist' || p.type === 'hat' || p.type === 'dust') ? 'mid' : 'back';
     if (L !== layer) continue;
     if (p.type === 'ember') { c.fillStyle = rgba(p.c, a); c.beginPath(); c.arc(p.x + Math.sin(p.life * 5 + p.ph) * 4, p.y, p.size, 0, Math.PI * 2); c.fill(); continue; }
     if (p.type === 'hat') { c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = a; c.fillStyle = '#111'; c.beginPath(); c.ellipse(0, 0, p.size, p.size * .45, 0, Math.PI, Math.PI * 2); c.fill(); c.fillStyle = '#d9ad4a'; c.fillRect(-1, -p.size * .38, 2, 2); c.restore(); continue; }
@@ -176,6 +210,7 @@ function drawParticles(c, layer) {
       c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, p.size, 0, Math.PI * 2); c.fill();
     }
     else if (p.type === 'flash') { c.fillStyle = `rgba(255,240,180,${a})`; c.beginPath(); c.arc(p.x, p.y, p.size, 0, Math.PI * 2); c.fill(); }
+    else if (p.type === 'dust') { c.fillStyle = rgba(p.c, a * .5); c.beginPath(); c.arc(p.x, p.y, p.size, 0, Math.PI * 2); c.fill(); }
     else if (p.type === 'foam') { c.fillStyle = `rgba(255,255,255,${a * .5})`; c.fillRect(p.x, p.y, p.size * 3, Math.max(1, p.size * .6)); }
     else if (p.type === 'splash' || p.type === 'spark') { c.fillStyle = p.type === 'spark' ? rgba(p.c, a) : `rgba(255,255,255,${a})`; c.beginPath(); c.arc(p.x, p.y, p.size * (p.type === 'spark' ? a : 1), 0, Math.PI * 2); c.fill(); }
     else if (p.type === 'note') { c.fillStyle = rgba(p.c, a); c.font = `${p.size}px Georgia`; c.textAlign = 'center'; c.fillText(p.g, p.x + Math.sin(p.life * 6) * 6, p.y); }

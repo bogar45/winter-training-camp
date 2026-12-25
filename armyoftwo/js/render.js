@@ -1,53 +1,76 @@
 'use strict';
-/* The Army of Two: the frame renderer (scene layers, camera, colour grade, HUD) */
+/* The Army of Two: the render pipeline. Owner: W5 (render pipeline).
+   The layer list (art-spec 4.8 numbering, plus the story hooks marked s) and the Story hooks are contracts:
+   aot/contracts.md B.5. World layers 1-20 are drawn inside the camera transform (world units); layers 21-26 in screen
+   space (1280 x 720). A layer whose hide key Story.hides() returns true for is skipped. */
 function render(t) {
   const P = palette(); S.P = P;
+  Art.cache.tick();
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = '#0d1626'; cx.fillRect(0, 0, cv.width, cv.height);
   const sh = S.shake > 0 ? (Math.random() - .5) * S.shake : 0;
   cx.setTransform(view.s * view.dpr, 0, 0, view.s * view.dpr, view.ox + sh, view.oy + sh * .6);
   cx.save(); cx.beginPath(); cx.rect(0, 0, W, H); cx.clip();
-  // the painted scene, seen through a gently moving camera
   cx.save();
   const z = S.cam.z, hx = CX / z, hy = CY / z;
   const fx = clamp(S.cam.x, hx, W - hx), fy = clamp(S.cam.y, hy, HW_Y - hy);
+  if (S.camView) { S.camView.fx = fx; S.camView.fy = fy; S.camView.z = z; } else S.camView = {fx, fy, z};
   cx.translate(CX, CY); cx.scale(z, z); cx.translate(-fx, -fy);
-  if (!SkySea.draw(cx, P, t, {x: fx, y: fy, z})) { drawSky(cx, P, t); drawSea(cx, P, t); }
-  drawSkyExtras(cx, P, t);
-  drawFrigateReflection(cx, P, t);
-  drawFrigate(cx, P, t);
-  Story.drawLayer(cx, P, t, 'sea');
-  const boats = S.boats.slice().sort((a, b) => a.p - b.p);
-  for (const b of boats) if (b.p < .82) drawBoat(cx, P, b, t);
-  drawParticles(cx, 'back');
-  drawFog(cx, P, t);
-  for (const s of S.schooners) drawSchooner(cx, P, s, t);
-  for (const b of boats) if (b.p >= .82) drawBoat(cx, P, b, t);
-  drawFireGlow(cx, t);
-  drawShore(cx, P, t);
-  drawLighthouse(cx, P, t);
-  Story.drawLayer(cx, P, t, 'shore');
-  drawBackDune(cx, P, t);
-  drawRings(cx);
-  if (S.mode !== 'story') { drawSister(cx, S.sisX - 32, 616, 0, t); drawSister(cx, S.sisX + 34, 619, 1, t + .3); }
-  drawFrontDune(cx, P, t);
-  if (P.dusk > .6) drawFireflies(cx, P, t);
-  drawParticles(cx, 'mid');
-  Story.drawLayer(cx, P, t, 'front');
-  drawPops(cx);
+  const sv = Story.view();
+  if (sv !== 'world') Story.drawView(cx, P, t, sv);       // a full-card view (map, chapter, card1870) replaces 1-20
+  else renderWorld(cx, P, t, fx, fy, z);
   cx.restore();
-  // colour grade: warm tint, landing flash, sepia vignette
-  if (P.dusk > 0) { cx.fillStyle = rgba(P.tint, .07 * P.dusk); cx.fillRect(0, 0, W, HW_Y); }
-  if (S.flash > 0) { cx.fillStyle = `rgba(255,110,40,${S.flash * .4})`; cx.fillRect(0, 0, W, HW_Y); }
-  const vg = cx.createRadialGradient(W / 2, H * .42, H * .3, W / 2, H * .42, H * .95);
-  vg.addColorStop(0, 'rgba(60,35,10,0)'); vg.addColorStop(.7, 'rgba(60,35,10,.12)'); vg.addColorStop(1, 'rgba(40,20,6,.55)');
-  cx.fillStyle = vg; cx.fillRect(0, 0, W, HW_Y);
-  drawHighway(cx, t);
-  drawParticles(cx, 'front');
-  // paper grain over everything painted
-  if (!paperPat) paperPat = cx.createPattern(PAPER, 'repeat');
+  // 21: grade (dusk tint, landing flash, vignette) over the scene area; a scene's own grade may replace it
+  if (!Story.hides('grade')) {
+    if (P.dusk > 0) { cx.fillStyle = rgba(P.tint, .07 * P.dusk); cx.fillRect(0, 0, W, HW_Y); }
+    if (S.flash > 0) { cx.fillStyle = `rgba(255,110,40,${S.flash * .4})`; cx.fillRect(0, 0, W, HW_Y); }
+    const vg = cx.createRadialGradient(W / 2, H * .42, H * .3, W / 2, H * .42, H * .95);
+    vg.addColorStop(0, 'rgba(60,35,10,0)'); vg.addColorStop(.7, 'rgba(60,35,10,.12)'); vg.addColorStop(1, 'rgba(40,20,6,.55)');
+    cx.fillStyle = vg; cx.fillRect(0, 0, W, HW_Y);
+  }
+  Story.drawPost(cx, P, t);                                // 21s: scene post pass over 0..W x 0..HW_Y (sepia, fades, iris)
+  if (!Story.hides('highway')) drawHighway(cx, t);         // 22
+  if (!Story.hides('particles')) drawParticles(cx, 'front'); // 23
+  if (!paperPat) paperPat = cx.createPattern(PAPER, 'repeat');   // 24: paper grain over the whole W x H
   cx.save(); cx.globalCompositeOperation = 'multiply'; cx.globalAlpha = .6; cx.fillStyle = paperPat; cx.fillRect(0, 0, W, H); cx.restore();
-  drawHUD(cx, t);
-  Story.drawOverlay(cx, t);
+  if (!Story.hides('hud')) drawHUD(cx, t);                 // 25 (drawHUD itself draws only in play and between)
+  Story.drawOverlay(cx, t);                                // 26: captions, bottom bar, labels, skip hint (screen space)
   cx.restore();
+}
+
+// World layers 1-20, inside the camera transform. (fx, fy, z) is the clamped camera of this frame.
+function renderWorld(c, P, t, fx, fy, z) {
+  if (!SkySea.draw(c, P, t, {x: fx, y: fy, z})) { drawSky(c, P, t); drawSea(c, P, t); }   // 1, 2
+  if (!Story.hides('birds')) drawSkyExtras(c, P, t);                                       // 2b: gulls, far headland
+  if (!Story.hides('warship')) { drawWarshipReflection(c, P, t); drawWarship(c, P, t); }   // 3, 4
+  Story.drawLayer(c, P, t, 'sea');                                                         // 4s
+  const boats = Story.hides('boats') ? [] : S.boats.slice().sort((a, b) => a.p - b.p);
+  for (const b of boats) if (b.p < .82) drawBoat(c, P, t, b);                              // 5: far boats
+  if (!Story.hides('particles')) drawParticles(c, 'back');                                 // 6
+  if (!Story.hides('fog')) drawFog(c, P, t);                                               // 7
+  drawPoint(c, P, t);                                                                      // 7a
+  if (LAND_EARLY) drawLand(c, P, t);                                                       // 7b-7d
+  if (!Story.hides('schooners')) for (const s of S.schooners) drawHarborVessel(c, P, t, s); // 8
+  Story.drawLayer(c, P, t, 'harbor');                                                      // 8s
+  for (const b of boats) if (b.p >= .82) drawBoat(c, P, t, b);                             // 9: near boats
+  drawFireGlow(c, t);                                                                      // 10
+  drawShore(c, P, t);                                                                      // 11
+  if (!LAND_EARLY) drawLand(c, P, t);                                                      // 12 (today's place)
+  Story.drawLayer(c, P, t, 'dune');                                                        // 13
+  drawBackDune(c, P, t);                                                                   // 14
+  if (!Story.hides('militia')) drawMilitia(c, P, t);                                       // 14m
+  Story.drawLayer(c, P, t, 'ridge');                                                       // 14s
+  if (!Story.hides('rings')) drawRings(c);                                                 // 15
+  if (!Story.hides('gameSisters')) drawGameSisters(c, P, t);                               // 16
+  drawFrontDune(c, P, t);                                                                  // 17
+  if (P.dusk > .6 && !Story.hides('fireflies')) drawFireflies(c, P, t);                    // 18
+  if (!Story.hides('particles')) drawParticles(c, 'mid');                                  // 19
+  Story.drawLayer(c, P, t, 'front');                                                       // 19s
+  if (!Story.hides('pops')) drawPops(c);                                                   // 20
+}
+// The tower, the house and the story actors standing at the house (layers 7b, 7c, 7d), wherever LAND_EARLY puts them.
+function drawLand(c, P, t) {
+  drawLighthouse(c, P, t, S.lamp);                                                         // 7b
+  drawHouse(c, P, t, S.house);                                                             // 7c
+  Story.drawLayer(c, P, t, 'point');                                                       // 7d
 }

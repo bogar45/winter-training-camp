@@ -1,5 +1,5 @@
 'use strict';
-/* The Army of Two: loop */
+/* The Army of Two: the frame loop and resize. Owner: W5 (render pipeline). See aot/contracts.md B.1 and B.5. */
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
@@ -9,9 +9,9 @@ function resize() {
 addEventListener('resize', resize); resize();
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
-  if (!S.paused) update(dt);
-  lastFramePerf = performance.now();
+  const dt = clockDt((now - last) / 1000, now); last = now;
+  if (!S.paused) stepGame(dt);
+  lastFramePerf = performance.now(); lastFrameTs = now;
   render(S.clock);
   requestAnimationFrame(frame);
 }

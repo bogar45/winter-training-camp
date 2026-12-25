@@ -1,5 +1,7 @@
 'use strict';
-/* The Army of Two: figures: the Bates sisters, the phantom militia, portraits */
+/* The Army of Two: figures: the Bates sisters, the phantom militia, portraits, story figures and props.
+   Owner: W3 (figures). drawFigure, drawSister, drawCameo, drawGameSisters, drawMilitia, the props, Art.figH and
+   peopleUpdate are contracts (aot/contracts.md B.4). The stubs draw today's figures; other types are placeholders. */
 const MILITIA = [60, 128, 190, 440, 488, 540, 790, 838, 880, 1135, 1180, 1215, 1255, 240, 700, 1040];
 function drawMilitiaman(c, x, y, a, i, t) {
   c.save(); c.globalAlpha = a * .8; c.translate(x, y);
@@ -25,8 +27,11 @@ function drawMilitiaman(c, x, y, a, i, t) {
   c.restore();
 }
 
-function drawSister(c, x, y, who, t, sc = 1.6) {
-  const P = S.P;
+// A Bates sister. name 'rebecca' | 'abigail'; o = {x, y (feet), sc = 1.6 (the 62-unit figure's scale: 1.6 in play),
+// pose, face, ph, lean, squash, after, hit, wrap} (art-spec 4.5; the stub reads x, y and sc).
+function drawSister(c, P, t, name, o) {
+  const x = o.x, y = o.y, sc = o.sc != null ? o.sc : 1.6, who = name === 'abigail' ? 1 : 0;
+  P = P || S.P;
   c.save(); c.translate(x, y); c.scale(sc, sc);
   const run = S.running > 0 && S.mode === 'play' ? Math.abs(Math.sin(t * 18)) * 4 : 0;
   c.translate(0, -run - (sc > 1 ? beatPulse() * 2 : 0));
@@ -90,17 +95,26 @@ function drawSister(c, x, y, who, t, sc = 1.6) {
   c.restore();
 }
 
-function drawCameo(c, x, y, t) {
-  c.save(); c.beginPath(); c.ellipse(x, y, 26, 24, 0, 0, Math.PI * 2); c.clip();
-  const g = c.createLinearGradient(0, y - 24, 0, y + 24); g.addColorStop(0, S.P.skyMid); g.addColorStop(1, S.P.dune);
+// The HUD portrait (screen space): an oval of half-width r at (x, y). who: null = both sisters, or 'rebecca' |
+// 'abigail' (the stub always draws both). t: the animation clock.
+function drawCameo(c, x, y, r, P, who, t) {
+  const ry = r * 12 / 13;
+  c.save(); c.beginPath(); c.ellipse(x, y, r, ry, 0, 0, Math.PI * 2); c.clip();
+  const g = c.createLinearGradient(0, y - ry, 0, y + ry); g.addColorStop(0, P.skyMid); g.addColorStop(1, P.dune);
   c.fillStyle = g; c.fillRect(x - 30, y - 30, 60, 60);
-  drawSister(c, x - 10, y + 52, 0, t, .78); drawSister(c, x + 11, y + 54, 1, t + .3, .78);
+  drawSister(c, P, t, 'rebecca', {x: x - 10, y: y + 52, sc: .78}); drawSister(c, P, t + .3, 'abigail', {x: x + 11, y: y + 54, sc: .78});
   c.restore();
-  c.strokeStyle = '#8a6418'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(x, y, 26, 24, 0, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = '#8a6418'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(x, y, r, ry, 0, 0, Math.PI * 2); c.stroke();
 }
 
-// The phantom militia among the cedars: more appear as the meter fills.
-function drawMilitia(c, P, t) {
+// The phantom militia among the cedars: more appear as the meter fills (render layer 14m, hidden in scenes).
+// With o = {xs: [world x, ...], alpha = 1}: a scene's own ghosts at those places on the back dune (militia.ghosts).
+function drawMilitia(c, P, t, o) {
+  if (o) {
+    const a = o.alpha != null ? o.alpha : 1; if (a <= 0) return;
+    (o.xs || []).forEach((mx, i) => drawMilitiaman(c, mx, backDuneY(mx) + 6 + Math.sin(t * 2 + i) * .8, a, i, t));
+    return;
+  }
   const count = S.huzzahT > 0 ? MILITIA.length : Math.round(S.meter / 100 * MILITIA.length);
   for (let i = 0; i < MILITIA.length; i++) {
     const tgt = i < count ? 1 : 0;
@@ -110,4 +124,77 @@ function drawMilitia(c, P, t) {
     const mx = MILITIA[i], my = backDuneY(mx) + 6 + Math.sin(t * 2 + i) * .8 - beatPulse() * (i % 2 ? 2.5 : 1.5);
     drawMilitiaman(c, mx, my, a, i, t);
   }
+}
+
+// Per-step hook, called from update() in every mode (after sceneUpdate). Stub: nothing to do (F1 moves the militia
+// fade-in, S.militiaA, here from drawMilitia).
+function peopleUpdate(dt) {}
+
+// The two gameplay sisters at the dunes (render layer 16), drawn from S.sisX, S.sisters, S.lean, S.runPhase.
+const GS_R = {x: 0, y: 616}, GS_A = {x: 0, y: 619};
+function drawGameSisters(c, P, t) {
+  const g = S.sisters; if (g.alpha <= 0) return;
+  if (g.alpha < 1) { c.save(); c.globalAlpha *= g.alpha; }
+  GS_R.x = S.sisX - 32; GS_A.x = S.sisX + 34;
+  drawSister(c, P, t, 'rebecca', GS_R); drawSister(c, P, t + .3, 'abigail', GS_A);
+  if (g.alpha < 1) c.restore();
+}
+
+// Standing heights in feet (art-spec 1.12). Art.figH(type, y): a figure's standing height in world px at ground line y.
+const FIG_FT = {rebecca: 5.25, abigail: 5.05, mother: 5.1, seaman: 5.5, cox: 5.5, marine: 5.7, lieutenant: 5.7,
+  midshipman: 4.9, militia: 5.6, militiaCap: 5.6, militiaOfficer: 5.6};
+Art.figH = function (type, y) { return Art.ftAt(y) * (FIG_FT[type] || 5.5); };
+// The figure API (art-spec 4.5): one small person, feet at (f.x, f.y), world space. f = {type, x, y, h (standing
+// height px; null = Art.figH(type, y)), face (1 faces screen right, -1 left), view ('front' | 'back' | 'side'), pose,
+// ph (0..1 cycle phase), seed, alpha, ghost (0..1, the militia treatment), sepia (0..1, for figures on cards), hold,
+// look (-1..1), wrap}. Types and poses: contracts.md B.4. Stub: the sisters and militia are today's drawings scaled to
+// h; other types are placeholder pills; ghost and sepia are not shown yet.
+const FIG_COAT = {mother: '#3a3a44', seaman: '#1f2a44', cox: '#1f2a44', marine: '#b3261e', lieutenant: '#19213a', midshipman: '#19213a'};
+const FIG_SIS = {x: 0, y: 0, sc: 1};
+function drawFigure(c, P, t, f) {
+  const a = f.alpha != null ? f.alpha : 1; if (a <= 0) return;
+  const x = f.x, y = f.y, h = f.h != null ? f.h : Art.figH(f.type, y);
+  c.save();
+  if (f.face === -1) { c.translate(x, 0); c.scale(-1, 1); c.translate(-x, 0); }
+  if (f.type.startsWith('militia')) {
+    const k = h / 46; c.translate(x, y); c.scale(k, k); c.translate(-x, -y);
+    drawMilitiaman(c, x, y, a, f.seed || 0, t);
+  } else if (f.type === 'rebecca' || f.type === 'abigail') {
+    if (a < 1) c.globalAlpha *= a;
+    FIG_SIS.x = x; FIG_SIS.y = y; FIG_SIS.sc = h / 62; drawSister(c, P, t, f.type, FIG_SIS);
+  } else {
+    if (a < 1) c.globalAlpha *= a;
+    const w = h * .26;
+    c.fillStyle = FIG_COAT[f.type] || '#3a3a3a'; rr(c, x - w / 2, y - h * .82, w, h * .82, w / 2); c.fill();
+    c.fillStyle = '#e8c3a0'; c.beginPath(); c.arc(x, y - h * .9, h * .09, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+}
+
+// Props (art-spec 4.6; narrative N6), world space. Fife and spyglass: (x, y) is the centre, len the length, ang the
+// angle (0 = level), ext 0..1 the spyglass draw tube. Drum: (x, y) the bottom centre, d the diameter, tilt (radians),
+// beat 0..1 bounces the sticks. Bench: (x, y) the ground under the seat's centre, len its length. Stubs: plain shapes.
+function drawFife(c, P, x, y, len = 4.2, ang = 0) {
+  c.save(); c.translate(x, y); c.rotate(ang);
+  c.fillStyle = '#d8b878'; c.fillRect(-len / 2, -len * .06, len, len * .12);
+  c.fillStyle = '#b8913a'; c.fillRect(-len / 2, -len * .06, len * .1, len * .12); c.fillRect(len * .4, -len * .06, len * .1, len * .12);
+  c.restore();
+}
+function drawDrum(c, P, x, y, d = 4, tilt = 0, beat = 0) {
+  c.save(); c.translate(x, y); c.rotate(tilt);
+  c.fillStyle = '#2f5a55'; c.fillRect(-d / 2, -d, d, d);
+  c.fillStyle = '#8e2a22'; c.fillRect(-d / 2, -d, d, d * .14); c.fillRect(-d / 2, -d * .14, d, d * .14);
+  c.fillStyle = '#e9dfc8'; c.beginPath(); c.ellipse(0, -d, d / 2, d * .15, 0, 0, Math.PI * 2); c.fill();
+  c.restore();
+}
+function drawSpyglass(c, P, x, y, len = 6, ang = 0, ext = 1) {
+  c.save(); c.translate(x, y); c.rotate(ang);
+  const l1 = len * (.55 + .45 * ext);
+  c.fillStyle = '#2a2420'; c.fillRect(-len / 2, -len * .07, len * .55, len * .14);
+  c.fillStyle = '#b8913a'; c.fillRect(-len / 2 + len * .55, -len * .05, l1 - len * .55, len * .1);
+  c.restore();
+}
+function drawBench(c, P, x, y, len = 11) {
+  c.fillStyle = '#7a6a55'; c.fillRect(x - len / 2, y - len * .14, len, len * .14);
+  c.fillRect(x - len * .42, y - len * .1, len * .08, len * .1); c.fillRect(x + len * .34, y - len * .1, len * .08, len * .1);
 }
