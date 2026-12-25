@@ -1,6 +1,8 @@
 'use strict';
 /* The Army of Two: constants: the world's geometry, difficulty and rounds, the tune. Owner: W6 (story, text and
-   screens) for the words in ROUNDS; the numbers are shared contracts (aot/contracts.md B.13): change none without a request. */
+   screens) for the words; the numbers are shared contracts (aot/contracts.md A.1, B.13): change none without a request.
+   The words of ROUNDS (name, sub, tip, fact, note) equal STORY.text.rounds (story-data.js, narrative 3.2) exactly;
+   hud.js reads ROUNDS[S.round].name. config.js loads before story-data.js, so they are literals here. */
 const W = 1280, H = 720;
 const HORIZON = 250, BEACH = 488;
 const LANES = [270, 620, 950];
@@ -14,12 +16,18 @@ const DIFFS = {
 };
 
 const ROUNDS = [
-  {name: "The Barges Come", sub: "An afternoon in September, 1814", bpm: 92, boats: 4, interval: 9, travel: 27,
-   tip: "Stay close to the barge you want to frighten. Your music carries best to the boat right in front of you."},
-  {name: "The Second Landing", sub: "The sun sinks toward the harbor", bpm: 104, boats: 6, interval: 7, travel: 23,
-   tip: "The tune quickens! Extra fife notes join in. Keep your streak going to grow the phantom militia."},
-  {name: "La Hogue's Last Try", sub: "Sunset over Scituate Light", bpm: 116, boats: 9, interval: 5.2, travel: 19,
-   tip: "Every barge the frigate has left is coming at once. Run between the dunes and play your hearts out."}
+  {name: "The Barges Come", sub: "Afternoon · Scituate Light, September 1814", bpm: 92, boats: 4, interval: 9, travel: 27,
+   tip: "Run to the dune in front of a barge. Your music frightens the boat straight ahead the most.",
+   fact: "Some tellings say the barges were after two vessels loaded with flour at the wharf.",
+   note: "In the game there are many barges. In the story there were two."},
+  {name: "The Barges Come Again", sub: "Golden hour · The sun sinks toward the harbor", bpm: 104, boats: 6, interval: 7, travel: 23,
+   tip: "The tune quickens, and extra fife notes join in. Keep your streak going to grow the phantom militia.",
+   fact: "In 1814 Scituate Light was only three years old, and shorter than it is today.",
+   note: "This second try is made up for the game."},
+  {name: "The Last Barges", sub: "Dusk · The sky darkens over the sea", bpm: 116, boats: 9, interval: 5.2, travel: 19,
+   tip: "Last of all comes the warship’s great launch, with a gun in her bow. Run between the dunes and play your hearts out.",
+   fact: "In 1814 Scituate Light showed one steady light. It did not flash or sweep.",
+   note: "The dusk attack and the great launch are made up for the game."}
 ];
 
 
