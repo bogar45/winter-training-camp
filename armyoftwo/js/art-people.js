@@ -464,7 +464,10 @@ function fgOutfit(type, seed) {
       O.hat = FIG_MIL_HAT[s]; O.hatM = s & 2 ? FM.feltBrn : FM.feltBlk; O.top = FIG_MIL_TOP[s]; O.topM = FM[FIG_MIL_COAT[s]];
       O.vestM = s & 1 ? FM.vestDk : FM.vestTan; O.shirtM = FM.shirtW; O.neckM = s & 2 ? FM.neckBlk : FM.white;
       O.low = s & 1 ? 0 : 1; O.lowM = s & 1 ? FM.milDrab : FM.breechBf; O.legM = s & 1 ? -1 : (s & 2 ? FM.black : FM.white); O.buttonM = FM.brass;
-      if (type === 'militiaCap') { O.hat = FH_CAP; O.hatM = FM.feltBlk; O.top = FT_JACKET; O.topM = FM.milSlate; O.belts = 1; }
+      if (type === 'militiaCap') {                                    // slate jacket, drab trousers: never blue-and-buff (art-spec 1.12)
+        O.hat = FH_CAP; O.hatM = FM.feltBlk; O.top = FT_JACKET; O.topM = FM.milSlate; O.belts = 1;
+        O.vestM = FM.vestDk; O.low = 0; O.lowM = FM.milDrab; O.legM = -1;
+      }
       else if (type === 'militiaOfficer') { O.hat = FH_CHAPEAU; O.hatM = FM.feltBlk; O.top = FT_LONG; O.topM = FM.coatDk; O.sash = 1; O.vestM = FM.white; O.low = 1; O.lowM = FM.white; O.legM = FM.black; }
       break;
     }
