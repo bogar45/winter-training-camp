@@ -6,7 +6,8 @@
    labels, the three panels. Text that changes (score, counts, the meter line) is repainted only when it changes, the
    cameo at 12 Hz. The note heads are sprites too, drawn at each note's sub-pixel x so they glide evenly. Live each
    frame: the beat lines (two paths), the targets, the hit pops, the meter bar, the count-in. These caches are screen
-   furniture, not Art.cache entries; render.js counts their bytes into Art.cache's limit (RENDER_ST.bytes). */
+   furniture, not Art.cache entries; render.js counts their bytes into Art.cache's limit (RENDER_ST.cacheBytes(), set
+   as Art.cache.ext every frame). */
 
 // The canvas the HUD draws on: device px per screen unit, the whole-pixel origin, the frame's whole-pixel shake, and
 // the screen transform in use (render() sets them every frame; drawn without render(), they follow view).

@@ -121,7 +121,7 @@ function overlayTile() {
   for (let i = 0; i < N * N; i++) {   // a light ground with darker hollows between the bumps of the tooth
     const t = tooth[i];
     hs ^= hs << 13; hs ^= hs >>> 17; hs ^= hs << 5;
-    d[i] = .008 + .075 * t * t + .012 * ((hs >>> 0) / 4294967296) + .11 * (1 - fib[i * 4] / 255);
+    d[i] = .004 + .07 * t * t + .01 * ((hs >>> 0) / 4294967296) + .11 * (1 - fib[i * 4] / 255);
   }
   // the broad mottling, over the whole 1280 x 720 picture (lattices of 28 and 90 px)
   const lattice = L => {
@@ -150,7 +150,7 @@ function overlayRows(j, y1) {
     const v = (y + .5 - hh) / hh, vv = v * v, row = (y % N) * N, vr = vig && y < vy1;
     for (let x = 0, i = y * W * 4; x < W; x++, i += 4) {
       const a1 = i1[x], a2 = i2[x];
-      const gr = tile[row + (x % N)] + .028 * (r1[a1] + (r1[a1 + 1] - r1[a1]) * w1[x]) + .03 * (r2[a2] + (r2[a2 + 1] - r2[a2]) * w2[x]);
+      const gr = tile[row + (x % N)] + .022 * (r1[a1] + (r1[a1 + 1] - r1[a1]) * w1[x]) + .024 * (r2[a2] + (r2[a2 + 1] - r2[a2]) * w2[x]);
       let a = gr;
       if (vr) {
         const q = (uu[x] + vv) * .5;
@@ -310,8 +310,8 @@ function render(t) {
   for (let L = 22; L <= 26; L++) {
     try {
       if (L === 22) { if (!noStrip) drawHighway(ui, t); }                          // 22
-      else if (L === 23) { if (!Story.hides('particles')) drawFront(ui); }        // 23
-      else if (L === 24) { if (GOVERNOR.q !== 'low') drawPaper(ui, !grade ? 'grain' : noStrip ? 'full' : 'strip'); }   // 24
+      else if (L === 23) { if (!Story.hides('particles')) drawFront(ui, !noStrip); }   // 23
+      else if (L === 24) { if (GOVERNOR.q !== 'low') drawPaper(ui, !grade ? 'grain' : noStrip ? 'full' : 'strip', !noStrip); }   // 24
       else if (L === 25) { if (!Story.hides('hud')) drawHUD(ui, t); }             // 25 (drawHUD itself draws only in play and between)
       else Story.drawOverlay(ui, t);                                                // 26: captions, bottom bar, labels, skip hint
     } catch (e) { renderFault(e); unwindCtx(ui); if (ui !== cx) unwindCtx(cx); uiClip(ui); }
@@ -326,21 +326,26 @@ function worldClip(c) { const F = RENDER_ST.fr; c.save(); c.beginPath(); c.rect(
 function worldCamera(c) { const F = RENDER_ST.fr; c.save(); c.translate(CX, CY); c.scale(F.z, F.z); c.translate(-F.fx, -F.fy); }
 function worldRecover(c, e, cam) { renderFault(e); unwindCtx(c); worldClip(c); if (cam) worldCamera(c); }
 function uiClip(c) { const H2 = HUD_RES, s = H2.s; c.save(); c.beginPath(); c.rect(H2.tx, H2.ty, Math.ceil(W * s - 1e-6), Math.ceil(H * s - 1e-6)); c.clip(); c.setTransform(s, 0, 0, s, H2.tx, H2.ty); }
-// 23: the front particles. With the stacked canvas, those over the scene go on the world canvas (so the paper overlay,
-// 24, lies over them as at full resolution) and those over the strip on the stacked canvas, above the strip.
-function drawFront(ui) {
+// 23: the front particles. With the stacked canvas, those over the scene go on the world canvas, so the paper (24)
+// lies over them as it does at full resolution, and those over the strip go on the stacked canvas, above the strip.
+// Without the strip the whole frame is scene, so all of them go on the world canvas. Each canvas is clipped to its
+// part, so a spark is drawn on both and clipped away on one (a y band in drawParticles, asked of W2, would make it one).
+function drawFront(ui, strip) {
   if (ui === cx) { drawParticles(cx, 'front'); return; }
   const F = RENDER_ST.fr;
-  cx.save(); cx.setTransform(F.k, 0, 0, F.k, F.tx, F.ty); cx.beginPath(); cx.rect(0, 0, W, HW_Y); cx.clip(); drawParticles(cx, 'front'); cx.restore();
-  ui.save(); ui.beginPath(); ui.rect(0, HW_Y, W, H - HW_Y); ui.clip(); drawParticles(ui, 'front'); ui.restore();
+  cx.save(); cx.setTransform(F.k, 0, 0, F.k, F.tx, F.ty); cx.beginPath(); cx.rect(0, 0, W, strip ? HW_Y : H); cx.clip();
+  drawParticles(cx, 'front'); cx.restore();
+  if (strip) { ui.save(); ui.beginPath(); ui.rect(0, HW_Y, W, H - HW_Y); ui.clip(); drawParticles(ui, 'front'); ui.restore(); }
 }
-// 24: paper grain and vignette in one multiply pass. With the stacked full-resolution canvas the world's part goes under
-// everything on it (on #c) and the strip's part over the strip (on the stacked canvas, where the strip is opaque).
-function drawPaper(ui, kind) {
+// 24: paper grain and vignette in one multiply pass. With the stacked full-resolution canvas the scene's part goes on
+// the world canvas, under everything on the stacked one, and the strip's part over the strip on the stacked canvas,
+// where the strip is opaque. Without the strip (story shots) all of it goes on the world canvas: a multiply onto the
+// stacked canvas's transparent pixels would paint the paper itself.
+function drawPaper(ui, kind, strip) {
   const ov = overlayFor(kind), F = RENDER_ST.fr;
   if (ui === cx) { ui.globalCompositeOperation = 'multiply'; ui.drawImage(ov, 0, 0, W, H); ui.globalCompositeOperation = 'source-over'; return; }
   cx.setTransform(F.k, 0, 0, F.k, F.tx, F.ty); cx.globalCompositeOperation = 'multiply';
-  if (kind === 'full') cx.drawImage(ov, 0, 0, W, H);
+  if (!strip) cx.drawImage(ov, 0, 0, W, H);
   else {
     cx.drawImage(ov, 0, 0, W, HW_Y, 0, 0, W, HW_Y);
     ui.globalCompositeOperation = 'multiply'; ui.drawImage(ov, 0, HW_Y, W, H - HW_Y, 0, HW_Y, W, H - HW_Y); ui.globalCompositeOperation = 'source-over';
