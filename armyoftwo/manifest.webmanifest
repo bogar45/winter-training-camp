@@ -4,7 +4,6 @@
   "description": "A fife-and-drum rhythm game set at Scituate Light in 1814, during the War of 1812.",
   "lang": "en-US",
   "dir": "ltr",
-  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
@@ -14,6 +13,7 @@
   "categories": ["games", "education"],
   "icons": [
     {"src": "icon-180.png", "sizes": "180x180", "type": "image/png"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ]
 }

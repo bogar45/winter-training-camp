@@ -2,53 +2,189 @@
 /* The Army of Two: the cards (title, round, round complete, victory, defeat, "What Really Happened?", pause) and the
    Story wiring. Owner: W6 (story, text and screens). See aot/contracts.md:
    - B.9, the wiring: title -> prologue -> round 1; after round r's card, interlude r + 1; the epilogue before the
-     victory card, the defeat scene before the defeat card; roundIntro(r) sets S.mixTarget; the AudioContext is
-     suspended while the page is hidden during a scene; the prologue's "seen" flag (armyoftwo.seenPrologue).
+     victory card, the defeat scene before the defeat card; roundIntro(r) sets S.mixTarget. A hidden page pauses play
+     (below); during a scene the director suspends and resumes the AudioContext itself (story.js). The director also
+     writes the prologue's "seen" flag (armyoftwo.seenPrologue) when the prologue plays to its end; the title reads it.
    - B.10, input: cards are DOM buttons in #overlay; a button is blurred after its click (K1); Enter or Space presses
-     the card's first .btn (input.js), or the button that has the keyboard focus (here).
+     the card's first .btn (input.js), or the button that has the keyboard focus (here). This file's cards ignore
+     presses for a moment after they appear, so keys mashed in play or in a scene never dismiss a card unseen. Arrows,
+     Page Up/Down, Home and End scroll a card's text; on the "What Really Happened?" card Space and Enter turn the page
+     first, and Enter presses Back only at the end.
    - B.12, the settings button; B.13, the words: every narrative string comes from STORY.text (story-data.js); the
-     pause card, the how-to, the stat labels and the gazette's small plural words are this file's own.
-   The layout lives in index.html's CSS (R10: it never depends on which serif face loads). touchUI() is in view.js. */
+     pause card, the how-to, the stat labels and the gazette's small words are this file's own, and so is the title's
+     "Straight to Round 1" link until STORY.text.title.skip holds it.
+   The layout lives in index.html's CSS (R10: it never depends on which serif face loads). Screens.fit() places each
+   card in the game rectangle: below the HUD panels and above the music strip when it fits there (B.8: view, Layout,
+   safeInsets() and touchUI() are view.js's). */
 const overlay = document.getElementById('overlay'), card = document.getElementById('card');
-const SEEN_KEY = 'armyoftwo.seenPrologue';
-// A STORY.text template with {name} placeholders filled from o (placeholders without a value stay as they are).
-const fillIn = (s, o) => s.replace(/\{(\w+)\}/g, (m, k) => (k in o ? o[k] : m));
-// How far the music strip reaches up from the bottom of the window, in CSS px (the title keeps it free for the warm-up).
-function stripPx() { const s = Math.min(innerWidth / W, innerHeight / H); return Math.max(0, Math.round(innerHeight - ((innerHeight - H * s) / 2 + HW_Y * s))); }
-// The body of a card fades out at its foot while there is more to scroll to.
-function moreHint() { const bd = card.querySelector('.bd'); card.classList.toggle('more', !!bd && bd.scrollHeight - bd.scrollTop - bd.clientHeight > 4); }
 
-// Shows a card. actions maps each data-act to its function. kind (optional, this file's cards): 'title' | 'round' |
-// 'done' | 'end' | 'truth' | 'pause', which lays the card out as a scrolling body (.bd) above a row of buttons (.ft).
-function show(html, actions, kind) {
-  overlay.className = kind ? 'k-' + kind : '';
-  overlay.style.setProperty('--strip', stripPx() + 'px');
-  document.documentElement.classList.toggle('rm', !!Settings.get('reducedMotion'));
-  card.className = kind ? 'card k k-' + kind : 'card';
-  card.innerHTML = html; card.scrollTop = 0;
+// This file's helpers (contracts.md F.5: members, not new top-level names).
+const Screens = {
+  GUARD_MS: 450,         // this file's cards ignore presses this long after they appear (the fade-in takes .35 s)
+  GUARD_PLAY_MS: 700,    // the round-complete card follows live play, where Space is the Grand Huzzah key
+  MIN_TALL: 360,         // CSS px: a card that cannot fit between the HUD and the strip covers the strip, not the HUD,
+                         // when that leaves it at least this tall
+  LINE: 48,              // CSS px scrolled by an arrow key
+  shownAt: 0, guard: 0, fitTimer: 0,
+  SEEN_KEY: 'armyoftwo.seenPrologue',
+  NUM: ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'],
+
+  // A STORY.text template with {name} placeholders filled from o (placeholders without a value stay as they are).
+  fill: (s, o) => s.replace(/\{(\w+)\}/g, (m, k) => (k in o ? o[k] : m)),
+  // Small counts in words, for young readers ("Three barges reached the shore"); cap capitalizes a sentence's start.
+  word(n, cap) { const w = Screens.NUM[n] || n.toLocaleString(); return cap ? w[0].toUpperCase() + w.slice(1) : w; },
+  saved: () => S.schooners.filter(s => !s.burnt).length,
+  newGame() { resetGame(); roundIntro(0); },               // Play Again, Try Again: replays skip the prologue (narrative 1.5)
+  diffName: () => (DIFFS[S.diff] || DIFFS.recruit).name,
+  bestLine: () => S.best ? `Best score as ${Screens.diffName()}: ${S.best.toLocaleString()}` : '',
+  quiet(p) { if (p && p.catch) p.catch(() => {}); },        // suspend() and resume() may reject; never log
+  reduced: () => !!Settings.get('reducedMotion'),
+
+  // The game rectangle in CSS px (contracts.md B.8: device px = (screen * s) * dpr + (ox, oy)).
+  rect() {
+    const d = view.dpr || 1, s = view.s > 0 ? view.s : Math.min(innerWidth / W, innerHeight / H);
+    return {x: view.ox / d, y: view.oy / d, s};
+  },
+  // Places the card. Its box spans the window (less the safe areas) left to right, and the game rectangle top to bottom
+  // (an iPad's letterbox bands stay clear). It takes the first of these boxes that holds the card's natural height:
+  // between the HUD panels (drawn in play and between) and the music strip, centered; from the HUD down to the game's
+  // foot, at the top; the whole height, at the top. A card taller than all of them scrolls inside its box: the second
+  // box when that is tall enough (MIN_TALL), else the whole height (phones). The title card always keeps the strip free
+  // for the warm-up, and sits at the top of its box so the beach shows below it; where a phone's letterbox bars hold the
+  // fife and drum pads (view.js, Layout.pads), it stays between them too, so the pads play the warm-up as well.
+  fit() {
+    if (overlay.classList.contains('hide')) return;
+    const g = Screens.rect(), I = safeInsets(), vh = innerHeight, os = overlay.style;
+    const t0 = Math.max(10, I.t + 6, g.y + 6), b0 = Math.max(t0 + 1, Math.min(vh - Math.max(10, I.b + 6), g.y + H * g.s - 6));
+    const hud = S.mode === 'play' || S.mode === 'between';
+    const hudFoot = Math.max(Layout.left.y + Layout.left.h, Layout.right.y + Layout.right.h) + 6;
+    const top = Math.min(b0 - 1, Math.max(t0, g.y + (hud ? hudFoot : 10) * g.s));
+    const strip = Math.max(top + 1, Math.min(b0, g.y + HW_Y * g.s - 8));
+    const title = card.classList.contains('k-title'), pads = title && Layout.pads;
+    os.setProperty('--ol', Math.max(12, I.l + 6, pads ? g.x : 0) + 'px');
+    os.setProperty('--or', Math.max(12, I.r + 6, pads ? innerWidth - g.x - W * g.s : 0) + 'px');
+    // the card's natural height: measured with no height limit, in the same width
+    os.setProperty('--ot', t0 + 'px'); os.setProperty('--ob', (vh - b0) + 'px');
+    card.style.maxHeight = 'none';
+    const need = card.offsetHeight;
+    card.style.maxHeight = '';
+    let box;
+    if (title || need <= strip - top) box = [top, strip];
+    else if (need <= b0 - top || b0 - top >= Screens.MIN_TALL) box = [top, b0];
+    else box = [t0, b0];
+    overlay.classList.toggle('at-top', box[1] !== strip);
+    os.setProperty('--ot', box[0] + 'px'); os.setProperty('--ob', (vh - box[1]) + 'px');
+    Screens.more();
+  },
+  // The view is resized by main.js's own listener, after this file's (it may wait up to a quarter second for a frame):
+  // fit at once, and again once the view has surely changed.
+  refit() { setTimeout(Screens.fit, 0); clearTimeout(Screens.fitTimer); Screens.fitTimer = setTimeout(Screens.fit, 400); },
+  // The element that scrolls the card's text: .bd, or the gazette's column in the wide victory and defeat spread.
+  scroller() {
+    for (const el of card.querySelectorAll('.bd, .rp')) {
+      const o = getComputedStyle(el).overflowY;
+      if ((o === 'auto' || o === 'scroll') && el.clientHeight > 0) return el;
+    }
+    return null;
+  },
+  // While there is more text below, the scroller fades at its foot and a small chevron shows; when it has scrolled,
+  // it fades at its head too.
+  more() {
+    const sc = Screens.scroller(), chip = card.querySelector('.morechip');
+    for (const el of card.querySelectorAll('.sc')) if (el !== sc) el.classList.remove('sc');
+    const more = !!sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight > 4;
+    if (sc) sc.classList.add('sc');
+    card.classList.toggle('more', more);
+    card.classList.toggle('top', !!sc && sc.scrollTop > 2);
+    if (!chip) return;
+    if (more) {
+      const r = sc.getBoundingClientRect(), c = card.getBoundingClientRect();
+      chip.style.left = Math.round(r.left - c.left + r.width / 2) + 'px';
+      chip.style.top = Math.round(r.bottom - c.top - 28) + 'px';
+    }
+    chip.classList.toggle('on', more);
+  },
+  // Quit asks first: one stray tap must not throw a game away. Keep Playing (the first button) is what Enter and Space
+  // press.
+  quit() {
+    show(`<div class="bd"><h2>Leave this game?</h2><div class="sub">Your score for this game will be lost.</div></div>
+      <div class="ft"><button class="btn big" data-act="go">Keep Playing</button><button class="btn ghost" data-act="home">Quit</button></div>`,
+      {go: togglePause, home: () => { S.paused = false; titleScreen(); }}, 'pause');
+  },
+  page(dy) { const sc = Screens.scroller(); if (sc) sc.scrollBy({top: dy, behavior: Screens.reduced() ? 'auto' : 'smooth'}); },
+  atEnd(sc) { return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2; },
+
+  // The difficulty pills change in place, so the card keeps its scroll position on a small screen.
+  setDiff(k) {
+    S.diff = k; store.set('armyoftwo.diff', k); S.best = store.get(bestKey(), 0);
+    card.querySelectorAll('.pill').forEach(b => { const on = b.dataset.act === 'd_' + k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    const bl = card.querySelector('.best'); if (bl) bl.textContent = Screens.bestLine();
+  },
+};
+
+// Shows a card. actions maps each data-act to its function (called with no arguments). kind (optional, this file's
+// cards): 'title' | 'round' | 'done' | 'end' | 'truth' | 'pause', which lays the card out as a scrolling body (.bd)
+// above a row of buttons (.ft) and guards it against presses in its first moment; a second word adds a variant
+// ('round wide'). focus (optional): a selector for the element that takes the keyboard focus; by default the card's
+// heading takes it (tabindex -1: screen readers announce the card, and Enter and Space still press the first .btn).
+function show(html, actions, kind, focus) {
+  const k = kind ? kind.split(' ')[0] : '';
+  overlay.className = k ? 'k-' + k : '';
+  document.documentElement.classList.toggle('rm', Screens.reduced());
+  card.className = kind ? 'card k ' + kind.split(' ').map(w => 'k-' + w).join(' ') : 'card';
+  card.innerHTML = html + (kind ? '<div class="morechip" aria-hidden="true"></div>' : '');
+  card.scrollTop = 0;
+  Screens.shownAt = performance.now();
+  Screens.guard = !kind ? 0 : k === 'done' ? Screens.GUARD_PLAY_MS : Screens.GUARD_MS;
   const h = card.querySelector('h1, h2');
-  if (h) { h.id = 'card-h'; card.setAttribute('aria-labelledby', 'card-h'); } else card.removeAttribute('aria-labelledby');
-  card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', e => {
+  if (h) { h.id = 'card-h'; h.tabIndex = -1; card.setAttribute('aria-labelledby', 'card-h'); } else card.removeAttribute('aria-labelledby');
+  card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
     b.blur();                                             // K1: a focused button must never take a later Space or Enter
     if (overlay.classList.contains('hide')) return;       // a second click while the card fades out does nothing
+    if (performance.now() - Screens.shownAt < Screens.guard) return;   // a press left over from play or a scene
     initAudio();
-    const f = actions && actions[b.dataset.act]; if (f) f(e);
+    const f = actions && actions[b.dataset.act]; if (f) f();
   }));
-  const bd = card.querySelector('.bd'); if (bd) bd.addEventListener('scroll', moreHint, {passive: true});
-  moreHint();
+  const chip = card.querySelector('.morechip');
+  if (chip) chip.addEventListener('click', () => { const sc = Screens.scroller(); if (sc) Screens.page(sc.clientHeight * .85); });
+  Screens.fit();
+  const f = (focus && card.querySelector(focus)) || h;
+  if (f) f.focus({preventScroll: true});
 }
 function hide() {
   overlay.classList.add('hide');
   const a = document.activeElement; if (a && a !== document.body && card.contains(a)) a.blur();
 }
-// The button that has the keyboard focus (Tab) answers Enter and Space itself; with no focus, input.js presses the
-// card's first .btn. Repeats never press twice.
+// The button that has the keyboard focus (Tab) answers Enter and Space itself; with no button focused, input.js presses
+// the card's first .btn. Repeats never press twice.
 card.addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  const t = e.target;
-  if (t && t !== card && t.matches && t.matches('button, [data-act]')) { e.stopPropagation(); if (e.repeat) e.preventDefault(); }
+  if (e.target !== card && e.target.closest('button, [data-act]')) { e.stopPropagation(); if (e.repeat) e.preventDefault(); }
 });
-addEventListener('resize', () => { overlay.style.setProperty('--strip', stripPx() + 'px'); moreHint(); });
+// Keys that scroll a card's text. They run before input.js's (document before window), so Space and Enter on the
+// "What Really Happened?" card turn the page instead of pressing Back; at the end Enter goes on to input.js (Back).
+document.addEventListener('keydown', e => {
+  if (overlay.classList.contains('hide') || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT') return;
+  if (S.mode === 'calibrate' || (S.mode === 'story' && Story.active)) return;   // those keys are input.js's
+  const sc = Screens.scroller(); if (!sc) return;
+  const truth = card.classList.contains('k-truth'), pg = Math.max(Screens.LINE, sc.clientHeight * .85);
+  let dy = null;
+  switch (e.code) {
+    case 'ArrowDown': dy = Screens.LINE; break;
+    case 'ArrowUp': dy = -Screens.LINE; break;
+    case 'PageDown': dy = pg; break;
+    case 'PageUp': dy = -pg; break;
+    case 'Home': dy = -sc.scrollHeight; break;
+    case 'End': dy = sc.scrollHeight; break;
+    case 'Space': if (truth) dy = e.shiftKey ? -pg : pg; break;
+    case 'Enter': if (truth && !Screens.atEnd(sc)) dy = pg; break;
+  }
+  if (dy === null) return;
+  e.preventDefault(); e.stopPropagation();
+  if (dy) Screens.page(dy);
+});
+card.addEventListener('scroll', () => Screens.more(), {capture: true, passive: true});   // scroll events do not bubble
+addEventListener('resize', Screens.refit); addEventListener('orientationchange', Screens.refit);
 
 function howTo() {
   return touchUI()
@@ -57,70 +193,50 @@ function howTo() {
 }
 const bestKey = () => 'armyoftwo.best.' + S.diff;
 function saveBest() { S.best = store.get(bestKey(), 0); if (S.score > S.best) { S.best = S.score; store.set(bestKey(), S.best); return true; } return false; }
-const bestLine = () => S.best ? `Best score as ${DIFFS[S.diff].name}: ${S.best.toLocaleString()}` : '';
 
 // The title state (contracts.md B.1): coming back from a game (any mode but 'title') starts a fresh one with the
-// camera at rest; always the afternoon palette and no mist.
+// camera at rest; always the afternoon palette and no mist. The card: the masthead with the source line and the
+// "What really happened?" link, the story in two columns, the warm-up line, then the difficulty and the button.
 function titleScreen() {
+  if (!DIFFS[S.diff]) S.diff = 'recruit';                 // a stored value from another version
   if (S.mode !== 'title') { resetGame(); S.cam = {x: W / 2, y: HW_Y / 2, z: 1}; S.focus = null; }
   S.mode = 'title'; S.mix = 0; S.fog = 0; S.best = store.get(bestKey(), 0);
   S.boats = [{lane: 0, p: .35, fear: .2, st: 'demo', t: 0, shiver: 0, ph: 1, alpha: 1}, {lane: 2, p: .6, fear: .5, st: 'demo', t: 0, shiver: 0, ph: 2, alpha: 1}];
-  const T = STORY.text.title, seen = !!store.get(SEEN_KEY, false);
+  const T = STORY.text.title, seen = !!store.get(Screens.SEEN_KEY, false), touch = touchUI();
   show(`<div class="bd">
-      <div class="mast"><h1>${T.h1}</h1><div class="sub">${T.sub}</div><div class="rule"></div></div>
-      <div class="cols">
-        <div class="col">
-          <p class="lede">${T.paras[0]}</p>
-          ${T.paras.slice(1).map(p => `<p>${p}</p>`).join('')}
-          <p class="credit">${T.credit}</p>
-          <button class="link truthlink" data-act="truth">${T.truthLink}</button>
-        </div>
-        <div class="col">
-          ${howTo()}
-          <p class="warm">Warm up first: ${touchUI() ? 'tap the music rows below' : 'press <kbd>F</kbd> and <kbd>J</kbd>'} to play the tune.</p>
-          <div class="diff" role="group" aria-label="Difficulty">${Object.entries(DIFFS).map(([k, d]) => `<button class="pill${S.diff === k ? ' on' : ''}" data-act="d_${k}" aria-pressed="${S.diff === k}">${d.name}<small>${d.blurb}</small></button>`).join('')}</div>
-          <p class="best">${bestLine()}</p>
-        </div>
+      <div class="mast"><h1>${T.h1}</h1><div class="sub">${T.sub}</div><div class="rule"></div>
+        <p class="credit">${T.credit} <button class="link" data-act="truth">${T.truthLink}</button></p></div>
+      <div class="cols even">
+        <div class="col"><p class="lede">${T.paras[0]}</p></div>
+        <div class="col">${T.paras.slice(1).map(p => `<p>${p}</p>`).join('')}</div>
       </div>
+      <p class="warm">Warm up first: ${touch ? 'tap the music rows below' : 'press <kbd>F</kbd> and <kbd>J</kbd>'} to play the tune.<span class="best">${Screens.bestLine()}</span></p>
     </div>
     <div class="ft">
+      <div class="diff" role="group" aria-label="Difficulty">${Object.entries(DIFFS).map(([k, d]) => `<button class="pill${S.diff === k ? ' on' : ''}" data-act="d_${k}" aria-pressed="${S.diff === k}">${d.name}<small>${d.blurb}</small></button>`).join('')}</div>
       <button class="btn big" data-act="go">${T.button}</button>
+      ${seen ? `<button class="link" data-act="skip">${T.skip || 'Straight to Round 1'}</button>` : ''}
       ${Settings.titleButton()}
-      ${seen ? '<button class="link" data-act="skip">Straight to Round 1</button>' : ''}
     </div>`,
-    {go: () => { resetGame(); playPrologue(); },
-     skip: () => { resetGame(); roundIntro(0); },
+    {go: () => { resetGame(); Story.play('prologue', () => roundIntro(0)); },
+     skip: Screens.newGame,
      truth: () => truthCard(titleScreen, false),
      settings: () => Settings.open(titleScreen),
-     d_recruit: () => setDiff('recruit'), d_veteran: () => setDiff('veteran')}, 'title');
-}
-// The difficulty pills change in place, so the card keeps its scroll position on a small screen.
-function setDiff(k) {
-  S.diff = k; store.set('armyoftwo.diff', k); S.best = store.get(bestKey(), 0);
-  card.querySelectorAll('.pill').forEach(b => { const on = b.dataset.act === 'd_' + k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  const bl = card.querySelector('.best'); if (bl) bl.textContent = bestLine();
-}
-// The prologue, then round 1. A full viewing (not skipped) sets the seen flag: later visits offer "Straight to Round 1"
-// on the title, and the director may show its skip hint at full strength from the start (narrative 2.9).
-function playPrologue() {
-  const t0 = S.clock;
-  Story.play('prologue', () => {
-    const sc = Story.scenes.prologue, len = sc ? sc.len : 0;
-    if (len > 0 && S.clock - t0 >= len / (Story.rate || 1) - .25) store.set(SEEN_KEY, true);
-    roundIntro(0);
-  });
+     d_recruit: () => Screens.setDiff('recruit'), d_veteran: () => Screens.setDiff('veteran')}, 'title');
 }
 
 function roundIntro(r) {
   S.mode = 'between'; S.round = r; S.e8 = 60 / ROUNDS[r].bpm / 2; S.mixTarget = r;   // R5: blend toward r behind the card
   if (r === 0) S.boats = [];
-  const R = STORY.text.rounds[r], RC = STORY.text.roundCard, first = r === 0;
-  const pips = [0, 1, 2].map(i => `<i class="${i <= r ? 'on' : ''}"></i>`).join('');
-  const words = `<p>${fillIn(RC.count, {n: totalBoats(r)})} ${R.tip}</p>
-      <p class="fact">${fillIn(RC.fact, {fact: `<span>${R.fact}</span>`}).replace(/^([^<]*?)\s*<span>/, '<b>$1</b> <span>')}</p>
-      <p class="gnote">${R.note}</p>`;
+  const R = STORY.text.rounds[r], RC = STORY.text.roundCard, first = r === 0, last = r === ROUNDS.length - 1;
+  const pips = ROUNDS.map((x, i) => `<i class="${i <= r ? 'on' : ''}"></i>`).join('');
+  const [lead, tail] = RC.fact.split('{fact}');            // 'Did you know? {fact}': the lead words in small capitals
+  // the count is of barges: round 3's last boat is the great launch, which its tip names on its own
+  const words = `<div class="words"><p class="tipline">${Screens.fill(RC.count, {n: Screens.word(totalBoats(r) - (last ? 1 : 0), true)})} ${R.tip}</p>
+      <p class="fact"><b>${lead.trim()}</b> ${R.fact}${tail || ''}</p>
+      <p class="gnote">${R.note}</p></div>`;
   show(`<div class="bd">
-      <div class="kick">${fillIn(RC.kicker, {r: r + 1})}<span class="pips" aria-hidden="true">${pips}</span></div>
+      <div class="kick">${Screens.fill(RC.kicker, {r: r + 1})}<span class="pips" aria-hidden="true">${pips}</span></div>
       <h2>${R.name}</h2><div class="sub">${R.sub}</div>
       <div class="rule"></div>
       ${first ? `<div class="cols"><div class="col">${words}</div><div class="col">${howTo()}</div></div>` : words}
@@ -130,22 +246,22 @@ function roundIntro(r) {
 }
 function endRound() {
   S.notes = []; S.ni = 0;
-  const saved = S.schooners.filter(s => !s.burnt).length;
+  const saved = Screens.saved();
   if (saved === 0) { Story.play('defeat', defeat); return; }
   const bonus = saved * 1500;
   S.score += bonus;
   S.mode = 'between';
-  const st = S.stats, last = S.round === 2, tune = Settings.autoTune();
+  const st = S.stats, last = S.round === ROUNDS.length - 1, tune = Settings.autoTune();
   if (last) { Story.play('epilogue', victory); return; }      // above the fanfare: the epilogue's own music leads
   if (A) fanfare(A.currentTime + .1, [67, 71, 74, 79]);
   const RC = STORY.text.roundComplete, r = S.round;
   show(`<div class="bd">
-      <div class="kick">${fillIn(RC.kicker, {r: r + 1})}</div>
+      <div class="kick">${Screens.fill(RC.kicker, {r: r + 1})}</div>
       <h2>${RC.h2}</h2>
       <div class="rule"></div>
       <div class="stats">
         <div class="stat"><div class="n">${st.repelled}</div><div class="l">barges turned back</div></div>
-        <div class="stat"><div class="n">${saved}/3</div><div class="l">harbor ships saved (+${bonus.toLocaleString()})</div></div>
+        <div class="stat"><div class="n">${saved}/${S.schooners.length}</div><div class="l">harbor ships saved (+${bonus.toLocaleString()})</div></div>
         <div class="stat"><div class="n">${S.maxCombo}</div><div class="l">longest streak</div></div>
         <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">score</div></div>
       </div>${tune ? `<p class="small">${tune}</p>` : ''}
@@ -156,100 +272,91 @@ function endRound() {
 
 // The Phantom Gazette (narrative 3.5): a front page made up from the game, and plainly marked as imagined.
 function gazette(won) {
-  const G = STORY.text.gazette, st = S.stats, saved = S.schooners.filter(s => !s.burnt).length, lost = 3 - saved;
+  const G = STORY.text.gazette, st = S.stats, saved = Screens.saved(), lost = S.schooners.length - saved, word = Screens.word;
   const yards = Math.max(5, Math.round((1 - st.closest) * 400)), barges = n => n === 1 ? 'barge' : 'barges';
-  const head = !won ? G.heads.lost : saved === 3 && st.miss === 0 && st.perfect + st.good > 0 ? G.heads.perfect : saved === 3 ? G.heads.allSaved : st.boss ? G.heads.boss : G.heads.won;
-  const L = [fillIn(G.lines.men, {men: Math.max(st.maxMen, 10).toLocaleString()})];
-  if (st.closest > .6) L.push(fillIn(G.lines.close, {yards}));
-  if (st.panic) L.push(fillIn(G.lines.panic, {n: st.panic, barges: barges(st.panic)}));
-  if (st.huzzahs) L.push(fillIn(G.lines.huzzah, {cheers: st.huzzahs === 1 ? 'a thunderous cheer' : st.huzzahs + ' thunderous cheers'}));
+  const head = !won ? G.heads.lost : saved === S.schooners.length && st.miss === 0 && st.perfect + st.good > 0 ? G.heads.perfect : saved === S.schooners.length ? G.heads.allSaved : st.boss ? G.heads.boss : G.heads.won;
+  const L = [Screens.fill(G.lines.men, {men: Math.max(st.maxMen, 10).toLocaleString()})];
+  if (st.closest > .6) L.push(Screens.fill(G.lines.close, {yards}));
+  if (st.panic) L.push(Screens.fill(G.lines.panic, {n: word(st.panic, true), barges: barges(st.panic)}));
+  if (st.huzzahs) L.push(Screens.fill(G.lines.huzzah, {cheers: st.huzzahs === 1 ? 'a thunderous cheer' : word(st.huzzahs) + ' thunderous cheers'}));
   if (st.boss) L.push(G.lines.boss);
-  if (st.landed) L.push(fillIn(G.lines.landed, {n: st.landed, barges: barges(st.landed), lost, were: lost === 1 ? 'was' : 'were'}));
+  if (st.landed) L.push(Screens.fill(G.lines.landed, {n: word(st.landed, true), barges: barges(st.landed), lost: word(lost), were: lost === 1 ? 'was' : 'were'}));
   L.push(won ? G.lines.wonEnd : G.lines.lostEnd);
-  const date = fillIn(G.dateline, {edition: DIFFS[S.diff].name}).split(' · ').map(s => `<span>${s}</span>`).join('');
+  const date = Screens.fill(G.dateline, {edition: Screens.diffName()}).split(' · ').map(s => `<span>${s}</span>`).join('');
   return `<div class="gz"><p class="gkick">${G.kicker}</p><div class="mast">${G.mast}</div><div class="date">${date}</div>
     <div class="head">${head}</div><p class="body">${L.join(' ')}</p><p class="foot">${G.foot}</p></div>`;
 }
+// The victory and defeat cards are a two-page spread on a big screen: the heading, the numbers and the buttons on the
+// left page, the gazette on the right (index.html); on a phone the pages sit side by side above the buttons. After
+// the "What Really Happened?" card, Back returns here with the replay button focused, so Enter goes on to a new game.
 function victory() {
   S.mode = 'between';   // called as the epilogue's onDone: never leave the game in 'story' (contracts.md B.9)
-  const V = STORY.text.victory, rec = saveBest(), st = S.stats, saved = S.schooners.filter(s => !s.burnt).length;
+  const V = STORY.text.victory, rec = saveBest(), st = S.stats, saved = Screens.saved();
   const hits = st.perfect + st.good, acc = Math.round(100 * hits / Math.max(1, hits + st.miss));
   const html = `<div class="bd">
-      <h1>${V.h1}</h1><div class="sub">${V.sub}</div>
-      <div class="rule"></div>
-      <div class="cols">
-        <div class="col">
-          <div class="stats grid">
-            <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">${rec ? 'new best score!' : 'final score'}</div></div>
-            <div class="stat"><div class="n">${st.repelled}</div><div class="l">barges turned back</div></div>
-            <div class="stat"><div class="n">${saved}/3</div><div class="l">harbor ships saved</div></div>
-            <div class="stat"><div class="n">${acc}%</div><div class="l">notes in time</div></div>
-          </div>
-          <p class="teaser">${V.teaser}</p>
+      <div class="lp">
+        <h1>${V.h1}</h1><div class="sub">${V.sub}</div>
+        <div class="rule"></div>
+        <div class="stats grid">
+          <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">${rec ? 'new best score!' : 'final score'}</div></div>
+          <div class="stat"><div class="n">${st.repelled}</div><div class="l">boats turned back</div></div>
+          <div class="stat"><div class="n">${saved}/${S.schooners.length}</div><div class="l">harbor ships saved</div></div>
+          <div class="stat"><div class="n">${acc}%</div><div class="l">notes in time</div></div>
         </div>
-        <div class="col">${gazette(true)}</div>
+        <p class="teaser">${V.teaser}</p>
       </div>
+      <div class="rp">${gazette(true)}</div>
     </div>
     <div class="ft"><button class="btn" data-act="truth">${V.buttons.truth}</button><button class="btn alt" data-act="again">${V.buttons.again}</button><button class="btn ghost" data-act="home">${V.buttons.home}</button></div>`;
-  const acts = {truth: () => truthCard(back), again: () => { resetGame(); roundIntro(0); }, home: titleScreen};
-  const back = () => show(html, acts, 'end');
-  back();
+  const acts = {truth: () => truthCard(back), again: Screens.newGame, home: titleScreen};
+  const back = () => show(html, acts, 'end', '[data-act="again"]');
+  show(html, acts, 'end');
 }
 function defeat() {
-  const D = STORY.text.defeat, rec = saveBest();
   S.mode = 'between';
+  const D = STORY.text.defeat, rec = saveBest();
   const html = `<div class="bd">
-      <h2>${D.h2}</h2><div class="sub">${D.sub}</div>
-      <div class="rule"></div>
-      <div class="cols">
-        <div class="col">
-          <div class="stats">
-            <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">${rec ? 'new best score!' : 'score'}</div></div>
-            <div class="stat"><div class="n">${S.stats.repelled}</div><div class="l">barges turned back</div></div>
-            <div class="stat"><div class="n">${S.round + 1}</div><div class="l">round reached</div></div>
-          </div>
-          <p class="tip">${D.tip}</p>
+      <div class="lp">
+        <h2>${D.h2}</h2><div class="sub">${D.sub}</div>
+        <div class="rule"></div>
+        <div class="stats">
+          <div class="stat"><div class="n">${S.score.toLocaleString()}</div><div class="l">${rec ? 'new best score!' : 'score'}</div></div>
+          <div class="stat"><div class="n">${S.stats.repelled}</div><div class="l">boats turned back</div></div>
+          <div class="stat"><div class="n">${S.round + 1}</div><div class="l">round reached</div></div>
         </div>
-        <div class="col">${gazette(false)}<p class="real">${D.real}</p></div>
+        <p class="real">${D.real}</p>
+        <p class="tip">${D.tip}</p>
       </div>
+      <div class="rp">${gazette(false)}</div>
     </div>
     <div class="ft"><button class="btn" data-act="again">${D.buttons.again}</button><button class="btn alt" data-act="truth">${D.buttons.truth}</button><button class="btn ghost" data-act="home">${D.buttons.home}</button></div>`;
-  const acts = {again: () => { resetGame(); roundIntro(0); }, truth: () => truthCard(back), home: titleScreen};
-  const back = () => show(html, acts, 'end');
-  back();
+  const acts = {again: Screens.newGame, truth: () => truthCard(back), home: titleScreen};
+  const back = () => show(html, acts, 'end', '[data-act="again"]');
+  show(html, acts, 'end');
 }
-// "What Really Happened?" (narrative 3.8): the record, the story and the game, then the sources. back() returns to the
-// card it came from; again (default true) offers Play Again (not from the title, where the prologue has not played).
+// "What Really Happened?" (narrative 3.8): the record, the story and the game, then the sources. The heading scrolls
+// with the text, so a phone has room to read. back() returns to the card it came from; again (default true) offers
+// Play Again (not from the title, where no game has been played and Play Again would skip the prologue).
 function truthCard(back, again = true) {
   const T = STORY.text.truth;
-  show(`<div class="hd"><h2>${T.title}</h2><div class="sub">${T.sub}</div><div class="rule"></div></div>
-    <div class="bd truth" tabindex="0">
+  show(`<div class="bd truth" tabindex="0">
+      <div class="hd"><h2>${T.title}</h2><div class="sub">${T.sub}</div><div class="rule"></div></div>
       ${T.sections.map(s => `<section><h3>${s.h}</h3><ul>${s.items.map(i => `<li>${i}</li>`).join('')}</ul></section>`).join('')}
-      <p class="src">${T.sources}</p><p class="src">${T.credits}</p>
+      <section class="srcs"><p class="src">${T.sources}</p><p class="src">${T.credits}</p></section>
     </div>
     <div class="ft"><button class="btn" data-act="back">${T.buttons.back}</button>${again ? `<button class="btn alt" data-act="again">${T.buttons.again}</button>` : ''}</div>`,
-    {back, again: () => { resetGame(); roundIntro(0); }}, 'truth');
+    {back, again: Screens.newGame}, 'truth');
 }
 function togglePause() {
   if (S.mode !== 'play') return;
   S.paused = !S.paused;
   if (S.paused) {
-    if (A) A.suspend();
+    if (A) Screens.quiet(A.suspend());
     show(`<div class="bd"><h2>Paused</h2><div class="sub">The barges wait…</div><div class="rule"></div>${howTo()}</div>
       <div class="ft"><button class="btn big" data-act="go">Resume</button><button class="btn ghost" data-act="home">Quit</button></div>`,
-      {go: togglePause, home: () => { S.paused = false; titleScreen(); }}, 'pause');
-  } else { hide(); if (A) A.resume(); }
+      {go: togglePause, home: Screens.quit}, 'pause');
+  } else { hide(); if (A) Screens.quiet(A.resume()); }
 }
-// A hidden page pauses play; during a scene it suspends the AudioContext instead (B.9: a GainNode cannot be paused,
-// and one-shots already scheduled would play muted or late). S.clock stops by itself, as no frames run; on return the
-// cues go on from the scene time.
-let sceneAudioHeld = false;
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (S.mode === 'play' && !S.paused) togglePause();
-    else if (S.mode === 'story' && A && A.state === 'running') { A.suspend(); sceneAudioHeld = true; }
-  } else if (sceneAudioHeld) {
-    sceneAudioHeld = false;
-    if (A && !S.paused) A.resume();
-  }
-});
+// A hidden page pauses play (B.9). During a scene the director suspends the AudioContext until the page returns
+// (story.js; a GainNode cannot be paused); S.clock stops by itself because no frames run.
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play' && !S.paused) togglePause(); });

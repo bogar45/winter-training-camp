@@ -15,7 +15,7 @@ A fife-and-drum rhythm game set at Scituate Light in 1814, during the War of 181
 - Short, skippable cutscenes tell the story Rebecca Bates told years later, and what later Scituate tellings added, with small tags that say which is which. A *What Really Happened?* card sorts out what is recorded, what is only told, and what the game made up.
 - Warm up on the title screen: `F` and `J` play *Yankee Doodle* one note at a time.
 
-All the art is drawn in code and all the music is played live in the browser, so there are no image or audio files. Your best score is saved on the device, and after your first visit the game works offline too.
+All the art is drawn in code and all the music is played live in the browser; the only images are the app icons and this page’s screenshot. Your best score is saved on the device, and after your first visit the game works offline too.
 
 ## Install on iPhone or iPad
 1. Open `https://bogar45.github.io/winter-training-camp/armyoftwo/` in **Safari**.
