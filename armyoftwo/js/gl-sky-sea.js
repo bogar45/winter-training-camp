@@ -18,10 +18,12 @@
    paths, after the WebGL image: the stars, cirrus, cumulus and streaks and the 1 px horizon seam (skyOverlay, which
    also redraws the horizon rows crisp from the 2D strip, since this image is upscaled), and the surf, swash and wet
    sand (surf). The sea's reflection map gets the same clouds (cloudEnv). So the two paths show one sky; this one adds
-   the sky's brushwork and the sea's waves, reflections and whitecaps. In close-ups (camera zoom above COVER_Z0 1.6)
+   the sky's brushwork and the sea's waves, reflections and whitecaps. In close-ups (camera zoom from COVER_Z0 1.68)
    the 2D sea body (strip, wave strokes and ripples: Scene2D.seaBody) is drawn over this sea, fading in up to COVER_Z1
-   2.4, from where it is opaque and the reflection map and the sea pass are skipped: magnified, this sea's soft
-   reflections read as blurred bands, where the 2D strokes read as chop.
+   1.78, from where it is opaque and the reflection map and the sea pass are skipped: magnified, this sea's soft
+   reflections read as blurred bands, where the 2D strokes read as chop. The band is short and lies between the
+   story's held zooms (1.6-1.65 below it; 1.8, 2.0 and 2.2 above), so a held shot never pays for both seas: they
+   cross only while the camera moves (in .1-.4 s).
    Test switches: ?gl=0 never creates a WebGL context. ?gl=1 keeps WebGL even with a software renderer and disables
    the 2D comparison. ?glq=0.6 fixes the resolution scale (and disables the tuner). ?glmp=1 rounds the shaders'
    coordinates to half floats, to preview GPUs without highp fragment shaders.
@@ -112,7 +114,7 @@ const SkySea = (() => {
   const FADE_MS = 450, PROBE_FADE_MS = 2000;
   const RIP_BIAS = .5;                 // ripple maps are sampled this many mip levels blurrier than the footprint
   const BREAK = .25;                   // how far the wind patches and ripples move the reflection (reflection-map heights)
-  const COVER_Z0 = 1.6, COVER_Z1 = 2.4;   // close-ups: the 2D sea's strokes over this one, fading in over this zoom range
+  const COVER_Z0 = 1.68, COVER_Z1 = 1.78; // close-ups: the 2D sea over this one, fading in over this zoom range
   const TAU = Math.PI * 2;
   const search = typeof location !== 'undefined' ? location.search : '';
   const OFF = /[?&]gl=0(?:&|$)/.test(search);
@@ -748,7 +750,8 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
       lighting(P, t);
       // close-ups: the 2D sea body (strip, strokes, ripples) goes over this one (step 3); once it is opaque there, the
       // reflection map and the sea pass are skipped (the sea rows of the GL image are then covered)
-      const zc = cam && cam.z > 0 ? cam.z : 1, cover = zc > COVER_Z0 ? Math.min(1, (zc - COVER_Z0) / (COVER_Z1 - COVER_Z0)) : 0;
+      const zc = cam && cam.z > 0 ? cam.z : 1, cu = (zc - COVER_Z0) / (COVER_Z1 - COVER_Z0);
+      const cover = cu <= 0 ? 0 : cu >= .995 ? 1 : cu * cu * (3 - 2 * cu);
       const seaHid = cover >= 1 && alpha >= 1 && c.globalAlpha >= 1;
       const X0 = x0 - MARGIN * pxw, Y0 = y0 - MARGIN * pxh, X1 = x1 + MARGIN * pxw, Y1 = y1 + MARGIN * pxh;
       const {sky, sea, blur} = progs, envK = qMode === 'low' ? 0 : 1;
