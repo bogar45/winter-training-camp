@@ -1984,7 +1984,7 @@ function fgPaintCell(ci, cv, st) {
 // last (fgSetup) into the w x h rectangle at (sx, sy) of g's canvas, g's transform already in rig units at k device px
 // a unit with the rig's origin at (sx + ax, sy + ay); full 0: its silhouette, one fill in its coat's tone, stands in
 // for the painted figure (fgGhostLive, while its cell waits for the paint budget).
-const FIG_GVEIL = .7, FIG_GVEILS = 'rgba(0,0,0,.7)', FIG_GRX = [1.4, 1.4, 1.4, 1.5], FIG_GRU = 2.6, FIG_GRY = .45;
+const FIG_GVEIL = .7, FIG_GVEILS = 'rgba(0,0,0,' + FIG_GVEIL + ')', FIG_GRX = [1.4, 1.4, 1.4, 1.5], FIG_GRU = 2.6, FIG_GRY = .45;
 const FIG_GRIMB = [-52, -52, -52, -10], FIG_GRIMM = [.45, .45, .45, .55], FIG_GSPA = [.6, .6, .6, .45];
 const FIG_GRIMG = [null, null, null, null], FIG_GSPL = [null, null, null, null], FIG_GSCR = {cv: null, g: null};
 let FIG_GFADE = null;
