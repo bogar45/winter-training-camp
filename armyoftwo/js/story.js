@@ -1,7 +1,7 @@
 'use strict';
 /* The Army of Two: the story director. Owner: W6 (story, text and screens).
-   Plays the five scenes of story-data.js (STORY.scenes: prologue 45 s, interlude1 13 s, interlude2 12.6 s, epilogue
-   37.4 s, defeat 12 s) from Story.shots(id), which applies STORY_STAGE (contracts.md B.9.1) to the data. While S.mode is
+   Plays the five scenes of story-data.js (STORY.scenes: prologue 47.8 s, interlude1 14.6 s, interlude2 13.8 s, epilogue
+   39.2 s, defeat 12.4 s) from Story.shots(id), which applies STORY_STAGE (contracts.md B.9.1) to the data. While S.mode is
    'story' it owns S.mix, the camera, every boat, the warship, the lamp, house, moon, stars, the sisters and the fog. It
    draws the card views (the map N1, the chapter card N14, the card of the 1870s N13), the June sepia (N2), the spyglass
    (N7), the caption bar (N15), the name labels and the skip hint, and it builds every sound cue of narrative 2.8 on
