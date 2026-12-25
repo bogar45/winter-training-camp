@@ -96,7 +96,13 @@ function spawnBoat(lane, boss) {
     bark(STORY.text.pops.bossSpawn, SHIP.x, 34);
     S.focus = {x: SHIP.x, y: SHIP.y, until: S.clock + 1.6};
     Story.beat('bossSpawn', {x: SHIP.x, y: SHIP.y});
-    if (A) boom(A.currentTime, .45, 55, .8);
+    // the flagship's gun: the low boom, and what a phone's small speaker can play of it (the blast, the crack and the
+    // long rumble rolling in after), loud enough there to be heard over the band (about -30 dB A through a 300 Hz
+    // high-pass, as loud as the full-range cue)
+    if (A) {
+      const at = A.currentTime; boom(at, .45, 55, .8);
+      noise(at, .5, 'lowpass', 950, .7, .9, .005); noise(at + .02, .22, 'bandpass', 2200, .8, .21, .004); noise(at + .18, 1.1, 'lowpass', 400, .6, .42, .09);
+    }
   }
   const sx = SHIP.x + (lane - 1) * 30;
   for (let i = 0; i < 6; i++) S.parts.push({type: 'splash', x: sx + rand(-10, 10), y: SHIP.y + 6, vx: rand(-20, 20), vy: rand(-40, -15), life: .7, max: .7, size: 2, c: '#ffffff'});
