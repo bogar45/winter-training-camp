@@ -241,7 +241,7 @@ const LandArt = {
   },
   el(name, x, y, w, h, paint, arg, soft) {
     const x0 = Math.floor(x), y0 = Math.floor(y), e = {n: ['land:' + name + '@1', 'land:' + name + '@3'], x: x0, y: y0,
-      w: Math.ceil(x + w) - x0, h: Math.ceil(y + h) - y0, soft: !!soft, paint, arg, bits: [0, 0], mk: [null, null], bt: [0, 0]};
+      w: Math.ceil(x + w) - x0, h: Math.ceil(y + h) - y0, soft: !!soft, paint, arg, bits: [0, 0], mk: [null, null], bt: [0, 0], sl: 1};
     for (let b = 0; b < 2; b++) e.mk[b] = (g, gw, gh, key) => {
       g.setTransform(gw / e.w, 0, 0, gh / e.h, -e.x * gw / e.w, -e.y * gh / e.h);
       e.bits[b] |= 1 << key;
@@ -251,19 +251,21 @@ const LandArt = {
   },
   // LandArt.prewarm(b, state, ms, rect) (contract note 9): builds ahead, behind a story card, the sprites a shot will
   // draw, so its first frame builds nothing. b 0: the 1x sprites (z up to 1.15), 1: the 2.6x ones and the strips' soft
-  // parts (above it); state the integer light state 0-3; rect {x0, y0, x1, y1} the shot's view in world units. Each
-  // missing sprite of an element inside rect is built through Art.cache.get at the size sprite() asks for and flushed
-  // (getImageData) so its raster work is done now, not on the cut. A call stops once ms is spent; after a first build
-  // it starts another only when that one's measured cost (from an earlier build of the same sprite in another light)
-  // still fits in ms + 2, so a call runs past ms + 2 only when one build alone takes longer. It also stops when the
-  // cache's frame budget holds a build back (get() builds at once only a family's first entry); so call it once a frame
-  // until it returns true: nothing left to build.
+  // parts (above it); state the integer light state 0-3; rect {x0, y0, x1, y1} the shot's view in world units, taken
+  // as at least the least view those sprites serve (grow()). Each missing sprite of an element in it is built through
+  // Art.cache.get at the size sprite() asks for and flushed (getImageData) so its raster work is done now, not on the
+  // cut. A call stops once ms is spent; after a first build it starts another only when that one's measured cost (from
+  // an earlier build of the same sprite in another light) still fits in ms + 2. A heavy sprite (e.sl phases: the hiding
+  // cedar, the back dune at 1x) is painted one phase a call into a canvas of its own (SL), then copied into the cache
+  // whole, so no call holds a whole heavy build. It also stops when the cache's frame budget holds a build back (get()
+  // builds at once only a family's first entry); so call it once a frame until it returns true: nothing left to build.
   prewarm(b, state, ms = 3, rect = this.R0) {
     const t0 = performance.now(), ds = deviceScale(), E = this.PW[b ? 1 : 0], s = state > 0 ? (state < 3 ? state | 0 : 3) : 0;
+    const r = this.grow(rect, b), L = this.SL[s * 2 + (b ? 1 : 0)];
     let built = 0;
     // first the chimney smoke's puff and the lantern's halo (drawHouse, lamp): tiny, so they are tried but never hold
     // back the answer when the frame's build budget keeps them for later
-    if (!(rect.x1 < 1100 || rect.x0 > 1226 || rect.y1 < 330 || rect.y0 > 420)) {
+    if (!(r.x1 < 1100 || r.x0 > 1226 || r.y1 < 330 || r.y0 > 420)) {
       const n = 52 * ds * (b ? 2 : 1);
       for (let j = 0; j < 2; j++) {
         const nm = j ? 'land:halo' : 'land:puff', key = j ? (b ? 1 : 0) : s, w = j ? n : 32;
@@ -274,20 +276,60 @@ const LandArt = {
     }
     for (let i = 0; i < E.length; i++) {
       const e = E[i], k = e.soft ? 0 : b ? 1 : 0;
-      if (e.x > rect.x1 || e.x + e.w < rect.x0 || e.y > rect.y1 || e.y + e.h < rect.y0) continue;
+      if (e.x > r.x1 || e.x + e.w < r.x0 || e.y > r.y1 || e.y + e.h < r.y0) continue;
       if (e === this.EBh && !(this.pal(s).cast > .02)) continue;        // no tree shadows to keep in this light
       const res = ds * (k ? 2.6 : 1), w = e.w * res, h = e.h * res;
       if (Art.cache.has(e.n[k], s, w, h)) continue;
-      const t = performance.now() - t0;
-      if (t >= ms || (built > 0 && (e.bt[k] <= 0 || t + e.bt[k] > ms + 2))) return false;
       const o = k ? this.O2 : e.soft ? this.OS : this.O1;
       o.res = res;
+      if (e.sl > 1) {
+        // each phase, then the copy (one drawImage), alone at the top of a call
+        const gw = Math.ceil(w), gh = Math.ceil(h);
+        if (L.e !== e || L.k !== k || L.cv.width !== gw || L.cv.height !== gh) {
+          L.e = e; L.k = k; L.ph = 0; L.cv = document.createElement('canvas'); L.cv.width = gw; L.cv.height = gh;
+        }
+        if (built > 0 || performance.now() - t0 >= ms) return false;
+        if (L.ph < e.sl) {
+          const g = L.cv.getContext('2d');
+          g.setTransform(gw / e.w, 0, 0, gh / e.h, -e.x * gw / e.w, -e.y * gh / e.h);
+          this.ph = L.ph; try { this[e.paint](g, this.pal(s), e.arg); } finally { this.ph = -1; }
+          g.getImageData(0, 0, 1, 1); L.ph++;
+          return false;
+        }
+        this.SLC = L;
+        const cv = Art.cache.get(e.n[k], s, w, h, this.slCopy, o);
+        if (!Art.cache.has(e.n[k], s, w, h)) return false;
+        cv.getContext('2d').getImageData(0, 0, 1, 1);
+        L.e = null; L.cv = null; built++;
+        continue;
+      }
+      const t = performance.now() - t0;
+      if (t >= ms || (built > 0 && (e.bt[k] <= 0 || t + e.bt[k] > ms + 2))) return false;
       const cv = Art.cache.get(e.n[k], s, w, h, e.mk[k], o);
       if (!Art.cache.has(e.n[k], s, w, h)) return false;
       cv.getContext('2d').getImageData(0, 0, 1, 1);
       e.bt[k] = performance.now() - t0 - t; built++;
     }
+    L.e = null; L.cv = null;
     return true;
+  },
+  // the sliced build in progress for each light state and b (SL[state * 2 + b]; a caller may warm two states in
+  // turn): element e, bucket k, the next phase ph, its canvas cv; SLC the one being copied into the cache; this.ph the
+  // phase the painters draw (-1: all of it)
+  SL: [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({e: null, k: 0, ph: 0, cv: null})), SLC: null, ph: -1,
+  slCopy(g, gw, gh, key) { const L = LandArt.SLC; g.drawImage(L.cv, 0, 0); L.e.bits[L.k] |= 1 << key; },
+  // prewarm's rect: one smaller than the least view its sprites serve (b 1: z 2.6, where the 2.6x sprites are drawn
+  // 1:1; b 0: z 1.15) is taken as the middle of such a view and grown to it about its center (the camera's focus
+  // sits 305/z below a view's top and 415/z above its bottom: the height covers both ways of centering), then kept
+  // inside the world as the camera is
+  RG: {x0: 0, y0: 0, x1: 0, y1: 0},
+  grow(r, b) {
+    const G = this.RG, z = b ? 2.6 : 1.15, cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+    G.x0 = Math.min(r.x0, cx - 640 / z); G.x1 = Math.max(r.x1, cx + 640 / z);
+    G.y0 = Math.min(r.y0, cy - 360 / z); G.y1 = Math.max(r.y1, cy + 415 / z);
+    if (G.x0 < 0) { G.x1 -= G.x0; G.x0 = 0; } else if (G.x1 > W) { G.x0 = Math.max(0, G.x0 - (G.x1 - W)); G.x1 = W; }
+    if (G.y0 < 0) { G.y1 -= G.y0; G.y0 = 0; } else if (G.y1 > H) { G.y0 = Math.max(0, G.y0 - (G.y1 - H)); G.y1 = H; }
+    return G;
   },
   R0: {x0: 0, y0: 0, x1: W, y1: H},
   // Draw an element when it is in view: its sprite, live paint from z 2.85 (this.live tells the painters to cull to
@@ -943,9 +985,10 @@ const LandArt = {
     // inset 3 px and sprays of r 3.2 every 5 px or less along its edges (HCOV), never right of x 1169.5
     if (cd.hide) { const C = this.HCOV; g.rect(1135, 443, 30, 12); for (let j = 0; j < C.length; j += 2) { g.moveTo(C[j] + 3.2, C[j + 1]); g.arc(C[j], C[j + 1], 3.2, 0, 6.283); } }
   },
-  // The trees T[0..n-1] (cedars), painted colour by colour: one tree into its sprite, or every cedar of a row in view
+  // The trees T[0..n-1] (cedars), painted color by color: one tree into its sprite, or every cedar of a row in view
   // when painting live, each under its own sway K[i] (a path takes the transform when it is built, so one fill per
-  // colour serves them all; contracts D, critic B3).
+  // color serves them all; contracts D, critic B3). A sliced build (prewarm) paints in phase 0 the trunks, the
+  // silhouettes and the darkest bodies, in phase 1 the next two bodies, in phase 2 the rest.
   paintCedar(g, p, cd) {
     if (cd.pine) { this.paintPine(g, p, cd); return; }
     this.ONE[0] = cd; this.paintTrees(g, p, this.ONE, 1, null);
@@ -953,10 +996,10 @@ const LandArt = {
   ONE: [null], TV: [], TK: new Float32Array(9), TVE: [], PK: new Float32Array(1),
   tx(g, cd, K, i) { if (K) { g.save(); g.translate(0, cd.y); g.transform(1, 0, K[i], 1, 0, 0); g.translate(0, -cd.y); } },
   paintTrees(g, p, T, nt, K) {
-    const lx = p.lx, ox = lx * .12, oy = -.08, cx = lx * .34 + .04, cy = -.3;
+    const lx = p.lx, ox = lx * .12, oy = -.08, cx = lx * .34 + .04, cy = -.3, ph = this.ph;
     for (let t = 0; t < nt; t++) { const M = T[t].ms, LV = T[t].lv; for (let i = 0, j = 0; i < M.length; i += 7, j++) LV[j] = this.lev(p, M[i + 3], M[i + 5], M[i + 4]); }
     // the short trunks of shredded red-brown bark (the hiding cedar has two stems grown together), lit on the right
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = ph > 0 ? 2 : 0; pass < 2; pass++) {
       g.beginPath();
       for (let t = 0; t < nt; t++) {
         const cd = T[t], x = cd.x, y = cd.y, h = cd.h, tw = 1.2 + h * .014; this.tx(g, cd, K, t);
@@ -966,12 +1009,11 @@ const LandArt = {
       g.fillStyle = pass ? p.barkL : p.bark; g.fill();
     }
     // the solid silhouettes in the deepest shade
-    g.beginPath(); for (let t = 0; t < nt; t++) { this.tx(g, T[t], K, t); this.crownPath(g, T[t], 1); if (K) g.restore(); }
-    g.fillStyle = p.cR0; g.fill();
+    if (ph < 1) { g.beginPath(); for (let t = 0; t < nt; t++) { this.tx(g, T[t], K, t); this.crownPath(g, T[t], 1); if (K) g.restore(); } g.fillStyle = p.cR0; g.fill(); }
     // the bodies, darkest first, each shifted toward the light so a dark rim stays on its shaded side; the darkest
     // pass also lightens each crown's core (the crevices between the masses), and each lighter pass carries the lit
     // caps of the masses one tone darker (their upper lumps, toward the key)
-    for (let L = 1; L < 5; L++) {
+    for (let L = ph < 1 ? 1 : ph === 1 ? 2 : 4, LE = ph === 0 ? 2 : ph === 1 ? 4 : 5; L < LE; L++) {
       g.beginPath(); let any = L === 1;
       for (let t = 0; t < nt; t++) {
         const cd = T[t], M = cd.ms, LV = cd.lv; this.tx(g, cd, K, t);
@@ -984,6 +1026,7 @@ const LandArt = {
       }
       if (any) { g.fillStyle = L === 1 ? p.cR1 : L === 2 ? p.cR2 : L === 3 ? p.cR3 : p.cR4; g.fill(); }
     }
+    if (ph === 0 || ph === 1) return;
     // the soft shadow each lit mass casts on the one below it (the shaded side is dark enough without)
     g.beginPath();
     for (let t = 0; t < nt; t++) {
@@ -1077,13 +1120,14 @@ const LandArt = {
 
   // ---- the beach (art-spec 1.5): opaque sand from y BEACH + 4 (a 3 px feathered top) to y 545 (R6) ----
   // part (the strips' parts, see strip()): null all of it, 1 the soft sand, 2 the small sharp things on it (the wrack
-  // line, shells and pebbles), 3 the trees' shadows over them
+  // line, shells and pebbles), 3 the trees' shadows over them (a sliced build, prewarm: phase 0 the sand and the small
+  // things, 1 the shadows)
   paintBeach(g, p, part) {
-    const x0 = this.xr0(4), x1 = this.xr1(4);
-    if (part === 1 || !part) this.beachSand(g, p, x0, x1);
-    if (part === 2 || !part) this.beachBits(g, p, x0, x1);
+    const x0 = this.xr0(4), x1 = this.xr1(4), ph = this.ph;
+    if ((part === 1 || !part) && ph < 1) this.beachSand(g, p, x0, x1);
+    if ((part === 2 || !part) && ph < 1) this.beachBits(g, p, x0, x1);
     // the long tree shadows that reach across the sand (art-spec 2.5; R1 up and left, R2 long up the beach)
-    if ((part === 3 || !part) && p.cast > .02) {
+    if ((part === 3 || !part) && ph !== 0 && p.cast > .02) {
       g.save(); g.beginPath(); g.rect(x0, 491, x1 - x0, 54); g.clip();
       g.fillStyle = p.shCol; g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2) * .85 * this.ka;
       for (let i = 0; i < CEDARS.length; i++) this.cedarShadow(g, p, CEDARS[i]);
@@ -1130,28 +1174,32 @@ const LandArt = {
     g.lineTo(x1, f(x1)); g.lineTo(x1, y1); g.closePath();
   },
   // part: null all of it, 1 the soft ground and its shading, 2 the sunlit crest and the small sharp things on the face
+  // (a sliced build, prewarm: phase 0 the ground and its washes, 1 its shadows, 2 its hatching, 3 the rest)
   paintBackDune(g, p, part) {
-    const x0 = this.xr0(8), x1 = this.xr1(8);
-    if (part !== 2) this.backDuneGround(g, p, x0, x1);
-    if (part !== 1) this.backDuneBits(g, p, x0, x1);
+    const x0 = this.xr0(8), x1 = this.xr1(8), ph = this.ph;
+    if (part !== 2 && ph < 3) this.backDuneGround(g, p, x0, x1);
+    if (part !== 1 && (ph < 0 || ph === 3)) this.backDuneBits(g, p, x0, x1);
   },
   backDuneGround(g, p, x0, x1) {
-    g.beginPath(); this.ridgePath(g, backDuneY, 604, x0, x1, 6); g.fillStyle = this.grad(g, p, 1); g.fill();
+    const ph = this.ph;
+    if (ph < 1) { g.beginPath(); this.ridgePath(g, backDuneY, 604, x0, x1, 6); g.fillStyle = this.grad(g, p, 1); g.fill(); }
     g.save(); g.beginPath(); this.ridgePath(g, backDuneY, 604, x0, x1, 6); g.clip();
     // soft washes, like a painter's second layer
-    if (this.yin(525, 604)) {
+    if (ph < 1 && this.yin(525, 604)) {
       g.beginPath(); for (let k = 0; k < 40; k++) { const x = hash(k * 2.3 + 50) * W; if (x < x0 - 60 || x > x1 + 60) continue; const y = backDuneY(x) + 14 + hash(k * 1.7) * 60; g.moveTo(x + 40, y); g.ellipse(x, y, 30 + hash(k + 3) * 40, 5 + hash(k + 8) * 6, 0, 0, 6.283); }
       g.fillStyle = p.dnSh; g.globalAlpha = .12; g.fill(); g.globalAlpha = 1;
     }
     // the trees' cast shadows and contact shadows
-    g.fillStyle = p.shCol;
-    if (p.cast > .02) { g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2) * .85; for (let i = 0; i < CEDARS.length; i++) this.cedarShadow(g, p, CEDARS[i]); }
-    g.globalAlpha = Math.max(.14, p.shA * .7);
-    g.beginPath(); for (let i = 0; i < CEDARS.length; i++) { const cd = CEDARS[i], rw = cd.cw * .7; g.moveTo(cd.x + rw, cd.y + .5); g.ellipse(cd.x, cd.y + .5, rw, cd.cw * .12, 0, 0, 6.283); } g.fill();
-    g.globalAlpha = 1;
+    if (ph < 0 || ph === 1) {
+      g.fillStyle = p.shCol;
+      if (p.cast > .02) { g.globalAlpha = p.shA * Math.min(1, p.cast * 1.2) * .85; for (let i = 0; i < CEDARS.length; i++) this.cedarShadow(g, p, CEDARS[i]); }
+      g.globalAlpha = Math.max(.14, p.shA * .7);
+      g.beginPath(); for (let i = 0; i < CEDARS.length; i++) { const cd = CEDARS[i], rw = cd.cw * .7; g.moveTo(cd.x + rw, cd.y + .5); g.ellipse(cd.x, cd.y + .5, rw, cd.cw * .12, 0, 0, 6.283); } g.fill();
+      g.globalAlpha = 1;
+    }
     // sand hatching (light and dark strokes)
     const HB = this.HB;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = ph < 0 || ph === 2 ? 0 : 2; pass < 2; pass++) {
       g.beginPath();
       for (let k = 0; k < HB.length; k += 4) { if (HB[k + 3] !== pass) continue; const x = HB[k]; if (x < x0 - 20 || x > x1) continue; const y = backDuneY(x) + HB[k + 1], l = HB[k + 2]; if (this.live && y - 3 > this.vy1) continue; g.moveTo(x, y); g.quadraticCurveTo(x + l * .5, y - 2.5, x + l, y - .8); }
       g.strokeStyle = pass ? p.dnHD : p.dnHL; g.lineWidth = 1.1; g.globalAlpha = pass ? .4 : .5; g.stroke();
@@ -1713,6 +1761,9 @@ LandArt.EBh = LandArt.el('beachH', 0, 488, 1280, 57, 'paintBeach', 3, true);
 LandArt.EBDs = LandArt.el('backduneS', 0, 496, 1280, 108, 'paintBackDune', 1, true);
 LandArt.EFDs = LandArt.el('frontduneS', 0, 556, 1280, 54, 'paintFrontDune', 1, true);
 LandArt.EC = CEDARS.map(cd => LandArt.el('cedar' + cd.i, cd.x - cd.cw - 5, cd.y - cd.h - 4, cd.cw * 2 + 10, cd.h + 6, 'paintCedar', cd));
+// the heaviest sprites to build (some 3-8 ms each at device scale 1-1.6): prewarm() paints them in phases
+for (const e of LandArt.EC) if (e.arg.hide) e.sl = 3;
+LandArt.EBD.sl = 4; LandArt.EBDs.sl = 3; LandArt.EB.sl = 2;
 // the back dune's shrubs in groups for their 2.6x sprites (shrubSprites): shrubs whose boxes (the reach of their domes,
 // lumps and berries, with a 2 px margin) overlap across x share a group, so their layers still interleave as shrubs()
 // paints them; SHG[i] the group's shrubs, EG[i] its element
