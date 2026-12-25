@@ -38,7 +38,8 @@ function newMoon() { return {x: 680, y: 262, a: 0}; }
 // The gameplay sisters (layer 16): alpha 0..1; lower 0 playing .. 1 instruments lowered (the defeat scene).
 function newSisters() { return {alpha: 1, lower: 0}; }
 // burn 0..1: fire intensity (W4 derives it from burnT, seconds since ignition); burnt: set when a barge lands (B.1, B.3).
-function newSchooners() { return GEO.VESSELS.map((v, i) => ({x: v.x, y: 482, burn: 0, burnT: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: v.kind})); }
+// y 474: the waterline of all three (contract note 5), so water shows under their keels.
+function newSchooners() { return GEO.VESSELS.map((v, i) => ({x: v.x, y: 474, burn: 0, burnT: 0, burnt: false, lane: i, bob: Math.random() * 6, kind: v.kind})); }
 S.schooners = newSchooners();
 // errs: the signed timing errors (s, + = late) of the player's hits this round, for Settings.autoTune (C3)
 function newStats() { return {perfect: 0, good: 0, miss: 0, repelled: 0, landed: 0, closeCalls: 0, closest: 0, huzzahs: 0, boss: false, panic: 0, maxMen: 0, errs: []}; }

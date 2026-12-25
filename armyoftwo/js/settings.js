@@ -251,6 +251,8 @@ const Settings = {
 .set-help{text-align:left;margin:0 0 12px}
 .nudge{font-family:Georgia,serif;font-size:19px;line-height:1;width:40px;height:30px;padding:0;border-radius:15px;border:1.5px solid var(--ink-soft);background:rgba(255,255,255,.35);color:var(--ink);cursor:pointer}
 .nudge:active,.setlink:active{transform:translateY(1px)}
+.setlink:focus-visible,.nudge:focus-visible{outline:3px solid #e9b949;outline-offset:3px}
+.setlink:focus:not(:focus-visible),.nudge:focus:not(:focus-visible){outline:none}
 .setlink{font-family:"IM Fell English SC",Georgia,serif;font-size:17px;color:var(--navy);background:none;border:none;border-bottom:1px dotted var(--navy);border-radius:0;padding:0 2px;margin:10px 4px 0;cursor:pointer}
 .set-short{display:none}
 .card:has(>.setlink.corner){position:relative}

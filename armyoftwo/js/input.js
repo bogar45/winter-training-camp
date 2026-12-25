@@ -25,14 +25,19 @@ function inputClock(e) {
 }
 function beatPulse() { if (S.mode !== 'play') return 0; const x = (S.clock - S.origin) / (S.e8 * 2); if (x < -4) return 0; return Math.max(0, 1 - (x - Math.floor(x)) * 3.5); }
 function laneOfSisters() { let best = 0; for (let i = 1; i < 3; i++) if (Math.abs(LANES[i] - S.sisX) < Math.abs(LANES[best] - S.sisX)) best = i; return best; }
+// Where a press shows: the far end of Rebecca's fife (lane 0) or Abigail's drum head (lane 1) as drawn in the last
+// frame (heroAnchor, B.4; before the pair's first frame, its estimate at S.sisX). The rings and the notes start there.
+// One point, refilled per press.
+const RING_PT = {x: 0, y: 0};
 
 function press(lane, e) {
   if (S.mode === 'title') {
     initAudio();
-    if (lane === 0) { S.animF = 1; let k = S.toyK % 64; while (MEL[k] == null) k = (k + 1) % 64; S.toyK = k + 1; if (A) fifeTone(A.currentTime, MEL[k] + 12, .28, .2); }
+    if (lane === 0) { S.animF = 1; let k = S.toyK % 64; while (MEL[k] == null) k = (k + 1) % 64; S.toyK = k + 1; if (A) playerFife(A.currentTime, MEL[k] + 12, .28, .2); }
     else { S.animD = 1; if (A) snare(A.currentTime, .35); }
     S.toy = Math.min(70, S.toy + 9);
-    S.rings.push({x: S.sisX + (lane ? 36 : -84), y: 520, r: 10, life: 1, lane, big: false});
+    heroAnchor(lane, RING_PT);
+    S.rings.push({x: RING_PT.x, y: RING_PT.y, r: 10, life: 1, lane, big: false});
     return;
   }
   if (S.mode !== 'play' || S.paused) return;
@@ -46,33 +51,42 @@ function press(lane, e) {
     const d = Math.abs(n.t - t);
     if (d < bd) { bd = d; best = n; }
   }
-  const sx = S.sisX + (lane === 0 ? -84 : 36);
+  heroAnchor(lane, RING_PT);
+  const sx = RING_PT.x, sy = RING_PT.y;
   if (best && bd <= GOOD) {
     const perfect = bd <= PERFECT;
     best.st = 1; best.ht = S.clock;
     if (e) S.stats.errs.push(t - best.t);          // the player's own timing, for Settings.autoTune (C3)
     S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo);
     const call = S.combo === 10 ? 'Steady!' : S.combo === 25 ? 'Fearsome!' : S.combo === 50 ? 'Legendary!' : S.combo === 100 ? 'The whole county marches!' : '';
-    if (call) { pop(call, S.sisX, 418, '#ffe08a', 38); if (A) fanfare(A.currentTime + .05, [79, 83, 86]); }
+    if (call) { pop(call, S.sisX, 418, '#ffe08a', 38); if (A) gridFanfare([91, 95, 98], .12); }
     const mult = 1 + Math.min(2, Math.floor(S.combo / 10) * .5);
     S.score += Math.round((perfect ? 300 : 120) * mult);
     S.stats[perfect ? 'perfect' : 'good']++;
     S.meter = clamp(S.meter + (perfect ? 3.6 : 2.2) + Math.min(2, S.combo * .04), 0, 100);
-    if (A) { if (lane === 0) { duckGuide(Math.round((best.t - S.origin) / S.e8)); fifeTone(A.currentTime, best.midi + 12, S.e8 * 1.5, .2); } else snare(A.currentTime, .38); }
+    if (A) {
+      if (lane === 0) {
+        // the melody note's own length (AU2): the hit ends where the tune's next note begins, on the song clock when it
+        // runs, so it never sounds over a note of another pitch; .17 leads the guide by a few dB in the mix (AU4)
+        const k = Math.round((best.t - S.origin) / S.e8), len = MEL_LEN[((k % 64) + 64) % 64] || 1;
+        const end = songLive() ? atSong(best.t + len * S.e8) : A.currentTime + len * S.e8 * .92;
+        duckGuide(k); playerFife(A.currentTime, best.midi + 12, Math.max(.06, end - A.currentTime - .06), .17);
+      } else snare(A.currentTime, .38);
+    }
     scare(perfect ? 1 : .55);
     if (perfect) {
       // a note flies to the lead barge of the lane the sisters chose (C4: intent, not where they happen to be)
       let tb = null;
       for (const b of S.boats) if (b.st === 'row' && !b.story && b.lane === S.lane && (!tb || b.p > tb.p)) tb = b;
-      if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: 486, vx: (q.x - sx) / .6, vy: (ty - 486) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', glyph: '♪'}); }
+      if (tb) { const q = boatXY(tb), ty = q.y - 40 * boatScale(tb); S.parts.push({type: 'note', x: sx, y: sy, vx: (q.x - sx) / .6, vy: (ty - sy) / .6, life: .6, max: .6, size: 22, c: lane ? '#ffb4a4' : '#ffe08a', glyph: '♪'}); }
     }
-    S.rings.push({x: sx, y: 520, r: 10, life: 1, lane, big: perfect});
-    pop(perfect ? 'Huzzah!' : 'Good', S.sisX, 470, perfect ? '#ffe08a' : '#ffffff', perfect ? 30 : 24, true);
+    S.rings.push({x: sx, y: sy, r: 10, life: 1, lane, big: perfect});
+    pop(perfect ? 'Huzzah!' : 'Good', S.sisX, JUDGE_Y, perfect ? '#ffe08a' : '#ffffff', perfect ? 30 : 24, true);
     burst(HIT_X, ROW_Y[lane], lane === 0 ? '#ffd36b' : '#ff6b5a', perfect ? 16 : 9);
-    if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: 486, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
+    if (lane === 0) for (let k = 0; k < 2; k++) S.parts.push({type: 'note', x: sx, y: sy, vx: rand(-20, 20), vy: rand(-60, -40), life: 1.6, max: 1.6, size: rand(18, 26), c: '#fff3c4', glyph: perfect ? '♫' : '♪'});
   } else {
-    if (A) { if (lane === 0) fifeTone(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
-    if (!(resumeLeft() > 0)) S.meter = clamp(S.meter - 1, 0, 100);     // drumming along with a resume count-in is free
+    if (A) { if (lane === 0) playerFife(A.currentTime, melAt(Math.floor((t - S.origin) / S.e8)) + 12, .1, .07); else snare(A.currentTime, .14); }
+    if (!(resumeLeft() > 0)) meterLoss(1);                       // drumming along with a resume count-in is free
   }
 }
 
@@ -124,12 +138,19 @@ const KEYMAP = {KeyF: e => press(0, e), KeyD: e => press(0, e), KeyJ: e => press
 // gives the focus back to the control that was pressed (Settings.open).
 let keyNav = false;
 addEventListener('pointerdown', () => { keyNav = false; }, true);
+// A scene's skip hold (B.10): the keys (e.code, or e.key when a keyboard gives no code) and the primary pointer that
+// went down in the scene and are not up yet. Only their ups and cancels go to Story.skip, so a key that started the
+// scene from a card (Enter) or a finger already on the glass never ends, or counts as, a press of the scene.
+const skipKeys = new Set();
+let skipPtr = null;
 addEventListener('keydown', e => {
   if (!inputReady || e.repeat) return;                         // key repeats never reach the game (K1)
   if (e.ctrlKey || e.metaKey || e.altKey) return;              // browser shortcuts pass through, never judged (C1)
   keyNav = true;
-  // a playing scene takes every key (B.10); once it has ended (S.mode is never left at 'story'), keys reach the cards
-  if (S.mode === 'story' && Story.active) { e.preventDefault(); Story.skip(e.key); return; }
+  // a playing scene takes every key (B.10); once it has ended (S.mode is never left at 'story'), keys reach the cards.
+  // Story.skip(key, phase, zone): a key held down skips (K1's hold-to-skip; the director times the hold), so each key
+  // goes down here and up in the keyup listener below.
+  if (S.mode === 'story' && Story.active) { e.preventDefault(); skipKeys.add(e.code || e.key); Story.skip(e.key, 'down', null); return; }
   if (S.mode === 'calibrate') { Settings.calKey(e); return; }
   const tg = e.target, a = document.activeElement, shown = !overlay.classList.contains('hide');
   if (shown && e.code === 'Escape') {                          // Escape presses the card's way back (data-esc), if any
@@ -148,23 +169,42 @@ addEventListener('keydown', e => {
   if ((e.code === 'Escape' || e.code === 'KeyP') && S.mode === 'play') { togglePause(); return; }
   const f = KEYMAP[e.code]; if (f) { e.preventDefault(); f(e); }
 });
-// K1: leaving the window (another app, a notification) pauses a round
-addEventListener('blur', () => { if (inputReady && S.mode === 'play' && !S.paused) togglePause(); });
+// A key let go during a scene ends its hold (B.10), whatever modifiers are down by then: a hold must never outlive its
+// key. (e.key may differ from the down's, 'F' for 'f' after a Shift: the director compares keys case-insensitively.)
+addEventListener('keyup', e => {
+  if (!skipKeys.delete(e.code || e.key) || !inputReady || S.mode !== 'story' || !Story.active) return;
+  e.preventDefault(); Story.skip(e.key, 'up', null);
+});
+// K1: leaving the window (another app, a notification) pauses a round, and lets go of a scene's skip hold (the key or
+// finger that held it may come up where the page never hears it)
+addEventListener('blur', () => {
+  if (!inputReady) return;
+  if (S.mode === 'play' && !S.paused) togglePause();
+  else if (S.mode === 'story' && Story.active) { skipKeys.clear(); skipPtr = null; Story.skip('blur', 'cancel', null); }
+});
 
 // Pointers (C5). The music rows answer at once and take several fingers; the dunes follow a finger or the mouse
 // (captured, so a drag may leave the canvas), and a quick flick moves one lane. On a phone whose letterbox bars are
 // wide enough, the left bar is a fife pad and the right bar a drum pad (W5 draws them).
 const drags = new Map();                                       // pointerId -> {x0, lx, lt, v, moved, lane0}
+// A touch in a letterbox bar is that bar's pad only while the pads are drawn (Layout.pads, set by main.js resize).
+// Where they are not (a notched phone's bars are too narrow for them) a touch in a bar does nothing at all: no note,
+// no ring, no dash, no pause.
 function padHit(p, touch) {
-  if (!touch || (p.x >= 0 && p.x <= W) || W * view.s >= innerWidth - 120) return null;
-  return p.x < 0 ? 'fife' : 'drum';
+  return touch && Layout.pads && (p.x < 0 || p.x > W) ? (p.x < 0 ? 'fife' : 'drum') : null;
 }
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (!inputReady) return;
-  if (S.mode === 'story' && Story.active) { if (e.isPrimary !== false) Story.skip('pointer'); return; }   // multi-touch = one press
+  const touch = e.pointerType === 'touch', p = toWorld(e), h = touch && (p.x < 0 || p.x > W) ? padHit(p, touch) : Layout.hit(p, {touch});
+  // a scene: a finger or button held down skips (B.10), and the zone it came down on tells the director a tap on the
+  // music rows from one on the sea. Primary pointers only (a multi-touch gesture is one press), captured so that the
+  // up always comes back here.
+  if (S.mode === 'story' && Story.active) {
+    if (e.isPrimary !== false) { skipPtr = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch (err) {} Story.skip('pointer', 'down', h); }
+    return;
+  }
   if (S.mode === 'calibrate') { Settings.calTap(e); return; }
-  const touch = e.pointerType === 'touch', p = toWorld(e), h = padHit(p, touch) || Layout.hit(p, {touch});
   if (S.mode === 'title') { if (h === 'fife' || h === 'drum') press(h === 'fife' ? 0 : 1, e); return; }
   if (S.mode !== 'play') return;
   if (h === 'pause') { togglePause(); return; }
@@ -192,6 +232,11 @@ function dragSpeed(d, x, t) {
   const v = (x - d.lx) / (t - d.lt); d.v = d.v == null ? v : d.v * .4 + v * .6; d.lx = x; d.lt = t;
 }
 function endDrag(e) {
+  // a scene's skip hold ends with its pointer: lifted ('up'), or taken away by the browser ('cancel')
+  if (skipPtr !== null && e.pointerId === skipPtr) {
+    skipPtr = null;
+    if (S.mode === 'story' && Story.active) Story.skip('pointer', e.type === 'pointerup' ? 'up' : 'cancel', null);
+  }
   const d = drags.get(e.pointerId); if (!d) return;
   drags.delete(e.pointerId);
   if (e.type !== 'pointerup' || d.moved || S.mode !== 'play' || S.paused) return;

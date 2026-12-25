@@ -23,6 +23,24 @@ function scare(power) {
   }
 }
 let fled = 0;                                    // barges turned back this game (resetGame clears it)
+// Fanfares on the song grid (AU3): the notes fall on 16ths of the song clock, the first on the next 16th at least 30 ms
+// ahead, so none is scheduled in the past or off the beat (without the song clock: 16ths from 50 ms ahead); the last
+// note is three 16ths long. One at a time: none starts within .6 s of the one before, nor before the last note of a
+// longer one (fanfareUntil, AudioContext time), so a rout of several barges plays one. A fanfare that would start
+// sooner is dropped, unless force (the Grand Huzzah's own): that one waits for the next 16th after fanfareUntil, and
+// then holds back the flee fanfares it sets off.
+let fanfareUntil = 0;
+// The context time of the first 16th of the song grid at or after context time `from` (the song's eighths fall on
+// S.songCtx0 + q * S.e8); off the song clock, `from` itself.
+function grid16(from) { if (!songLive()) return from; const sx = S.e8 / 2; return S.songCtx0 + Math.ceil((from - S.songCtx0) / sx - 1e-6) * sx; }
+function gridFanfare(notes, gain, force) {
+  const now = A.currentTime, sx = S.e8 / 2, live = songLive(), n = notes.length;
+  let from = now + (live ? .03 : .05);
+  if (from < fanfareUntil) { if (!force) return; from = fanfareUntil; }
+  const w0 = grid16(from);
+  fanfareUntil = w0 + Math.max(.6, (n - 1) * sx);
+  for (let k = 0; k < n; k++) fifeTone(w0 + k * sx, notes[k], k === n - 1 ? sx * 2.7 : sx * .9, gain);
+}
 // A barge turns back: st 'turn' for the .8 s flee turn (B.2; b.turnT counts from the moment she gave up), then 'flee'.
 function flee(b) {
   b.st = 'turn'; b.turnT = 0; b.fear = 1; b.hats |= 1;
@@ -38,7 +56,7 @@ function flee(b) {
   const word = b.boss ? words.bossFlee : first ? words.firstFlee : words.flee[(fled - 2) % words.flee.length];
   bark(word, q.x, word.length > 20 ? 30 : 34);
   if (b.boss) Story.beat('bossFlee', {x: q.x, y: q.y}); else if (first) Story.beat('firstFlee', {x: q.x, y: q.y});
-  if (A) fanfare(A.currentTime + .05, [74, 79, 83]);
+  if (A) gridFanfare([86, 91, 95], .1);                         // an octave above the tune, under the player's fife
   for (let i = 0; i < 3; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 30, life: 1, lane: 2, big: true});
   for (const o of S.boats) {
     if (o === b || o.st !== 'row' || o.story) continue;
@@ -47,13 +65,18 @@ function flee(b) {
     if (o.fear >= 1) { S.stats.panic++; flee(o); }
   }
 }
+// The militia meter loses x points (a miss, a stray press). Once full (99: the Grand Huzzah is ready) it stays ready
+// until the player spends it, so a loss stops at 99 and the 'ready' call never flickers while the player plays on (CT3).
+function meterLoss(x) { S.meter = S.meter >= 99 ? Math.max(99, S.meter - x) : clamp(S.meter - x, 0, 100); }
 function grandHuzzah() {
   if (S.mode !== 'play' || S.paused || S.meter < 99) return;
-  S.meter = 0; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
+  // the meter keeps 15 (the men stay; the barges do not speed up at once, nor does the HUD warn, CT4)
+  S.meter = 15; S.huzzahT = 1.8; S.shake = 9; S.stats.huzzahs++;
+  // its own fanfare first, so the barges it routs play none of theirs
+  if (A) { gridFanfare([67, 71, 74, 79, 83, 86], .16, true); huzzahCheer(A.currentTime); boom(A.currentTime, .4, 60, .5); }
   for (const b of S.boats) if (b.st === 'row' && !b.story) { b.fear += .34 / b.tough; b.shiver = .8; if (b.fear >= 1) flee(b); }
   for (let i = 0; i < 4; i++) S.rings.push({x: S.sisX, y: 520, r: 10 + i * 60, life: 1.3, lane: 2, big: true});
-  pop('Grand Huzzah!', W / 2, 200, '#ffe08a', 60);
-  if (A) { fanfare(A.currentTime, [67, 71, 74, 79, 83, 86]); for (let i = 0; i < 4; i++) noise(A.currentTime + i * .07, 1.1, 'bandpass', 600 + i * 260, 1.1, .2, .08); boom(A.currentTime, .4, 60, .5); }
+  pop('Grand Huzzah!', W / 2, 280, '#ffe08a', 60);           // under the barks' line (BARK_Y), clear of the HUD
 }
 // A boat's waterline center in world units: on its path from the warship to its lane, or (wx, wy) for a posed story boat.
 function boatXY(b) {
@@ -76,7 +99,13 @@ function spawnBoat(lane, boss) {
     bark(STORY.text.pops.bossSpawn, SHIP.x, 34);
     S.focus = {x: SHIP.x, y: SHIP.y, until: S.clock + 1.6};
     Story.beat('bossSpawn', {x: SHIP.x, y: SHIP.y});
-    if (A) boom(A.currentTime, .45, 55, .8);
+    // the flagship's gun: the low boom, and what a phone's small speaker can play of it (the blast, the crack and the
+    // long rumble rolling in after), loud enough there to be heard over the band (about -30 dB A through a 300 Hz
+    // high-pass, as loud as the full-range cue)
+    if (A) {
+      const at = A.currentTime; boom(at, .45, 55, .8);
+      noise(at, .5, 'lowpass', 950, .7, .9, .005); noise(at + .02, .22, 'bandpass', 2200, .8, .21, .004); noise(at + .18, 1.1, 'lowpass', 400, .6, .42, .09);
+    }
   }
   const sx = SHIP.x + (lane - 1) * 30;
   for (let i = 0; i < 6; i++) S.parts.push({type: 'splash', x: sx + rand(-10, 10), y: SHIP.y + 6, vx: rand(-20, 20), vy: rand(-40, -15), life: .7, max: .7, size: 2, c: '#ffffff'});
@@ -256,19 +285,22 @@ function update(dt) {
     // the frame's own latency all past). A note whose whole window lay in a frozen picture is forgiven (st 3: no sour
     // note, the combo stays).
     const late = GOOD + Math.max(0, Settings.inputOffset()) + VIS_LAT / 1000;
+    // what a miss costs the militia meter and how fast it drains, per difficulty (contract note 12; defaults 3.5 and 2)
+    const DF = DIFFS[S.diff] || DIFFS.recruit, missCost = DF.meterMiss != null ? DF.meterMiss : 3.5, drain = DF.meterDecay != null ? DF.meterDecay : 2;
     for (let i = S.ni; i < S.notes.length; i++) {
       const n = S.notes[i];
       if (n.t > t - late) break;
       if (n.st !== 0) continue;
       if (n.t - GOOD >= graceFrom && n.t + GOOD <= S.graceUntil) { n.st = 3; n.ht = t; continue; }
-      n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; S.meter = clamp(S.meter - 3.5, 0, 100);
-      pop('Miss', S.sisX, 470, '#d9c7a6', 22, true);
-      if (A) sour(A.currentTime);
+      n.st = 2; n.ht = t; S.stats.miss++; S.combo = 0; meterLoss(missCost);
+      pop('Miss', S.sisX, JUDGE_Y, '#d9c7a6', 22, true);
+      if (A) sour(songLive() ? grid16(A.currentTime + .03) : A.currentTime);   // on the next 16th of the tune
     }
     while (S.ni < S.notes.length && S.notes[S.ni].st !== 0) S.ni++;
     // spawns
     for (const s of S.spawns) if (!s.done && t >= S.origin + s.t) { s.done = true; spawnBoat(s.lane, s.boss); }
-    if (!hold) S.meter = Math.max(0, S.meter - dt * 2);
+    // a full meter holds (meterLoss), and none drains while the Grand Huzzah rings (S.huzzahT)
+    if (!hold && S.meter < 99 && !(S.huzzahT > 0)) S.meter = Math.max(0, S.meter - dt * drain);
     S.stats.maxMen = Math.max(S.stats.maxMen, Math.round(S.meter * 9.5));
   } else {
     // out of a round (its end, a quit from the pause card, a card): silence what the band had queued
@@ -310,13 +342,20 @@ function update(dt) {
     S.boats.length = w;
   }
 
-  // schooner fires (contracts.md B.3: W4's particles are the flames of the gameplay vessels; burn is their intensity)
+  // schooner fires (contracts.md B.3: W4's particles are the flames of the gameplay vessels; burn is their intensity).
+  // After a defeat (every vessel burnt and the round over: the defeat scene and its card, until resetGame) each hulk
+  // keeps sending up a tall dark column that leans with the wind and rises above the card: 12 large puffs a second,
+  // each with its own lobes (ph). (32 smaller ones, a burn .8 fire's rate, drew the same column for three times the
+  // cost.) burn itself keeps its decay (B.3), so the hulls and the glow do not change.
+  let ruin = S.mode !== 'play' && S.schooners.length > 0;
+  for (const s of S.schooners) if (!s.burnt) ruin = false;
   for (const s of S.schooners) {
     if (!s.burnt) continue;
     s.burnT = (s.burnT || 0) + dt;
     const fierce = s.burnT < 7;
     s.burn = fierce ? 1 : Math.max(.25, 1 - (s.burnT - 7) / 10);
-    if (Math.random() < dt * (fierce ? 40 : 6)) S.parts.push({type: 'smoke', x: s.x + rand(-25, 25), y: s.y - rand(20, 50), vx: rand(5, 18), vy: rand(-30, -18), life: rand(2.5, 4), max: 4, size: rand(8, 16), c: '#3a3434'});
+    if (ruin) { if (Math.random() < dt * 12) S.parts.push({type: 'smoke', x: s.x + rand(-14, 14), y: s.y - rand(20, 45), vx: rand(8, 22), vy: rand(-95, -72), life: rand(5.5, 6.5), max: 6.5, size: rand(13, 19), grow: 7, c: '#3a3434', ph: Math.random()}); }
+    else if (Math.random() < dt * (fierce ? 40 : 6)) S.parts.push({type: 'smoke', x: s.x + rand(-25, 25), y: s.y - rand(20, 50), vx: rand(5, 18), vy: rand(-30, -18), life: rand(2.5, 4), max: 4, size: rand(8, 16), c: '#3a3434'});
     if (fierce && Math.random() < dt * 60) S.parts.push({type: 'fire', x: s.x + rand(-34, 34), y: s.y - rand(0, 40), vx: rand(-8, 8), vy: rand(-70, -40), life: rand(.5, .9), max: .9, size: rand(6, 12), c: '#ffb040'});
     if (Math.random() < dt * (fierce ? 18 : 4)) S.parts.push({type: 'ember', x: s.x + rand(-30, 30), y: s.y - rand(10, 50), vx: rand(5, 30), vy: rand(-60, -25), life: rand(1.5, 3), max: 3, size: rand(1.2, 2.4), c: '#ffb050', ph: Math.random() * 6});
   }
@@ -333,7 +372,8 @@ function update(dt) {
     const gv = p.grav != null ? p.grav : p.type === 'splash' ? 120 : p.type === 'hat' ? 300 : 0;
     if (gv) p.vy += gv * dt;
     if (p.vr) p.rot = (p.rot || 0) + p.vr * dt;
-    if (p.type === 'smoke') { p.size += dt * 9; p.vx += dt * 4; }
+    // smoke swells by p.grow px/s when the spawner sets it (B.3), else 9 px/s and drifts downwind (+4 px/s per s)
+    if (p.type === 'smoke') { p.size += dt * (p.grow != null ? p.grow : 9); if (p.grow == null) p.vx += dt * 4; }
     P[n++] = p;
   }
   if (n > 900) { const cut = n - 900; for (let i = 0; i < 900; i++) P[i] = P[i + cut]; n = 900; }
@@ -355,27 +395,33 @@ function update(dt) {
   }
 }
 
-// A text pop in world space (drawn by W5), rising 34 px/s. judge: a timing word, which replaces the previous one and
-// lasts .7 s; any other stays long enough to read (about 14 characters a second, 1.4 to 3.2 s). Long words are kept
-// inside the screen, and a word that would land on another one still showing (two barges turning back at once) moves
-// a line away: up, or down for a bark. bark (optional): a story line (bark()), which rises only 8 px/s.
+// A text pop in world space (drawn by W5), rising 34 px/s. judge: a timing word, which replaces the previous one,
+// lasts .7 s and rises only 3 px/s; any other stays long enough to read (about 14 characters a second, 1.4 to 3.2 s).
+// Long words are kept inside the screen, and a word that would land on another one still showing (two barges turning
+// back at once) moves a line away: up, or down for a bark. It never moves up past y 110 + size (under the HUD panels):
+// it goes down instead. bark (optional): a story line (bark()), which rises only 8 px/s and carries p.bark (B.3).
+// The timing words show at JUDGE_Y (the text's alphabetic baseline): their letters (up to 22 px tall at size 30) fit
+// between the lowest pixels of a barge about to land (y 490 at p .93) and the sisters' heads (y 514).
 function pop(text, x, y, c, size, judge, bark) {
   if (judge) { let n = 0; for (const p of S.pops) if (!p.judge) S.pops[n++] = p; S.pops.length = n; }
   const half = text.length * size * .28;
   if (bark) x = half * 2 < BARK_X1 - BARK_X0 ? clamp(x, BARK_X0 + half, BARK_X1 - half) : W / 2;
   else if (half * 2 < W - 20) x = clamp(x, half + 10, W - half - 10);
+  let dir = bark ? 1.1 : -1.05;
   if (!judge) for (let k = 0; k < 3; k++) {
     let hit = false;
     for (const p of S.pops) if (!p.judge && Math.abs(p.y - y) < (p.size + size) * .45 && Math.abs(p.x - x) < half + p.text.length * p.size * .28) { hit = true; break; }
     if (!hit) break;
-    y += (bark ? 1.1 : -1.05) * size;
+    if (dir < 0 && y + dir * size < 110 + size) dir = 1.05;
+    y += dir * size;
   }
-  S.pops.push({text, x, y, c, size, life: judge ? .7 : clamp(.8 + .07 * text.length, 1.4, 3.2), judge, rise: bark ? 8 : 34});
+  S.pops.push({text, x, y, c, size, life: judge ? .7 : clamp(.8 + .07 * text.length, 1.4, 3.2), judge, rise: bark ? 8 : judge ? 3 : 34, bark: bark === true});
 }
+const JUDGE_Y = 513;
 // A story bark (narrative 3.4, the words from STORY.text.pops): in the band of sky under the HUD at the moment's x, not
-// over the warship, and inked for the hour: dark by day, parchment against the dusk. BARK_Y is world y: under a focus
-// zoom (1.09, camera clamped) its line still lies between the HUD panels and the warship's hull; x within BARK_X0 ..
-// BARK_X1 stays on screen under that zoom.
+// over the warship, in dark ink at every hour (the HUD lays a parchment ribbon under p.bark pops). BARK_Y is world y:
+// under a focus zoom (1.09, camera clamped) its line still lies between the HUD panels and the warship's hull; x within
+// BARK_X0 .. BARK_X1 stays on screen under that zoom.
 const BARK_Y = 165, BARK_X0 = 110, BARK_X1 = 1170;
-function bark(text, x, size) { pop(text, x, BARK_Y, S.mix < 1.5 ? '#2b1a0c' : '#fff4d4', size, false, true); }
+function bark(text, x, size) { pop(text, x, BARK_Y, '#2b1a0c', size, false, true); }
 function burst(x, y, c, n) { for (let i = 0; i < n; i++) { const a = rand(0, Math.PI * 2), v = rand(60, 220); S.parts.push({type: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, .6), max: .6, size: rand(2, 4), c}); } }
