@@ -471,6 +471,54 @@ const Scene2D = (() => {
   const DUSK_F = 7;                     // half the depth of the shadow's soft edge on a cloud, in world px
   let duskCv = null;                    // a scratch canvas for that edge, made on first use and kept for every build
   const baseY = (sh, x) => .8 * Math.sin(x * .085 + sh.ph1) + .45 * Math.sin(x * .23 + sh.ph2);   // the base's undulation
+  // The heaped clouds' gradients are in unit space (each lobe, underside or edge is scaled from them), so any build
+  // can use them: kept here by their colours and light, a build in a light state seen before makes none. At most 24
+  // are kept (past that the memo starts over), besides the dusk greys' (CGK), made at load below.
+  const CG = new Map(), CGK = new Map();
+  let cgKeep = false;
+  function cgGet(k) { const v = CGK.get(k); return v !== undefined ? v : CG.get(k); }
+  function cgSet(k, v) { if (cgKeep) CGK.set(k, v); else { if (CG.size >= 24) CG.clear(); CG.set(k, v); } }
+  function lobeGrads(g, lit, cool, lx, ly) {
+    const key = 'L' + lit + cool + lx + ',' + ly;
+    let e = cgGet(key);
+    if (e === undefined) {
+      const ux = -lx * .35, uy = -ly * .3 + .38, vx = lx * .3, vy = ly * .36;
+      e = {ux, uy, vx, vy, gs: g.createRadialGradient(ux, uy, 0, ux, uy, 1), gc: g.createRadialGradient(vx, vy, 0, vx, vy, 1.05)};
+      e.gs.addColorStop(0, rgba(cool, .5)); e.gs.addColorStop(.55, rgba(cool, .3)); e.gs.addColorStop(1, rgba(cool, 0));
+      e.gc.addColorStop(0, lit); e.gc.addColorStop(.4, lit); e.gc.addColorStop(.72, rgba(lit, .45)); e.gc.addColorStop(1, rgba(lit, 0));
+      cgSet(key, e);
+    }
+    return e;
+  }
+  function undersideGrad(g, base, shade) {   // top to bottom of the unit square
+    const key = 'U' + base + shade;
+    let gr = cgGet(key);
+    if (gr === undefined) {
+      const dk = mixHex(base, shade, .25);
+      gr = g.createLinearGradient(0, 0, 0, 1);
+      gr.addColorStop(0, rgba(base, 0)); gr.addColorStop(.45, rgba(base, .32)); gr.addColorStop(.72, rgba(base, .72)); gr.addColorStop(.84, rgba(base, .95)); gr.addColorStop(1, rgba(dk, 1));
+      cgSet(key, gr);
+    }
+    return gr;
+  }
+  function edgeGrad(g) {                     // the dusk edge's fade, top to bottom of the unit square
+    let gr = cgGet('E');
+    if (gr === undefined) { gr = g.createLinearGradient(0, 0, 0, 1); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000'); cgSet('E', gr); }
+    return gr;
+  }
+  // The dusk greys' gradients (a cloud in the Earth's shadow: colours and light that never change), made at load so
+  // that a build at dusk makes no more than its own light state's: no cloud build makes more than three. Should the
+  // canvas fail here, they are made on first use.
+  try {
+    const g = document.createElement('canvas').getContext('2d');
+    if (g) {
+      cgKeep = true;
+      const ll = Math.hypot(CL_LX[2], CL_LY[2]) || 1;
+      lobeGrads(g, DUSK_LOW[0], mixHex(DUSK_LOW[0], DUSK_LOW[2], .92), CL_LX[2] / ll, CL_LY[2] / ll);
+      undersideGrad(g, DUSK_LOW[1], DUSK_LOW[2]); edgeGrad(g);
+    }
+  } catch (e) { /* made on first use */ }
+  cgKeep = false;
   // the body: the union of the lobes in a half-lit tone; then, lobe by lobe from the top, a soft cool shadow on the
   // side away from the light and a soft sunlit cap toward it, so the lit top of each lower lobe stands in front of the
   // shaded underside of the one above it (the folds). Only the silhouette is crisp; no lobe is outlined.
@@ -478,13 +526,11 @@ const Scene2D = (() => {
     const pf = sh.pf;
     if (streak) {                       // soft puffs, lit along the top (not in close-ups), feathered all round
       const sb = mixHex(lit, base, .4), sd = mixHex(lit, base, .75);
-      for (let i = 0; i < pf.length; i += 4) {
-        const x = pf[i], y = pf[i + 1], rx = pf[i + 2], ry = pf[i + 3];
-        g.save(); g.translate(x, y); g.scale(rx, ry);
-        const gr = g.createRadialGradient(0, -.25, 0, 0, 0, 1);
-        gr.addColorStop(0, zoom ? sb : lit); gr.addColorStop(.34, rgba(sb, .96)); gr.addColorStop(.6, rgba(sd, .68)); gr.addColorStop(.8, rgba(sd, .3)); gr.addColorStop(1, rgba(sd, 0));
-        g.fillStyle = gr; g.fillRect(-1, -1, 2, 2); g.restore();
-      }
+      // one gradient for every puff, in the unit circle each puff is scaled from
+      const gr = g.createRadialGradient(0, -.25, 0, 0, 0, 1);
+      gr.addColorStop(0, zoom ? sb : lit); gr.addColorStop(.34, rgba(sb, .96)); gr.addColorStop(.6, rgba(sd, .68)); gr.addColorStop(.8, rgba(sd, .3)); gr.addColorStop(1, rgba(sd, 0));
+      g.fillStyle = gr;
+      for (let i = 0; i < pf.length; i += 4) { g.save(); g.translate(pf[i], pf[i + 1]); g.scale(pf[i + 2], pf[i + 3]); g.fillRect(-1, -1, 2, 2); g.restore(); }
       return;
     }
     const body = mixHex(lit, shade, .42), cool = mixHex(lit, shade, .92);
@@ -492,22 +538,22 @@ const Scene2D = (() => {
     for (let i = 0; i < pf.length; i += 4) { g.moveTo(pf[i] + pf[i + 2], pf[i + 1]); g.arc(pf[i], pf[i + 1], pf[i + 2], 0, TAU); }
     g.fill();
     const gco = g.globalCompositeOperation; g.globalCompositeOperation = 'source-atop';
+    // each lobe's cool shadow and sunlit cap, from the two gradients of the unit circle each lobe is scaled from
+    const e = lobeGrads(g, lit, cool, lx, ly), ux = e.ux, uy = e.uy, vx = e.vx, vy = e.vy, gs = e.gs, gc = e.gc;
     for (let i = 0; i < pf.length; i += 4) {
-      const x = pf[i], y = pf[i + 1], R = pf[i + 2];
-      let cx = x - lx * R * .35, cy = y - ly * R * .3 + R * .38, gr = g.createRadialGradient(cx, cy, 0, cx, cy, R);
-      gr.addColorStop(0, rgba(cool, .5)); gr.addColorStop(.55, rgba(cool, .3)); gr.addColorStop(1, rgba(cool, 0));
-      g.fillStyle = gr; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
-      cx = x + lx * R * .3; cy = y + ly * R * .36; gr = g.createRadialGradient(cx, cy, 0, cx, cy, R * 1.05);
-      gr.addColorStop(0, lit); gr.addColorStop(.4, lit); gr.addColorStop(.72, rgba(lit, .45)); gr.addColorStop(1, rgba(lit, 0));
-      g.fillStyle = gr; g.fillRect(cx - R * 1.05, cy - R * 1.05, 2.1 * R, 2.1 * R);
+      const R = pf[i + 2];
+      g.save(); g.translate(pf[i], pf[i + 1]); g.scale(R, R);
+      g.fillStyle = gs; g.fillRect(ux - 1, uy - 1, 2, 2);
+      g.fillStyle = gc; g.fillRect(vx - 1.05, vy - 1.05, 2.1, 2.1);
+      g.restore();
     }
     g.globalCompositeOperation = gco;
   }
   // the lower part cooling into the flat grey-blue base: the bottom sixth in the base colour
   function underside(g, sh, base, shade) {
-    const top = -sh.H * .6, gr = g.createLinearGradient(0, top, 0, 1), dk = mixHex(base, shade, .25);
-    gr.addColorStop(0, rgba(base, 0)); gr.addColorStop(.45, rgba(base, .32)); gr.addColorStop(.72, rgba(base, .72)); gr.addColorStop(.84, rgba(base, .95)); gr.addColorStop(1, rgba(dk, 1));
-    g.fillStyle = gr; g.fillRect(sh.x0, top, sh.x1 - sh.x0, 3 - top);
+    const top = -sh.H * .6;
+    g.save(); g.translate(0, top); g.scale(1, 1 - top);   // the unit square's 0..1 on top..1
+    g.fillStyle = undersideGrad(g, base, shade); g.fillRect(sh.x0, 0, sh.x1 - sh.x0, (3 - top) / (1 - top)); g.restore();
   }
   function paintCloud(g, cd, st, cw, zoom) {
     const sh = cloudShape(cd), Pk = PALETTES[st], s = cw / (sh.x1 - sh.x0), streak = cd.type === 1;
@@ -538,9 +584,9 @@ const Scene2D = (() => {
       d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(0, 0, w, h);
       d.setTransform(s, 0, 0, s, -sh.x0 * s, -sh.y0 * s);
       lobes(d, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak, zoom);
-      const gr = d.createLinearGradient(0, line - DUSK_F, 0, line + DUSK_F);
-      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000');
-      d.globalCompositeOperation = 'destination-in'; d.fillStyle = gr; d.fillRect(sh.x0 - 1, sh.y0 - 1, sh.x1 - sh.x0 + 2, sh.y1 - sh.y0 + 2);
+      const e0 = line - DUSK_F, e2 = 2 * DUSK_F;   // the unit square's 0..1 on the edge's depth
+      d.globalCompositeOperation = 'destination-in'; d.fillStyle = edgeGrad(d);
+      d.save(); d.translate(0, e0); d.scale(1, e2); d.fillRect(sh.x0 - 1, (sh.y0 - 1 - e0) / e2, sh.x1 - sh.x0 + 2, (sh.y1 - sh.y0 + 2) / e2); d.restore();
       d.globalCompositeOperation = 'source-over';
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(duskCv, 0, 0, w, h, 0, 0, w, h); g.restore();
       base = DUSK_LOW[1]; shade = DUSK_LOW[2];
@@ -645,11 +691,12 @@ const Scene2D = (() => {
     const hx = w * (.8 + .1 * r()), hy = h * (.18 + .1 * r()), tx = w * (.04 + .06 * r()), ty = h * (.7 + .14 * r());
     const mx = hx - w * (.25 + .1 * r()), my = hy + h * (.02 + .08 * r());
     const X = u => (1 - u) * (1 - u) * hx + 2 * u * (1 - u) * mx + u * u * tx, Y = u => (1 - u) * (1 - u) * hy + 2 * u * (1 - u) * my + u * u * ty;
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);   // one, for every puff of the veil scaled from the unit circle
+    gr.addColorStop(0, rgba(col, .26)); gr.addColorStop(.6, rgba(col, .12)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr;
     for (let i = 0; i < 6; i++) {
       const u = (i + .5) / 6, x = X(u), y = Y(u) + h * .12 * u, rx = w * (.13 + .04 * Math.sin(Math.PI * u)), ry = h * (.2 + .14 * u);
-      g.save(); g.translate(x, y); g.scale(rx, ry);
-      const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1); gr.addColorStop(0, rgba(col, .26)); gr.addColorStop(.6, rgba(col, .12)); gr.addColorStop(1, rgba(col, 0));
-      g.fillStyle = gr; g.fillRect(-1, -1, 2, 2); g.restore();
+      g.save(); g.translate(x, y); g.scale(rx, ry); g.fillRect(-1, -1, 2, 2); g.restore();
     }
     g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = col;
     const n = 14 + Math.floor(r() * 6);
