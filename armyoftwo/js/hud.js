@@ -265,18 +265,23 @@ function drawHUD(c, t) {
     Q.gradReady = c.createLinearGradient(mx + 18, 0, mx + mw - 18, 0); Q.gradReady.addColorStop(0, '#b8860b'); Q.gradReady.addColorStop(1, '#ffe08a');
   }
   c.fillStyle = ready ? Q.gradReady : Q.grad; rr(c, mx + 18, 46, Math.max(14, (mw - 36) * S.meter / 100), 14, 7); c.fill();
-  // count-in (S.e8, S.origin and S.countIn are state.js fields outside the contract: a REQUEST to W4 asks for them)
+  // count-in (S.e8, S.origin and S.countIn are state.js fields outside the contract: a REQUEST to W4 asks for them).
+  // After Resume (game.js resumeLeft(): seconds until the band comes back in, 0 when no resume count-in plays):
+  // 'Ready…' while more than a beat is left, 'Play!' in the last beat. Never during the round's opening count-in.
   if (play) {
     const beat = S.e8 * 2, ci = S.countIn;
+    let label = '';
     if (t < S.origin + beat * .5) {
-      let label = '';
       if (ci) for (let i = 0; i < 4; i++) if (t >= ci[i]) label = Q.countIn[i];
       if (t >= S.origin - beat * .1) label = 'Play!';
-      if (label) {
-        c.textAlign = 'center'; c.font = '64px "IM Fell English SC", Georgia';
-        c.fillStyle = 'rgba(20,12,6,.5)'; c.fillText(label, W / 2 + 3, 233);
-        c.fillStyle = '#fff4d4'; c.fillText(label, W / 2, 230);
-      }
+    } else {
+      const rl = typeof resumeLeft === 'function' ? resumeLeft() : 0;
+      if (rl > 0) label = rl > beat ? Q.countIn[2] : 'Play!';
+    }
+    if (label) {
+      c.textAlign = 'center'; c.font = '64px "IM Fell English SC", Georgia';
+      c.fillStyle = 'rgba(20,12,6,.5)'; c.fillText(label, W / 2 + 3, 233);
+      c.fillStyle = '#fff4d4'; c.fillText(label, W / 2, 230);
     }
   }
 }
