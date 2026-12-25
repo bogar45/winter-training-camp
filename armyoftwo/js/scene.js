@@ -961,7 +961,7 @@ const Scene2D = (() => {
   // So the surf hands its paths to the canvas as integers on a grid of 1/SQ world px (the context is scaled by 1/SQ
   // for it: `v * SQ | 0`), samples the swash once per world px per frame into SWY (read, interpolated, by every loop
   // that follows the swash), hashes with ihi (an integer; times IH it is ih's value to within 1e-9) and keeps its
-  // inner-loop math inline. At play zoom the foam dots behind the breakers are one cached strip per seed.
+  // inner-loop math inline.
   const SQ = 64, IH = 1 / 1073741824;
   function ihi(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 2; }
   const SWY = new Float64Array(1600), SWX = {i0: 0, n1: 0};
@@ -1009,12 +1009,10 @@ const Scene2D = (() => {
     }
   }
   // The foam the breakers leave behind: dots on a hashed grid (cells 7 x 2.2 from y 476 to 484, on with p .3, radius
-  // .35-.8) for each of the 8 seeds the sets cycle through. DOTS[k]: x, y, r per dot, built once per seed. At play
-  // zoom they are drawn from a cached strip (DOT_DRAW), else live (dotsLive, on the grid). The strip is one family,
-  // 'surfdots', keyed by light state and holding the seed in dotK: when the seed changes (once a set period) the
-  // family is freed, so the cache holds one strip per light state in use (a family per seed held up to 5 MB at DPR 2).
-  const DOTS = [], DOT_X0 = -16, DOT_W = W + 32, DOT_Y0 = 472, DOT_H = 16, DOT_O = {res: 1};
-  let dotK = -1;
+  // .35-.8) for each of the 8 seeds the sets cycle through. DOTS[k]: x, y, r per dot, built once per seed, and drawn
+  // live on the grid (dotsLive, about 230 a frame, one fill): cached strips of them held up to 5 MB at DPR 2, and their
+  // rebuilds at every seed and light change took the cache's build budget and evicted other art.
+  const DOTS = [], DOT_X0 = -16, DOT_W = W + 32;
   function dotList(k) {
     if (DOTS[k]) return DOTS[k];
     const seed = 9 + k * 11, cw = 7, rh = 2.2, p = .3, r0 = .35, r1 = .8, out = [];
@@ -1035,13 +1033,6 @@ const Scene2D = (() => {
       c.moveTo((x + r * 1.6) * SQ | 0, y); c.ellipse(x * SQ | 0, y, r * 1.6 * SQ | 0, r * SQ | 0, 0, 0, TAU);
     }
   }
-  const DOT_DRAW = (g, w, h, st) => {
-    const D = dotList(dotK < 0 ? 0 : dotK), sx = w / DOT_W, sy = h / DOT_H;
-    g.setTransform(sx, 0, 0, sy, -DOT_X0 * sx, -DOT_Y0 * sy);
-    g.fillStyle = LIGHT[Math.max(0, Math.min(LIGHT.length - 1, st | 0))].whitecap; g.beginPath();
-    for (let i = 0; i < D.length; i += 3) { const x = D[i], y = D[i + 1], r = D[i + 2]; g.moveTo(x + r * 1.6, y); g.ellipse(x, y, r * 1.6, r, 0, 0, TAU); }
-    g.fill();
-  };
   function surf(c, P, t) {
     if (!geoQ) surfGeo();
     const SETP = gPer;
@@ -1067,16 +1058,8 @@ const Scene2D = (() => {
         c.globalAlpha = ga * a * .85; c.fillStyle = foam; c.beginPath();
         foamRow(c, x0, x1, 22, 6, 40, 1.3 + 1.3 * u, .9, seed, setPh, step, xcut); c.fill();
       }
-      // the foam left behind the breakers, drifting in (the strip is drawn in world units, outside the grid)
-      const dk = Math.floor(tm / SETP) & 7;
-      if (z < 1.05) {
-        const dr = Math.min(2, Math.max(.5, Math.ceil(deviceScale() * 4) / 4));   // as the clouds': down only past 30%
-        if (dr > DOT_O.res || dr < DOT_O.res * .7) DOT_O.res = dr;
-        if (dk !== dotK) { if (dotK >= 0) Art.cache.invalidate('surfdots'); dotK = dk; }
-        c.restore(); c.globalAlpha = ga * .3;
-        Art.cache.crossfade(c, 'surfdots', LA + LF, DOT_X0, DOT_Y0, DOT_W, DOT_H, DOT_DRAW, DOT_O);
-        c.globalAlpha = ga; c.save(); c.scale(1 / SQ, 1 / SQ);
-      } else { c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); dotsLive(c, dk, x0, x1); c.fill(); }
+      // the foam left behind the breakers, drifting in
+      c.globalAlpha = ga * .3; c.fillStyle = foam; c.beginPath(); dotsLive(c, Math.floor(tm / SETP) & 7, x0, x1); c.fill();
       // wet sand behind the retreating swash, with a sky sheen just below its edge (outlines every s15 px)
       const s15 = Math.max(1, Math.round(step * 1.5)) | 0, xa = Math.floor(x0) | 0;
       let xb = xa;
