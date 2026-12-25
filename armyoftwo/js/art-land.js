@@ -8,13 +8,17 @@
    How it is drawn (contracts.md B.7; art-spec 5.3, 5.4):
    - Static land is painted once per integer light state into Art.cache sprites and crossfaded by S.mix. Sharp sprites
      (the point with First Cliff, its boulders and the cast shadows of the tower and house; the tower; the house; the
-     yard; each tree) use the two zoom buckets of B.7: 1x for z <= 1.15 and 2.6x for z <= 2.7, built only when in view.
-     The long soft strips (the beach and both dunes) are one 1x sprite each, upscaled up to z 2.7. Above z 2.7
-     (cutscenes) the same painters run live, culled to the view, from the two neighbouring states' palettes blended
-     in sRGB at S.mix (memoized at 1/64 of mix), which is how the crossfade blends the sprites.
+     yard; each tree; the back dune's shrubs, in groups) use the two zoom buckets of B.7, 1x for z <= 1.15 and 2.6x
+     above, built only when in view. The long strips (the beach and both dunes) are one 1x sprite each up to z 1.15;
+     above it only their soft sand and dune shading stay a 1x sprite, and the small sharp things on them (wrack,
+     shells, tufts, goldenrod, the log, the posts, the beach's tree shadows) are painted live, culled to the view.
+   - The handover (xf): from z 2.45 to 2.75 (XF0, XF1) the sprites fade out over the same painters run live, culled
+     to the view, from the two neighbouring states' palettes blended in sRGB at S.mix (memoized at 1/64 of mix),
+     which is how the crossfade blends the sprites; from z 2.75 (the cutscenes' close shots) the land is all live
+     but First Cliff, which keeps its 2.6x sprite behind its haze.
    - Detail by zoom (art-spec 1.2-1.4) is never cached: mortar courses and joints, shingle courses, glazing bars, door
      planks, brickwork and the fine edges of the trees are a live overlay that fades in over z 1.7-2.3 (the finest over
-     2.4-3.1) on top of sprites and live painting alike, so nothing pops when the camera crosses a bucket or z 2.7.
+     2.4-3.1) on top of sprites and live painting alike, so nothing pops at z 1.15 or through the handover.
    - The sun line of art-spec 2.6 (mix 1.3-2) is a multiply pass over the tower and house, the same at every zoom.
    - Live every frame: the lamp (flames, warm panes, halo sprite), lit windows, the open door, chimney smoke, the
      beachgrass (six colour buckets per dune, R4), the goldenrod, a monarch in round 1. The surf on the bar, the point's
@@ -59,13 +63,18 @@ const LandArt = {
     ground: [.8, .86, .52, .1], shade: [0, 0, 0, 0]},
   PAL: [null, null, null, null], RGB: [null, null, null, null], LT: [null, null, null, null], HX: [],
   // The palette keys the live parts read at every zoom: lit panes and door, grass, goldenrod, monarch and the detail
-  // overlays. LP holds them blended at S.mix; FP holds every key (live painting above z 2.7).
+  // overlays. LP holds them blended at S.mix; FP holds every key, for painting live (the strips' sharp parts above
+  // z 1.15, everything from the start of the handover, XF0). Both blend at the same 1/64 step of the mix, so a key
+  // reads the same from either.
   LK: ['gb0', 'gb1', 'gb2', 'gb3', 'gb4', 'gb5', 'seed', 'goldStem', 'goldSh', 'goldLit', 'monarch', 'monarchD',
     'plank', 'plankLine', 'plankL', 'hinge', 'gJ', 'gJd', 'gLich', 'doorD', 'domeLit', 'fl0', 'fl1', 'fl2', 'wallLine',
     'wallDark', 'trim', 'roofLine', 'brickLine', 'brickL', 'logBark', 'woodD', 'bWet', 'cR3', 'pnLit', 'pnSh', 'lx', 'lf'],
   LP: {}, lq: -1, FP: {}, fq: -1, pv: 0,
   // the frame: zoom, device scale, mix (NaN-safe), detail fades, mode, reduced motion, forced cache builds
   z: 1, ds: 1, m: 0, a: 0, a2: 0, mode: '', mo: 1, fk: 1, fb: 0, FBM: 3, fc: -1, live: false, lv: false, ov: 1, ka: 1,
+  // the handover from sprites to live paint (xf): it starts at z XF0 and is over at XF1, centred on z 2.6 where the
+  // 2.6x sprites are drawn 1:1, and done before the cutscenes' close shots (I1.2 holds z 2.8 for 4.4 s)
+  XF0: 2.45, XF1: 2.75,
   vx0: 0, vx1: 1280, vy0: 0, vy1: 720,
   H0: {smoke: 0, windows: 0, door: 0, extras: true},          // drawHouse's house when S.house is missing
 
@@ -202,7 +211,8 @@ const LandArt = {
   },
   lp() { const q = Math.round(this.m * 64); if (q !== this.lq) { this.lq = q; this.blend(this.LP, this.LK, this.m); } return this.LP; },
   fp() { const q = Math.round(this.m * 64); if (q !== this.fq) { this.fq = q; this.blend(this.FP, null, this.m); this.pv++; } return this.FP; },
-  pp() { return this.z > 2.7 ? this.fp() : this.lp(); },
+  // the palette for the live parts: FP once anything is painted live from it (the handover has begun), else LP
+  pp() { return this.z > this.XF0 ? this.fp() : this.lp(); },
 
   // ---- the frame (every contracted function starts here) ----
   view() {
@@ -251,7 +261,8 @@ const LandArt = {
   },
   // LandArt.prewarm(b, state, ms, rect) (contract note 9): builds ahead, behind a story card, the sprites a shot will
   // draw, so its first frame builds nothing. b 0: the 1x sprites (z up to 1.15), 1: the 2.6x ones and the strips' soft
-  // parts (above it); state the integer light state 0-3; rect {x0, y0, x1, y1} the shot's view in world units, taken
+  // parts (above it, until the handover ends at z 2.75: a shot held at 2.75 or closer paints the land live and needs
+  // none); state the integer light state 0-3; rect {x0, y0, x1, y1} the shot's view in world units, taken
   // as at least the least view those sprites serve (grow()). Each missing sprite of an element in it is built through
   // Art.cache.get at the size sprite() asks for and flushed (getImageData) so its raster work is done now, not on the
   // cut. A call stops once ms is spent; after a first build it starts another only when that one's measured cost (from
@@ -332,10 +343,10 @@ const LandArt = {
     return G;
   },
   R0: {x0: 0, y0: 0, x1: W, y1: H},
-  // Draw an element when it is in view: its sprite, live paint from z 2.85 (this.live tells the painters to cull to
-  // the view), and over z 2.55-2.85 the live paint under the fading sprite (xf); a far element (First Cliff, behind
-  // 25% haze) keeps its 2.6x sprite. this.lv: painted live alone (the details drawn over a sprite are then inline);
-  // this.ov: the weight of those details over the sprite. Returns whether anything was drawn.
+  // Draw an element when it is in view: its sprite, live paint from z XF1 (this.live tells the painters to cull to
+  // the view), and over the handover (XF0-XF1) the live paint under the fading sprite (xf); a far element (First
+  // Cliff, behind 25% haze) keeps its 2.6x sprite. this.lv: painted live alone (the details drawn over a sprite are
+  // then inline); this.ov: the weight of those details over the sprite. Returns whether anything was drawn.
   put(c, e, z) {
     if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) return false;
     const u = e.far ? 0 : this.xf(z);
@@ -347,13 +358,13 @@ const LandArt = {
     if (u < 1) { const ga = c.globalAlpha; c.globalAlpha = ga * (1 - u); this.sprite(c, e, z); c.globalAlpha = ga; }
     return true;
   },
-  // How far zoom z is through the handover from sprites to live paint: 0 up to z 2.55, 1 from 2.85, smoothstep between
-  // (AC8: nothing snaps at the old edge at 2.7).
-  xf(z) { return z <= 2.55 ? 0 : z >= 2.85 ? 1 : this.ss((z - 2.55) / .3); },
-  // A strip (the beach, the dunes: element e, its soft part es, the beach's tree shadows eh) for zoom z. Up to z 1.15
+  // How far zoom z is through the handover from sprites to live paint: 0 up to z XF0 (2.45), 1 from XF1 (2.75),
+  // smoothstep between (AC8: nothing snaps at the old edge at 2.7)
+  xf(z) { return z <= this.XF0 ? 0 : z >= this.XF1 ? 1 : this.ss((z - this.XF0) / (this.XF1 - this.XF0)); },
+  // A strip (the beach, the dunes: element e, its soft part es; beach: it has tree shadows) for zoom z. Up to z 1.15
   // the whole strip's 1x sprite (play). Above that only the soft sand and dune shading come from a 1x sprite, where
   // upscaling does not show; the small sharp things on them (wrack, shells, tufts, shrubs, goldenrod, the log, the
-  // posts) are painted live over it, culled to the view, so they stay crisp at every zoom; and over z 2.55-2.85 the
+  // posts) are painted live over it, culled to the view, so they stay crisp at every zoom; and over the handover the
   // soft sprite fades into the soft part painted live. The beach's tree shadows fall over its shells and wrack, so
   // they come last, as a sprite of their own and live paint, each at its share of the handover.
   strip(c, e, es, eh, z) {
@@ -1220,7 +1231,7 @@ const LandArt = {
     // purple fruit); goldenrod clumps
     if (this.yin(505, 580)) {
       this.tufts(g, p, this.DTB, 1, p.gb3, p.gb5, p.seedD);
-      if (this.live && this.z < 2.85) this.shrubSprites(g, p); else this.shrubs(g, p, this.SHB);
+      if (this.live && this.z < this.XF1) this.shrubSprites(g, p); else this.shrubs(g, p, this.SHB);
       this.golds(g, p, this.GCB, 0, 0, this.live);
     }
     // a bleached driftwood log half sunk in the dune's face, between the stations and below the sisters' hands (AP10:
@@ -1239,9 +1250,9 @@ const LandArt = {
       g.fillStyle = p.dnHD; g.globalAlpha = .5; g.beginPath(); g.ellipse(796.8, 546.15, .75, 1.7, 0, 0, 6.283); g.fill(); g.globalAlpha = 1;
     }
   },
-  // The shrubs painted live between z 1.15 and 2.85 cost more than all the rest of the dune's small things (some 1500
+  // The shrubs painted live between z 1.15 and XF1 cost more than all the rest of the dune's small things (some 1500
   // small lumps), so there they come from 2.6x sprites of their own, one per group of overlapping shrubs (EG, SHG);
-  // over the handover (z 2.55-2.85) the live shrubs go under the fading sprites, as in put(). A group whose sprite is
+  // over the handover (XF0-XF1) the live shrubs go under the fading sprites, as in put(). A group whose sprite is
   // not in the cache for this light yet is painted live, and is built (drawn at alpha 0) only in a frame that has
   // forced no other build so far, one group a frame, so the shrubs never hold back the cedars' or the house's sprites
   // at a cut. this.live is off while a sprite draws, so a sprite built here holds all of its group's shrubs.
@@ -1879,8 +1890,8 @@ function drawShore(c, P, t) {
 function drawBackDune(c, P, t, between = null) {
   const L = LandArt, z = L.view();
   L.strip(c, L.EBD, L.EBDs, null, z);
-  // the trees hand over from their sprites to live paint over z 2.55-2.85 (L.xf), and start to sway only after it
-  const p = L.pp(), u = L.xf(z), live = u > 0, sw = live ? L.ss(clamp((z - 2.85) / .5, 0, 1)) * L.mo : 0, TV = L.TV, TK = L.TK, TVE = L.TVE;
+  // the trees hand over from their sprites to live paint over the handover (L.xf), and start to sway only after it
+  const p = L.pp(), u = L.xf(z), live = u > 0, sw = live ? L.ss(clamp((z - L.XF1) / .5, 0, 1)) * L.mo : 0, TV = L.TV, TK = L.TK, TVE = L.TVE;
   for (let pass = 0; pass < 2; pass++) {
     if (pass === 1 && between) between(c, P, t);
     // the row's trees in view: their sprites, or painted live colour by colour with a gentle sway, each crown always
