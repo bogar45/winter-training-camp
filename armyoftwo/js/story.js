@@ -168,14 +168,18 @@ const STY_SLM = {T: null, ink: -1, fk: -1, name: '', key: '', w: 0};
 const STY_IRIS = {r: 250};
 
 // While the page is hidden during a scene, the audio clock stops with the game clock (B.9 wiring). The context is
-// resumed on return whether or not the scene is still playing (it may have been stopped while hidden).
+// resumed on return whether or not the scene is still playing (it may have been stopped while hidden). A context that
+// refuses (interrupted or closing) rejects the promise; that refusal is caught here, not left unhandled (CD14).
 document.addEventListener('visibilitychange', () => {
   STY.holdKey = null;                                 // a key or finger let go while the page was hidden sends no 'up'
   if (!A) return;
-  if (document.hidden) { if (Story.active && !STY.paused) { STY.paused = true; A.suspend(); } }
-  else styResume();
+  if (document.hidden) {
+    if (Story.active && !STY.paused) { STY.paused = true; const pr = A.suspend(); if (pr && pr.catch) pr.catch(() => {}); }
+  } else styResume();
 });
-function styResume() { if (STY.paused) { STY.paused = false; if (A) A.resume(); } }
+function styResume() {
+  if (STY.paused) { STY.paused = false; if (A) { const pr = A.resume(); if (pr && pr.catch) pr.catch(() => {}); } }
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The director
