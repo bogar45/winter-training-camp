@@ -126,7 +126,7 @@ const STY = {
   hide: new Set(), unhide: null, rm: false, seeking: false, ff: false, clock0: 0, burntMean: 735,
   cam: {x: 640, y: 305, z: 1}, tmp: {x: 0, y: 0, z: 1}, pt: {x: 0, y: 0},
   holdKey: null, holdLc: '', holdT0: 0, gameShot: false, hintTx: '', hintFk: -1, hintW: 0, seen: false,
-  plateA: 0, caps: [], slate: null, slateT0: 0, touch: false, lastUse: {}, sepiaVg: null, sepiaCtx: null,
+  plateA: 0, caps: [], slate: null, slateT0: 0, slateInk: false, touch: false, lastUse: {}, sepiaVg: null, sepiaCtx: null,
   fontKey: -1, fellKey: 0, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
   bus: null, muf: null, mufOff: 20000, dest: null, ring: null, ringEnd: 0, rings: [], nb: null, nbCtx: null, paused: false,
@@ -436,7 +436,10 @@ function styShot(i) {
   for (const v in STY.lastUse) if (STY.lastUse[v] === i - 1 && STY_CACHES[v]) for (const n of STY_CACHES[v]) Art.cache.invalidate(n);
   STY.hide = new Set(STORY.DEFAULT_HIDE.concat(s.hide || []));
   STY.unhide = null;
-  if (s.slate && !(s.slate === STY.slate && s.t - STY.slateT0 < 4.5)) { STY.slate = s.slate; STY.slateT0 = s.t; }
+  // a slate carries on into the next shot when that shot repeats it, unless its look changes (ink on the paper cards,
+  // light on a pill elsewhere): then it comes up afresh in the new look (P2's map slate under P3's sepia harbor)
+  const ink = s.view === 'map' || s.view === 'chapter';
+  if (s.slate && !(s.slate === STY.slate && s.t - STY.slateT0 < 4.5 && ink === STY.slateInk)) { STY.slate = s.slate; STY.slateT0 = s.t; STY.slateInk = ink; }
   STY.caps = styCaps(s);
   STY.gameShot = false;                                  // the shot asks the player to play (K1: no skip on play keys)
   for (const cp of s.captions || []) if (cp.voice === 'game') STY.gameShot = true;
@@ -1504,13 +1507,18 @@ function stySlate(c) {
   c.drawImage(Art.cache.get(m.name, m.key, m.w * k, 44 * k, stySlateDraw), 8, 16, m.w, 44);
   c.globalAlpha = 1;
 }
-// The slate picture: w by 44 units, its text at (16, 28) (the slate's baseline sits at y 44 on the screen).
+// The slate picture: w by 44 units, its text at (16, 28) (the slate's baseline sits at y 44 on the screen). Ink on the
+// paper cards; elsewhere light text on a soft dark pill (AC3, ST18), so it reads over white cumulus, the sepia harbor
+// and the night sky alike.
 function stySlateDraw(g, w, h, key) {
   const k = h / 44, i = key.indexOf('|'), ink = key[i + 1] === '1', T = key.slice(i + 2);
   g.setTransform(k, 0, 0, k, 0, 0);
   g.font = STY.F.slate; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   if (ink) g.fillStyle = '#2a1a0e';
-  else { g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 7 * k; g.shadowOffsetY = 1.5 * k; g.fillStyle = '#f6eedc'; }
+  else {
+    g.fillStyle = 'rgba(18,13,9,.6)'; rr(g, 4, 4, w / k - 8, 36, 18); g.fill();
+    g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 7 * k; g.shadowOffsetY = 1.5 * k; g.fillStyle = '#f6eedc';
+  }
   g.fillText(T, 16, 28);
 }
 
