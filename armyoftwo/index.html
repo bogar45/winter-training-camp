@@ -15,12 +15,16 @@
 <title>The Army of Two</title>
 <style>
 /* The Army of Two: the page and its cards. Owner: W6 (story, text and screens); see aot/contracts.md A.1, B.10, R10.
-   The cards are printed on parchment in ink, with the brick red and navy of the game's palette. Fonts (R10): no web
-   fonts are fetched, so the game works offline after one visit. The stack below uses IM Fell English only where it is
-   already installed, then the system serif stack of art-spec 4.7; no layout depends on which face is used (widths
-   wrap, nothing is sized to a line of text, and screens.js measures each card before it places it).
+   The cards are printed on parchment in ink, with the brick red and navy of the game's palette.
+   Fonts (R10): IM Fell English and IM Fell English SC (Igino Marini,
+   SIL Open Font License 1.1, fonts/OFL.txt) ship with the game as local woff2 files, so they work offline after one
+   visit; until they load, the system serif stack of art-spec 4.7 shows. No layout depends on which face is used
+   (widths wrap, nothing is sized to a line of text, and screens.js measures each card before it places it).
    Shared classes (.card, h1, h2, .sub, .rule, .small, .btn, .pill, kbd) keep the plain look the settings cards
    (settings.js) are built on; this file's own cards (.card.k) add their layout under .k. */
+@font-face{font-family:"IM Fell English";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/IMFellEnglish-Regular.woff2) format("woff2")}
+@font-face{font-family:"IM Fell English";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/IMFellEnglish-Italic.woff2) format("woff2")}
+@font-face{font-family:"IM Fell English SC";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/IMFellEnglishSC-Regular.woff2) format("woff2")}
 :root{
   --ink:#2a1a0e; --ink-soft:#5a4129; --ink-faint:#7b6145; --parch:#f3e7c8; --parch-2:#e9d7aa; --edge:#6b4a2b;
   --red:#9e2a2b; --red-deep:#6e1b1c; --navy:#1d2f4f; --navy-2:#2c4673; --gold:#b8913a; --bg:#0d1626;

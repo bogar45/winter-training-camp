@@ -7,8 +7,8 @@
 // browser to look for a new sw.js; a new version installs beside the old one, takes over, the old set is deleted, and
 // the next load runs it. Anything outside the set goes to the network; an offline page load falls back to the cached
 // index.html.
-const CACHE = 'armyoftwo-v4';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png', './js/config.js', './js/story-data.js', './js/palettes.js', './js/util.js', './js/view.js', './js/settings.js', './js/audio.js', './js/state.js', './js/input.js', './js/game.js', './js/scene.js', './js/art-land.js', './js/art-ships.js', './js/art-people.js', './js/gl-sky-sea.js', './js/hud.js', './js/render.js', './js/screens.js', './js/story.js', './js/main.js'];
+const CACHE = 'armyoftwo-91cf6850';
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png', './icon-512-maskable.png', './fonts/IMFellEnglish-Italic.woff2', './fonts/IMFellEnglish-Regular.woff2', './fonts/IMFellEnglishSC-Regular.woff2', './js/config.js', './js/story-data.js', './js/palettes.js', './js/util.js', './js/view.js', './js/settings.js', './js/audio.js', './js/state.js', './js/input.js', './js/game.js', './js/scene.js', './js/art-land.js', './js/art-ships.js', './js/art-people.js', './js/gl-sky-sea.js', './js/hud.js', './js/render.js', './js/screens.js', './js/story.js', './js/main.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.has(CACHE).then(had => caches.open(CACHE)
     .then(c => c.addAll(ASSETS.map(a => new Request(a, {cache: 'reload'}))))
