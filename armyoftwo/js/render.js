@@ -400,14 +400,18 @@ function worldLayer(c, P, t, i, boats) {
     case 8: if (!LAND_EARLY && !Story.hides('fog')) drawFog(c, P, t); return;            // 7 (today's place)
     case 9: drawPoint(c, P, t); return;                                                  // 7a
     case 10: if (LAND_EARLY) drawLand(c, P, t); return;                                  // 7b-7d
-    case 11: {   // 8: near boats behind the harbor vessels, then the vessels
-      const bh = nearBehind(boats);
-      for (let j = 0; j < boats.length; j++) if (bh[j] === 1) drawBoat(c, P, t, boats[j]);
+    case 11: {   // 8: near boats behind the harbor vessels, then the vessels. The boats have their own guard, so one that
+      // throws never takes the vessels with it; after a throw the boats not reached here go to layer 9 instead (the one
+      // that threw, marked 2, is not tried again this frame). nearBehind clears the marks before anything can throw.
+      try {
+        const bh = nearBehind(boats);
+        for (let j = 0; j < boats.length; j++) if (bh[j] === 1) { bh[j] = 2; drawBoat(c, P, t, boats[j]); }
+      } catch (e) { const bh = NEAR_B.behind; for (let j = 0; j < bh.length; j++) if (bh[j] === 1) bh[j] = 0; worldRecover(c, e, true); }
       if (!Story.hides('schooners')) for (let j = 0; j < S.schooners.length; j++) drawHarborVessel(c, P, t, S.schooners[j]);
       return;
     }
     case 12: Story.drawLayer(c, P, t, 'harbor'); return;                                 // 8s
-    case 13: { const bh = NEAR_B.behind; for (let j = 0; j < boats.length; j++) if (boats[j].p >= .82 && bh[j] !== 1) drawBoat(c, P, t, boats[j]); return; }   // 9: near boats
+    case 13: { const bh = NEAR_B.behind; for (let j = 0; j < boats.length; j++) if (boats[j].p >= .82 && bh[j] === 0) drawBoat(c, P, t, boats[j]); return; }   // 9: near boats
     case 14: drawFireGlow(c, t); return;                                                 // 10
     case 15: drawShore(c, P, t); return;                                                 // 11
     case 16: if (!LAND_EARLY) drawLand(c, P, t); return;                                 // 12 (today's place)
@@ -427,20 +431,38 @@ function worldLayer(c, P, t, i, boats) {
 // 8 and 9: a near boat (p >= .82) whose waterline lies above the waterline of the harbor vessel nearest it in x (its
 // y, S.schooners[i].y) is behind that vessel, so the vessel's bow and bowsprit go over it: it is drawn in layer 8
 // before the vessels, the others in layer 9 after them. A landing barge (p >= .98) is always in front, whatever the
-// vessels' y. Marks NEAR_B.behind[j] for boats[j] (a reused array; boatXY is the contracted position). None while the
-// vessels are hidden.
-const NEAR_B = {behind: new Uint8Array(32)};
+// vessels' y. Marks NEAR_B.behind[j] for boats[j] (a reused array: 1 behind, 2 drawn behind, 0 in front). None while
+// the vessels are hidden. No allocation a frame: boatXY (B.2, the one position formula) returns a new {x, y}, so it is
+// not called per boat. A posed story boat is at (b.wx, b.wy) (B.2). A boat rowing its path comes down the screen as p
+// grows, so with the vessels on one waterline (contracts note 5: one y for all three) "behind" is "p below the p
+// where boatXY's y reaches that line", found once per lane and line by bisection on a reused probe boat. Vessels at
+// different heights fall back to boatXY per boat.
+const NEAR_B = {behind: new Uint8Array(32), vy: NaN, pv: new Float64Array(8), probe: {lane: 0, p: 0, wx: null, wy: null}};
+function nearP(lane, vy) {
+  const q = NEAR_B.probe; let lo = .82, hi = .98;
+  q.lane = lane; q.p = lo; if (boatXY(q).y >= vy) return lo;
+  q.p = hi; if (boatXY(q).y < vy) return hi;
+  for (let i = 0; i < 18; i++) { q.p = (lo + hi) / 2; if (boatXY(q).y < vy) lo = q.p; else hi = q.p; }
+  return hi;
+}
+function nearVesselY(vs, x) {
+  let v = vs[0], d = Math.abs(v.x - x);
+  for (let i = 1; i < vs.length; i++) { const e = Math.abs(vs[i].x - x); if (e < d) { d = e; v = vs[i]; } }
+  return v.y;
+}
 function nearBehind(boats) {
   const B = NEAR_B, vs = S.schooners, n = boats.length;
   if (B.behind.length < n) B.behind = new Uint8Array(n * 2);
   const bh = B.behind; bh.fill(0, 0, n);
   if (Story.hides('schooners') || vs.length === 0) return bh;
+  const vy = vs[0].y; let one = vy === vy;
+  for (let i = 1; i < vs.length; i++) if (vs[i].y !== vy) one = false;
+  if (one && vy !== B.vy) { B.vy = vy; for (let l = 0; l < LANES.length && l < B.pv.length; l++) B.pv[l] = nearP(l, vy); }
   for (let j = 0; j < n; j++) {
     const b = boats[j]; if (b.p < .82 || b.p >= .98) continue;
-    const q = boatXY(b);
-    let v = vs[0], d = Math.abs(v.x - q.x);
-    for (let i = 1; i < vs.length; i++) { const e = Math.abs(vs[i].x - q.x); if (e < d) { d = e; v = vs[i]; } }
-    if (q.y < v.y) bh[j] = 1;
+    if (b.wx != null) { if (b.wy < nearVesselY(vs, b.wx)) bh[j] = 1; }
+    else if (one && b.lane >= 0 && b.lane < LANES.length && b.lane < B.pv.length) { if (b.p < B.pv[b.lane]) bh[j] = 1; }
+    else { const q = boatXY(b); if (q.y < nearVesselY(vs, q.x)) bh[j] = 1; }
   }
   return bh;
 }
