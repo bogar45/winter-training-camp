@@ -954,14 +954,17 @@ const LandArt = {
   },
   // the sub-circles of mass i scaled by k, shifted by (ox, oy) radii; only: the upper ones; a pine's tufts are pads,
   // squashed to .6 of their height; the hiding cedar's sprays are upright, 1.35 times as tall as wide, and its two
-  // leaders end in pointed spray tips (variant 6: a flame of curves, apex 1.6 radii up, leaning downwind by M[i + 4])
+  // leaders are spires of small pointed sprays (variant 6: a flame of curves, apex 1.6 radii up, leaning downwind by
+  // M[i + 4]; 7 and 8: the same flame tipped out to the left or the right by .45 rad about the middle of its foot)
   massPath(g, cd, i, k, ox, oy, only) {
     const M = cd.ms, U = this.MS, x = cd.x + M[i], y = cd.y + M[i + 1], r = M[i + 2], v = M[i + 6], fy = cd.pine ? .6 : cd.hide ? 1.35 : 1, fo = cd.hide ? fy : 1;
-    if (v === 6) {
-      const cx = x + ox * r, cy = y + oy * r * fo, w = r * k, h = r * k * (only ? 1.3 : 1.6), ty = cy - h, tx = cx + (M[i + 4] - .5) * .5 * r * k, by = cy + w * (only ? .2 : .7);
-      g.moveTo(tx, ty); g.quadraticCurveTo(cx + w * .55, cy - h * .35, cx + w, by - w * .25);
-      g.quadraticCurveTo(cx + w * .6, by + w * .45, cx, by + w * .2); g.quadraticCurveTo(cx - w * .6, by + w * .45, cx - w, by - w * .25);
-      g.quadraticCurveTo(cx - w * .55, cy - h * .35, tx, ty); g.closePath();
+    if (v >= 6) {
+      const cx = x + ox * r, cy = y + oy * r * fo, w = r * k, h = r * k * (only ? 1.3 : 1.6), b = w * (only ? .2 : .7) - w * .25, fx = cx, fy0 = cy + b;
+      const a = v === 7 ? -.45 : v === 8 ? .45 : 0, cs = Math.cos(a), sn = Math.sin(a), up = -h - b, lean = v === 6 ? (M[i + 4] - .5) * .5 * r * k : 0;
+      // the points about the foot (fx, fy0): apex (lean, up), corners (+-w, 0), bottom (0, .45 w)
+      g.moveTo(fx + lean * cs - up * sn, fy0 + lean * sn + up * cs);
+      this.qr(g, fx, fy0, cs, sn, w * .55, up + h * .65, w, 0); this.qr(g, fx, fy0, cs, sn, w * .6, w * .7, 0, w * .45);
+      this.qr(g, fx, fy0, cs, sn, -w * .6, w * .7, -w, 0); this.qr(g, fx, fy0, cs, sn, -w * .55, up + h * .65, lean, up); g.closePath();
       return;
     }
     const o = v * 12;
@@ -972,6 +975,8 @@ const LandArt = {
       if (fy === 1) g.arc(bx, by, rr, 0, 6.283); else g.ellipse(bx, by, rr, rr * fy, 0, 0, 6.283);
     }
   },
+  // a quadratic curve through points given about (fx, fy) and turned by the angle whose cosine and sine are cs, sn
+  qr(g, fx, fy, cs, sn, ax, ay, bx, by) { g.quadraticCurveTo(fx + ax * cs - ay * sn, fy + ax * sn + ay * cs, fx + bx * cs - by * sn, fy + bx * sn + by * cs); },
   envPath(g, cd, s) {                        // the crown's envelope, scaled by s toward its centre line
     const E = cd.env, x = cd.x, y = cd.y, c = cd.cx;
     g.moveTo(x + c[0] + (E[0] - c[0]) * s, y + E[1]);
@@ -1638,14 +1643,15 @@ LandArt.puffSprite = (g, w, h, key) => {
       [498, 1127, 1175], [510, 1127.8, 1174.2], [518, 1130, 1172], [524, 1134, 1167], [526, 1138, 1162]];
     const at = (yy, s) => { let i = 0; while (i < HW.length - 2 && HW[i + 1][0] < yy) i++; const A0 = HW[i], A1 = HW[i + 1], f = clamp((yy - A0[0]) / (A1[0] - A0[0]), 0, 1); return lerp(A0[s], A1[s], f); };
     // the envelope [x, y, center line], clockwise on screen from the left tip: the two leaders and the notch, then the
-    // body's sides, wavy so that the lighter core inside them has no straight edge
-    const P = [1140, 428, 1140, 1141.8, 431, 1140, 1143, 434, 1140, 1143.6, 436.2, 1140, 1146.6, 437.6, 1148.5, 1148.5, 438.2, 1148.5,
-      1150.4, 437.6, 1148.5, 1151.7, 436.1, 1157, 1153.8, 433.3, 1157, 1157, 431, 1157, 1159.9, 433.3, 1157, 1161.7, 435.9, 1157, 1164.8, 437.9, 1150];
+    // body's sides, wavy so that the lighter core inside them has no straight edge. Near the tips it runs just inside
+    // the tip sprays, whose curved flanks make the points
+    const P = [1140, 429.2, 1140, 1141.5, 431.2, 1140, 1143, 434, 1140, 1143.6, 436.2, 1140, 1146.6, 437.6, 1148.5, 1148.5, 438.2, 1148.5,
+      1150.4, 437.6, 1148.5, 1151.7, 436.1, 1157, 1155.2, 433.8, 1157, 1157, 432.2, 1157, 1158.6, 433.8, 1157, 1161.7, 435.9, 1157, 1164.8, 437.9, 1150];
     const wave = yy => .9 * Math.sin(yy * .63) + .5 * Math.sin(yy * 1.7 + 1);
     for (let yy = 440; yy < 524; yy += 2) P.push(at(yy, 2) + wave(yy), yy, 1150);
     P.push(1167, 524, 1150, 1162, 526, 1150, 1138, 526, 1150, 1134, 524, 1150);
     for (let yy = 522; yy >= 440; yy -= 2) P.push(at(yy, 1) - wave(yy + 9), yy, 1150);
-    P.push(1131.3, 437.5, 1144, 1135.2, 436.2, 1140, 1136.3, 433.2, 1140, 1137.9, 430.4, 1140);
+    P.push(1131.3, 437.5, 1144, 1135.2, 436.2, 1140, 1136.3, 433.2, 1140, 1138.3, 430.8, 1140);
     const env = [], cx = [];
     for (let k = 0; k < P.length; k += 3) { env.push(P[k] - x, P[k + 1] - y); cx.push(P[k + 2] - x); }
     const mm = [], hgt = yy => clamp((bot - yy) / (bot - top), 0, 1);
@@ -1657,14 +1663,30 @@ LandArt.puffSprite = (g, w, h, key) => {
     };
     // the two leaders, each a spire of small sprays under a pointed tip spray (variant 6, leaning downwind), and the
     // shoulders that carry them out to the body's width at y 440
-    const L = [1139.6, 431.8, 2.4, 6, 1156.8, 434.7, 2.3, 6, 1137, 432.8, 2, 0, 1136.4, 435.4, 2.8, 0, 1140.9, 435, 2.6, 4, 1155.2, 437.8, 2.7, 1,
-      1158.8, 437.4, 2.7, 5, 1138.2, 439.6, 3, 3, 1142.4, 439.8, 3, 1, 1153.8, 441, 3, 2, 1160.8, 440.2, 3, 4, 1148.6, 441.6, 3.1, 5,
+    const L = [1139.8, 431.1, 1.95, 6, 1156.9, 434, 1.9, 6, 1137, 432.8, 2, 0, 1136.4, 435.4, 2.8, 0, 1140.9, 435, 2.6, 4, 1139.6, 433.4, 1.6, 3,
+      1155.2, 437.8, 2.7, 1, 1158.8, 437.4, 2.7, 5, 1156.8, 436, 1.6, 2, 1161, 438.6, 1.7, 3,
+      1138.2, 439.6, 3, 3, 1142.4, 439.8, 3, 1, 1153.8, 441, 3, 2, 1160.8, 440.2, 3, 4, 1148.6, 441.6, 3.1, 5,
       1133.4, 440, 3, 4, 1131.4, 440.7, 3, 1, 1165.2, 441.8, 3, 3, 1132.4, 440.4, 1.7, 6, 1166.2, 440.4, 1.8, 6, 1163, 439.4, 1.6, 6];
     // (a leader's sprays take their light across that leader, so each spire has its own lit and shaded side)
+    const lead = (mx, my, lim) => { if (my < lim) mm[mm.length - 4] = clamp((mx - (mx < 1148.5 ? 1139.4 : 1157)) / 4.5, -1, 1); };
     for (let k = 0; k < L.length; k += 4) {
       add(L[k], L[k + 1], L[k + 2], L[k + 3]);
       if (L[k + 3] === 6) mm[mm.length - 3] = .7;
-      if (L[k + 1] < 438.5) mm[mm.length - 4] = clamp((L[k] - (L[k] < 1148.5 ? 1139.4 : 1157)) / 4.5, -1, 1);
+      lead(L[k], L[k + 1], 438.5);
+    }
+    // small round sprays along the leaders' sides and the notch, where the silhouette draws the envelope (.85 of the
+    // way to its center lines): one every 1.6-2.1 px, each bulging .35-.7 px past the edge, so the outline there is a
+    // run of small curves (none within 2.4 px of a tip, where the tip spray makes the point)
+    const T = [], tip = (px, py) => Math.min(Math.hypot(px - 1140, py - 428), Math.hypot(px - 1157, py - 431));
+    for (const k of [P.length - 9, P.length - 6, P.length - 3, 0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36]) T.push(P[k + 2] + (P[k] - P[k + 2]) * .85, P[k + 1]);
+    for (let j = 0, run = .9; j + 3 < T.length; j += 2) {
+      const ax = T[j], ay = T[j + 1], dx = T[j + 2] - ax, dy = T[j + 3] - ay, len = Math.hypot(dx, dy), nx = dy / len, ny = -dx / len;
+      for (; run < len; run += 1.6 + rr() * .5) {
+        const px = ax + dx * run / len, py = ay + dy * run / len; if (tip(px, py) < 2.4) continue;
+        const rad = 1.25 + rr() * .45, ext = Math.hypot(nx, ny * 1.35) * rad * .95, bump = .35 + rr() * .35;
+        const sx = px - nx * (ext - bump), sy = py - ny * (ext - bump); add(sx, sy, rad, Math.floor(rr() * 6)); lead(sx, sy, 440);
+      }
+      run -= len;
     }
     // the body: the crowns of the two stems grown together, two columns of sprays with a dark seam wandering between
     // them under the notch, in staggered rows from y 444 down; the sprays grow toward the foot, each row's ends reach
