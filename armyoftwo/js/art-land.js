@@ -994,9 +994,11 @@ const LandArt = {
     for (let j = 2; j < E.length; j += 2) g.lineTo(x + c[j >> 1] + (E[j] - c[j >> 1]) * s, y + E[j + 1]);
     g.closePath();
   },
-  crownPath(g, cd, k) {                      // the envelope and every mass: the solid silhouette
+  // the solid silhouette: the envelope and the masses that reach its edge (cd.ed; the rest lie inside it and add
+  // nothing to the one fill)
+  crownPath(g, cd) {
     this.envPath(g, cd, .85);
-    for (let i = 0; i < cd.ms.length; i += 7) this.massPath(g, cd, i, k, 0, 0, false);
+    const D = cd.ed; for (let j = 0; j < D.length; j++) this.massPath(g, cd, D[j], 1, 0, 0, false);
     // the guaranteed cover over x 1132-1168, y 440-458 (contracts C.3 N5): no hard box but a scalloped patch, the box
     // inset 3 px and sprays of r 3.2 every 5 px or less along its edges (HCOV), never right of x 1169.5
     if (cd.hide) { const C = this.HCOV; g.rect(1135, 443, 30, 12); for (let j = 0; j < C.length; j += 2) { g.moveTo(C[j] + 3.2, C[j + 1]); g.arc(C[j], C[j + 1], 3.2, 0, 6.283); } }
@@ -1004,82 +1006,104 @@ const LandArt = {
   // The trees T[0..n-1] (cedars), painted color by color: one tree into its sprite, or every cedar of a row in view
   // when painting live, each under its own sway K[i] (a path takes the transform when it is built, so one fill per
   // color serves them all; contracts D, critic B3). A sliced build (prewarm) paints in phase 0 the trunks, the
-  // silhouettes and the darkest bodies, in phase 1 the next two bodies, in phase 2 the rest.
+  // silhouettes and the darkest bodies, in phase 1 the next two bodies, in phase 2 the rest. The hiding cedar painted
+  // live (147 sprays, some 2000 curves a frame) fills paths of its own instead, kept while the palette holds
+  // (hidePaths), after each color's shared fill: trees never overlap, so the picture is the same.
   paintCedar(g, p, cd) {
     if (cd.pine) { this.paintPine(g, p, cd); return; }
     this.ONE[0] = cd; this.paintTrees(g, p, this.ONE, 1, null);
   },
   ONE: [null], TV: [], TK: new Float32Array(9), TVE: [], PK: new Float32Array(1),
   tx(g, cd, K, i) { if (K) { g.save(); g.translate(0, cd.y); g.transform(1, 0, K[i], 1, 0, 0); g.translate(0, -cd.y); } },
+  // the passes (TP): 0-1 the trunks, 2 the silhouette, 3-6 the bodies, 7 their soft shadows, 8 the sunlit tips, 9 the
+  // bronze flecks, 10 the moon's rim; a sliced build's phase ph paints passes TP0[ph + 1] to TP1[ph + 1] - 1
+  TP0: [0, 0, 4, 6], TP1: [11, 4, 6, 11],
   paintTrees(g, p, T, nt, K) {
-    const lx = p.lx, ox = lx * .12, oy = -.08, cx = lx * .34 + .04, cy = -.3, ph = this.ph;
+    const ph = this.ph, j0 = this.TP0[ph + 1], j1 = this.TP1[ph + 1];
     for (let t = 0; t < nt; t++) { const M = T[t].ms, LV = T[t].lv; for (let i = 0, j = 0; i < M.length; i += 7, j++) LV[j] = this.lev(p, M[i + 3], M[i + 5], M[i + 4]); }
-    // the short trunks of shredded red-brown bark (the hiding cedar has two stems grown together), lit on the right
-    for (let pass = ph > 0 ? 2 : 0; pass < 2; pass++) {
-      g.beginPath();
-      for (let t = 0; t < nt; t++) {
-        const cd = T[t], x = cd.x, y = cd.y, h = cd.h, tw = 1.2 + h * .014; this.tx(g, cd, K, t);
-        for (let s = 0; s < cd.stems.length; s += 2) { const sx = x + cd.stems[s], th = h * cd.stems[s + 1]; if (pass) g.rect(sx + tw * .1, y - th, tw * .6, th + .5); else g.rect(sx - tw, y - th, tw * 2, th + .5); }
-        if (K) g.restore();
-      }
-      g.fillStyle = pass ? p.barkL : p.bark; g.fill();
-    }
-    // the solid silhouettes in the deepest shade
-    if (ph < 1) { g.beginPath(); for (let t = 0; t < nt; t++) { this.tx(g, T[t], K, t); this.crownPath(g, T[t], 1); if (K) g.restore(); } g.fillStyle = p.cR0; g.fill(); }
-    // the bodies, darkest first, each shifted toward the light so a dark rim stays on its shaded side; the darkest
-    // pass also lightens each crown's core (the crevices between the masses), and each lighter pass carries the lit
-    // caps of the masses one tone darker (their upper lumps, toward the key)
-    for (let L = ph < 1 ? 1 : ph === 1 ? 2 : 4, LE = ph === 0 ? 2 : ph === 1 ? 4 : 5; L < LE; L++) {
-      g.beginPath(); let any = L === 1;
-      for (let t = 0; t < nt; t++) {
-        const cd = T[t], M = cd.ms, LV = cd.lv; this.tx(g, cd, K, t);
-        if (L === 1) this.envPath(g, cd, .7);
-        for (let i = 0, j = 0; i < M.length; i += 7, j++) {
-          if (LV[j] === L) { this.massPath(g, cd, i, .86, ox, oy, false); any = true; }
-          else if (L >= 3 && LV[j] + 1 === L) { this.massPath(g, cd, i, .5, cx, cy, true); any = true; }
-        }
-        if (K) g.restore();
-      }
-      if (any) { g.fillStyle = L === 1 ? p.cR1 : L === 2 ? p.cR2 : L === 3 ? p.cR3 : p.cR4; g.fill(); }
-    }
-    if (ph === 0 || ph === 1) return;
-    // the soft shadow each lit mass casts on the one below it (the shaded side is dark enough without)
-    g.beginPath();
-    for (let t = 0; t < nt; t++) {
-      const cd = T[t], M = cd.ms, LV = cd.lv, sy = cd.hide ? .78 : .58; this.tx(g, cd, K, t);
-      for (let i = 0, j = 0; i < M.length; i += 7, j++) { if (LV[j] < 2) continue; const r = M[i + 2], bx = cd.x + M[i] - lx * .2 * r, by = cd.y + M[i + 1] + sy * r; g.moveTo(bx + r * .62, by); g.ellipse(bx, by, r * .62, r * .22, 0, 0, 6.283); }
-      if (K) g.restore();
-    }
-    g.fillStyle = p.cDeep; g.globalAlpha = .36; g.fill(); g.globalAlpha = 1;
-    // the sunlit tips on the brightest masses, then a few bronze flecks (old scale leaves)
-    for (let pass = 0; pass < 2; pass++) {
+    let hi = -1;
+    if (this.live && p === this.FP) for (let t = 0; t < nt; t++) if (T[t].hide) hi = t;
+    const HP = hi < 0 ? null : this.hidePaths(T[hi], p), ns = hi < 0 ? nt : nt - 1;
+    for (let j = j0; j < j1; j++) {
+      if (j === 10 && !(p.night && p.rimA > .01)) continue;
       g.beginPath(); let any = false;
-      for (let t = 0; t < nt; t++) {
-        const cd = T[t], M = cd.ms, LV = cd.lv; this.tx(g, cd, K, t);
-        for (let i = 0, j = 0; i < M.length; i += 7, j++) {
-          if (pass === 0) { if (LV[j] === 4) { this.massPath(g, cd, i, .44, cx * 1.1, cy * 1.15, true); any = true; } continue; }
-          const q = M[i + 4]; if (q < .4 || q > .46) continue;
-          const r = M[i + 2], bx = cd.x + M[i] + r * .3, by = cd.y + M[i + 1] - r * .1, rr = Math.min(1, r * .2); g.moveTo(bx + rr, by); g.arc(bx, by, rr, 0, 6.283); any = true;
-        }
-        if (K) g.restore();
+      for (let t = 0; t < nt; t++) { if (t === hi) continue; this.tx(g, T[t], K, t); if (this.treePass(g, j, T[t], p)) any = true; if (K) g.restore(); }
+      // (a pass that always filled still does, so the draw calls of a row without the hiding cedar stay as they were)
+      if (ns && (any || j < 4 || j === 7 || j === 10)) this.passPaint(g, j, p, null);
+      if (HP && HP.n[j]) { this.tx(g, T[hi], K, hi); this.passPaint(g, j, p, HP.P[j]); if (K) g.restore(); }
+    }
+  },
+  // pass j's colour and fill (or the rim's stroke), of the current path or of the Path2D pa
+  passPaint(g, j, p, pa) {
+    if (j === 10) { g.strokeStyle = p.rim; g.lineWidth = .55; g.globalAlpha = p.rimA * 1.4; if (pa) g.stroke(pa); else g.stroke(); g.globalAlpha = 1; return; }
+    g.fillStyle = j === 0 ? p.bark : j === 1 ? p.barkL : j === 2 ? p.cR0 : j === 3 ? p.cR1 : j === 4 ? p.cR2 : j === 5 ? p.cR3 : j === 6 ? p.cR4 : j === 7 ? p.cDeep : j === 8 ? p.cR5 : p.cFleck;
+    if (j === 7) g.globalAlpha = .36;
+    if (pa) g.fill(pa); else g.fill();
+    if (j === 7) g.globalAlpha = 1;
+  },
+  // pass j of tree cd into the path g (a context or a Path2D): whether it added anything
+  treePass(g, j, cd, p) {
+    const M = cd.ms, LV = cd.lv, lx = p.lx, x = cd.x, y = cd.y;
+    if (j < 2) {
+      // the short trunks of shredded red-brown bark (the hiding cedar has two stems grown together), lit on the right
+      const h = cd.h, tw = 1.2 + h * .014;
+      for (let s = 0; s < cd.stems.length; s += 2) { const sx = x + cd.stems[s], th = h * cd.stems[s + 1]; if (j) g.rect(sx + tw * .1, y - th, tw * .6, th + .5); else g.rect(sx - tw, y - th, tw * 2, th + .5); }
+      return cd.stems.length > 0;
+    }
+    if (j === 2) { this.crownPath(g, cd); return true; }   // the solid silhouette in the deepest shade
+    let any = false;
+    if (j < 7) {
+      // the bodies, darkest first, each shifted toward the light so a dark rim stays on its shaded side; the darkest
+      // pass also lightens the crown's core (the crevices between the masses), and each lighter pass carries the lit
+      // caps of the masses one tone darker (their upper lumps, toward the key)
+      const L = j - 2, ox = lx * .12, oy = -.08, cx = lx * .34 + .04, cy = -.3;
+      if (L === 1) { this.envPath(g, cd, .7); any = true; }
+      for (let i = 0, k = 0; i < M.length; i += 7, k++) {
+        if (LV[k] === L) { this.massPath(g, cd, i, .86, ox, oy, false); any = true; }
+        else if (L >= 3 && LV[k] + 1 === L) { this.massPath(g, cd, i, .5, cx, cy, true); any = true; }
       }
-      if (any) { g.fillStyle = pass ? p.cFleck : p.cR5; g.fill(); }
+      return any;
+    }
+    if (j === 7) {
+      // the soft shadow each lit mass casts on the one below it (the shaded side is dark enough without)
+      const sy = cd.hide ? .78 : .58;
+      for (let i = 0, k = 0; i < M.length; i += 7, k++) { if (LV[k] < 2) continue; const r = M[i + 2], bx = x + M[i] - lx * .2 * r, by = y + M[i + 1] + sy * r; g.moveTo(bx + r * .62, by); g.ellipse(bx, by, r * .62, r * .22, 0, 0, 6.283); any = true; }
+      return any;
+    }
+    if (j === 8) {
+      // the sunlit tips on the brightest masses
+      const cx = lx * .34 + .04, cy = -.3;
+      for (let i = 0, k = 0; i < M.length; i += 7, k++) if (LV[k] === 4) { this.massPath(g, cd, i, .44, cx * 1.1, cy * 1.15, true); any = true; }
+      return any;
+    }
+    if (j === 9) {
+      // a few bronze flecks (old scale leaves)
+      for (let i = 0; i < M.length; i += 7) {
+        const q = M[i + 4]; if (q < .4 || q > .46) continue;
+        const r = M[i + 2], bx = x + M[i] + r * .3, by = y + M[i + 1] - r * .1, rr = Math.min(1, r * .2); g.moveTo(bx + rr, by); g.arc(bx, by, rr, 0, 6.283); any = true;
+      }
+      return any;
     }
     // rim: the moon at night on the side of each crown facing it (x 680); by day the dark foliage takes none
-    if (p.night && p.rimA > .01) {
-      g.beginPath();
-      for (let t = 0; t < nt; t++) {
-        const cd = T[t], M = cd.ms, sd = cd.x > 680 ? -1 : 1, a0 = sd > 0 ? -1.2 : Math.PI - .2, a1 = sd > 0 ? .3 : Math.PI + 1.2; this.tx(g, cd, K, t);
-        for (let i = 0; i < M.length; i += 7) {
-          if (M[i + 3] * sd < (cd.hide ? .7 : .5)) continue;     // the hiding cedar's small sprays: only the outermost
-          const r = M[i + 2] * .85, bx = cd.x + M[i], by = cd.y + M[i + 1], fy = cd.hide ? 1.35 : 1;
-          g.moveTo(bx + Math.cos(a0) * r, by + Math.sin(a0) * r * fy);
-          if (fy === 1) g.arc(bx, by, r, a0, a1); else g.ellipse(bx, by, r, r * fy, 0, a0, a1);
-        }
-        if (K) g.restore();
-      }
-      g.strokeStyle = p.rim; g.lineWidth = .55; g.globalAlpha = p.rimA * 1.4; g.stroke(); g.globalAlpha = 1;
+    const sd = x > 680 ? -1 : 1, a0 = sd > 0 ? -1.2 : Math.PI - .2, a1 = sd > 0 ? .3 : Math.PI + 1.2, fy = cd.hide ? 1.35 : 1;
+    for (let i = 0; i < M.length; i += 7) {
+      if (M[i + 3] * sd < (cd.hide ? .7 : .5)) continue;     // the hiding cedar's small sprays: only the outermost
+      const r = M[i + 2] * .85, bx = x + M[i], by = y + M[i + 1];
+      g.moveTo(bx + Math.cos(a0) * r, by + Math.sin(a0) * r * fy);
+      if (fy === 1) g.arc(bx, by, r, a0, a1); else g.ellipse(bx, by, r, r * fy, 0, a0, a1);
+      any = true;
     }
+    return any;
+  },
+  // The hiding cedar's paths for live painting, in world units (its sway is the context's transform when they are
+  // filled): the trunks, the silhouette, the flecks and the rim once; the bodies, their shadows and the tips whenever
+  // the blended palette moves on (this.pv: a 1/64 step of the mix), which is what sets their tones and offsets.
+  HPK: {P: [], n: new Uint8Array(11), pv: -1},
+  hidePaths(cd, p) {
+    const H = this.HPK;
+    if (!H.P.length) for (let j = 0; j < 11; j++) { H.P.push(null); if (j < 3 || j > 8) { H.P[j] = new Path2D(); H.n[j] = this.treePass(H.P[j], j, cd, p) ? 1 : 0; } }
+    if (H.pv !== this.pv) { H.pv = this.pv; for (let j = 3; j < 9; j++) { H.P[j] = new Path2D(); H.n[j] = this.treePass(H.P[j], j, cd, p) ? 1 : 0; } }
+    return H;
   },
   // A pitch pine (art-spec 1.7): a crooked, plated trunk and a few bare branches under an open, flat-topped crown of
   // separate needle tufts with the sky between them.
@@ -1128,7 +1152,7 @@ const LandArt = {
     if (this.shear(g, p, cd.y, .25)) {
       g.beginPath();
       if (cd.pine) { for (let i = 0; i < cd.ms.length; i += 7) this.massPath(g, cd, i, 1, 0, 0, false); g.rect(cd.x - 1.4, cd.y - cd.h * .62, 2.8, cd.h * .62); }
-      else this.crownPath(g, cd, 1);
+      else this.crownPath(g, cd);
       g.fill();
     }
     g.restore();
@@ -1776,6 +1800,36 @@ LandArt.puffSprite = (g, w, h, key) => {
     }
     cd.ms = Float32Array.from(mm); cd.lv = new Int8Array(mm.length / 7); cd.env = Float32Array.from(env); cd.cx = Float32Array.from(cx);
     cd.stems = [w * .02, (cd.y - bot) / h + .03];
+  }
+  // The masses crownPath draws (cd.ed, offsets into cd.ms). The hiding cedar's silhouette (and its cast shadows)
+  // takes only those reaching within 1.5 px of its edge: a spray whose sub-ellipses, grown by 1.5 px along their
+  // normals, stay inside the envelope at .85 or the cover box adds nothing to that one nonzero fill (63 of its 147
+  // sprays; the pointed ones, variants 6-8, are all at the edge). Fewer subpaths can change how the rasterizer
+  // antialiases the outline, by a level or so along it, so the other cedars, with only 5-7 such masses of some 30,
+  // keep all of theirs and their pixels.
+  for (const cd of CEDARS) {
+    if (cd.pine) continue;
+    if (!cd.hide) { cd.ed = new Int16Array(cd.ms.length / 7); for (let j = 0; j < cd.ed.length; j++) cd.ed[j] = j * 7; continue; }
+    const M = cd.ms, U = A.MS, E = cd.env, C = cd.cx, n = E.length >> 1, fy = cd.hide ? 1.35 : 1, PX = new Float64Array(n), PY = new Float64Array(n), ed = [];
+    for (let j = 0; j < n; j++) { PX[j] = cd.x + C[j] + (E[2 * j] - C[j]) * .85; PY[j] = cd.y + E[2 * j + 1]; }
+    const inside = (px, py) => {
+      if (cd.hide && px >= 1135 && px <= 1165 && py >= 443 && py <= 455) return true;
+      let w = false;
+      for (let a = 0, b = n - 1; a < n; b = a++) if ((PY[a] > py) !== (PY[b] > py) && px < PX[b] + (PX[a] - PX[b]) * (py - PY[b]) / (PY[a] - PY[b])) w = !w;
+      return w;
+    };
+    for (let i = 0; i < M.length; i += 7) {
+      let edge = M[i + 6] >= 6;
+      for (let j = 0; j < 12 && !edge; j += 3) {
+        const o = M[i + 6] * 12 + j, r = M[i + 2], bx = cd.x + M[i] + U[o] * r, by = cd.y + M[i + 1] + U[o + 1] * fy * r, ra = U[o + 2] * r, rb = ra * fy;
+        for (let q = 0; q < 48 && !edge; q++) {
+          const t = q * Math.PI / 24, ex = Math.cos(t), ey = Math.sin(t), nx = rb * ex, ny = ra * ey, nl = Math.hypot(nx, ny);
+          if (!inside(bx + ra * ex + 1.5 * nx / nl, by + rb * ey + 1.5 * ny / nl)) edge = true;
+        }
+      }
+      if (edge) ed.push(i);
+    }
+    cd.ed = Int16Array.from(ed);
   }
 })(LandArt);
 
