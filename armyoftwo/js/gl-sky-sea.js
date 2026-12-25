@@ -35,6 +35,9 @@
 
    PALETTE FIELDS READ (colours are '#rrggbb'; a missing or malformed optional field falls back to its default)
      skyTop, skyMid, skyLow  sky gradient: top of the frame, ~40% up, just above the horizon haze   (required)
+     glSkyTop, glSkyMid, glSkyLow  optional, this painter only: the eastern sky, when the palette's sky colours
+                             describe the 2D fallback's western sunset (that painter has a sun disk; this one looks
+                             east, away from the sun). Each falls back to skyTop, skyMid, skyLow
      seaFar, seaNear         water colour at the horizon and at the beach; reflections are mixed over it (required)
      cloud, cloudShade       sunlit and shadowed cloud colour                                    (required)
      dusk          0..1      0 afternoon, .45 golden hour, 1 dusk; every default below derives from it
@@ -444,6 +447,7 @@ void main() {
   function slot(n) { return tmp[n] || (tmp[n] = new Float32Array(3)); }
   function mix3(out, a, b, k) { out[0] = a[0] + (b[0] - a[0]) * k; out[1] = a[1] + (b[1] - a[1]) * k; out[2] = a[2] + (b[2] - a[2]) * k; return out; }
   const num = (v, d) => typeof v === 'number' && isFinite(v) ? v : d;
+  const pick = (a, b) => typeof a === 'string' && a.length === 7 && a.charCodeAt(0) === 35 ? a : b;   // optional override
   const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const WHITE = new Float32Array([1, 1, .98]), SEAGREEN = new Float32Array([.42, .69, .62]);
   const SWELL = [[2.6, -9, .07], [1.6, 13, .075], [1.05, -21, .08], [.68, 6, .085], [.44, 27, .08], [.29, -14, .075]];
@@ -469,7 +473,8 @@ void main() {
     L.th = potQ[qa] + (potQ[qa + 1] - potQ[qa]) * (qx - qa);
     L.wind = wind; L.dusk = dusk; L.sunEl = sunEl;
     // colours
-    L.top = col('skyTop', P.skyTop, '#3f78b8'); L.mid = col('skyMid', P.skyMid, '#8fbde0'); L.low = col('skyLow', P.skyLow, '#ebe6d2');
+    L.top = col('skyTop', pick(P.glSkyTop, P.skyTop), '#3f78b8'); L.mid = col('skyMid', pick(P.glSkyMid, P.skyMid), '#8fbde0');
+    L.low = col('skyLow', pick(P.glSkyLow, P.skyLow), '#ebe6d2');
     L.far = col('seaFar', P.seaFar, '#5a93b0'); L.near = col('seaNear', P.seaNear, '#1d4f6e');
     L.cl = col('cloud', P.cloud, '#ffffff'); L.cs = col('cloudShade', P.cloudShade, '#c3d2e2');
     L.beltC = col('belt', P.belt, '#dfa4ad'); L.shadC = col('shadowBand', P.shadowBand, '#66709a');
