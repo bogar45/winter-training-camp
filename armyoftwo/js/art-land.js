@@ -300,7 +300,7 @@ const LandArt = {
       this.live = true;
       try { this[e.paint](c, this.fp(), e.arg); } finally { this.live = false; }
     }
-    if (u < 1) { c.globalAlpha = 1 - u; this.sprite(c, e, z); c.globalAlpha = 1; }
+    if (u < 1) { const ga = c.globalAlpha; c.globalAlpha = ga * (1 - u); this.sprite(c, e, z); c.globalAlpha = ga; }
     return true;
   },
   // How far zoom z is through the handover from sprites to live paint: 0 up to z 2.55, 1 from 2.85, smoothstep between
@@ -315,16 +315,16 @@ const LandArt = {
   strip(c, e, es, eh, z) {
     if (!this.vis(e.x, e.y, e.x + e.w, e.y + e.h)) return false;
     if (z <= 1.15) { this.sprite(c, e, z); return true; }
-    const u = this.xf(z), p = this.fp();
+    const u = this.xf(z), p = this.fp(), ga = c.globalAlpha;
     try {
       if (u > 0) { this.live = true; this[e.paint](c, p, 1); this.live = false; }
-      if (u < 1) { c.globalAlpha = 1 - u; this.sprite(c, es, z); c.globalAlpha = 1; }
+      if (u < 1) { c.globalAlpha = ga * (1 - u); this.sprite(c, es, z); c.globalAlpha = ga; }
       this.live = true; this[e.paint](c, p, 2); this.live = false;
       if (eh && p.cast > .02) {
-        if (u < 1) { c.globalAlpha = 1 - u; this.sprite(c, eh, z); c.globalAlpha = 1; }
+        if (u < 1) { c.globalAlpha = ga * (1 - u); this.sprite(c, eh, z); c.globalAlpha = ga; }
         if (u > 0) { this.live = true; this.ka = u; this[e.paint](c, p, 3); }
       }
-    } finally { this.live = false; this.ka = 1; c.globalAlpha = 1; }
+    } finally { this.live = false; this.ka = 1; c.globalAlpha = ga; }
     return true;
   },
   // the strips' vertical ramps: made per sprite build, or kept per blended palette while painting live
@@ -611,7 +611,7 @@ const LandArt = {
       g.stroke(); g.globalAlpha = 1;
     }
   },
-  // rain streaks under the sills at weight k (the fill colour is set), and the transom's bars (the stroke colour is set)
+  // rain streaks under the sills at weight k (the fill color is set), and the transom's bars (the stroke color is set)
   streaks(g, k = 1) {
     g.beginPath(); for (let i = 0; i < 4; i++) g.rect(this.WINX[i] - 2.6 + hash(i) * 2, 445.3, .9 + hash(i + 4) * .8, 5);
     g.globalAlpha = this.a2 * .22 * k; g.fill(); g.globalAlpha = 1;
@@ -1561,7 +1561,7 @@ LandArt.puffSprite = (g, w, h, key) => {
     const HW = [[440, 1130.5, 1168], [446, 1130, 1168.8], [455, 1129.5, 1169.2], [462, 1128.8, 1170.8], [472, 1128, 1172.5], [485, 1127.4, 1174.4],
       [498, 1127, 1175], [510, 1127.8, 1174.2], [518, 1130, 1172], [524, 1134, 1167], [526, 1138, 1162]];
     const at = (yy, s) => { let i = 0; while (i < HW.length - 2 && HW[i + 1][0] < yy) i++; const A0 = HW[i], A1 = HW[i + 1], f = clamp((yy - A0[0]) / (A1[0] - A0[0]), 0, 1); return lerp(A0[s], A1[s], f); };
-    // the envelope [x, y, centre line], clockwise on screen from the left tip: the two leaders and the notch, then the
+    // the envelope [x, y, center line], clockwise on screen from the left tip: the two leaders and the notch, then the
     // body's sides, wavy so that the lighter core inside them has no straight edge
     const P = [1140, 428, 1140, 1141.8, 431, 1140, 1143, 434, 1140, 1143.6, 436.2, 1140, 1146.6, 437.6, 1148.5, 1148.5, 438.2, 1148.5,
       1150.4, 437.6, 1148.5, 1151.7, 436.1, 1157, 1153.8, 433.3, 1157, 1157, 431, 1157, 1159.9, 433.3, 1157, 1161.7, 435.9, 1157, 1164.8, 437.9, 1150];
@@ -1573,7 +1573,7 @@ LandArt.puffSprite = (g, w, h, key) => {
     const env = [], cx = [];
     for (let k = 0; k < P.length; k += 3) { env.push(P[k] - x, P[k + 1] - y); cx.push(P[k + 2] - x); }
     const mm = [], hgt = yy => clamp((bot - yy) / (bot - top), 0, 1);
-    // each spray's place across the crown (u) and its tone offset (q): clumps of neighbouring sprays share a tone
+    // each spray's place across the crown (u) and its tone offset (q): clumps of neighboring sprays share a tone
     const add = (mx, my, rad, v) => {
       const xl = at(my, 1), xr = at(my, 2); let q = clamp(.5 + .32 * Math.sin(mx * .43 + my * .17) * Math.sin(my * .29 - mx * .11) + (rr() - .5) * .4, 0, 1);
       if (q >= .4 && q <= .46 && mm.length % 35) q = .47;   // a bronze fleck (paintTrees) on one spray in five of those
@@ -1775,7 +1775,7 @@ function drawBackDune(c, P, t, between = null) {
         if (!live) L.put(c, e, z);
         else {
           L.tx(c, cd, L.PK, 0); L.live = true; try { L.paintPine(c, L.fp(), cd); } finally { L.live = false; c.restore(); }
-          if (u < 1) { c.globalAlpha = 1 - u; L.sprite(c, e, z); c.globalAlpha = 1; }
+          if (u < 1) { const ga = c.globalAlpha; c.globalAlpha = ga * (1 - u); L.sprite(c, e, z); c.globalAlpha = ga; }
         }
         if (L.a2 > 0) { L.ONE[0] = cd; L.detailTrees(c, p, L.ONE, 1, live ? L.PK : null); }
         continue;
@@ -1785,7 +1785,7 @@ function drawBackDune(c, P, t, between = null) {
     }
     if (n && live) {
       L.live = true; try { L.paintTrees(c, L.fp(), TV, n, TK); } finally { L.live = false; }
-      if (u < 1) { c.globalAlpha = 1 - u; for (let j = 0; j < n; j++) L.sprite(c, TVE[j], z); c.globalAlpha = 1; }
+      if (u < 1) { const ga = c.globalAlpha; c.globalAlpha = ga * (1 - u); for (let j = 0; j < n; j++) L.sprite(c, TVE[j], z); c.globalAlpha = ga; }
     }
     if (n && L.a2 > 0) L.detailTrees(c, p, TV, n, live ? TK : null);
   }
