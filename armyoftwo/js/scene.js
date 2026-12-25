@@ -462,6 +462,8 @@ const Scene2D = (() => {
   }
   const CL_LX = [.34, .14, .05, -.06], CL_LY = [-.55, -.32, -.12, -.2];   // toward the key light, on screen
   const DUSK_LOW = ['#6a6e8c', '#59607e', '#474c69'];   // lit, base and shade in the Earth's shadow (art-spec 2.3)
+  const DUSK_F = 7;                     // half the depth of the shadow's soft edge on a cloud, in world px
+  let duskCv = null;                    // a scratch canvas for that edge, made on first use and kept for every build
   const baseY = (sh, x) => .8 * Math.sin(x * .085 + sh.ph1) + .45 * Math.sin(x * .23 + sh.ph2);   // the base's undulation
   // the body: the union of the lobes in a half-lit tone; then, lobe by lobe from the top, a soft cool shadow on the
   // side away from the light and a soft sunlit cap toward it, so the lit top of each lower lobe stands in front of the
@@ -512,15 +514,25 @@ const Scene2D = (() => {
       for (let x = sh.x1; x > sh.x0 - 3; x -= 3) g.lineTo(x, baseY(sh, x));
       g.closePath(); g.clip();
     }
-    // dusk: the Earth's shadow takes the low clouds first (art-spec 2.3, 2.6): greys below its edge, pink above
-    const line = st === 2 ? SHADOW_Y - cd.yb : 1e9, allLow = line < sh.y0 + 2, someLow = !allLow && line < (streak ? sh.y1 : 1);
+    // dusk: the Earth's shadow takes the low clouds first (art-spec 2.3, 2.6): greys below its edge, pink above, the
+    // edge soft over 2 * DUSK_F px as on the sky's shadow band
+    const line = st === 2 ? SHADOW_Y - cd.yb : 1e9, allLow = line < sh.y0 - DUSK_F;
+    const someLow = !allLow && line - DUSK_F < (streak ? sh.y1 : 1);
     if (allLow) { lit = DUSK_LOW[0]; base = DUSK_LOW[1]; shade = DUSK_LOW[2]; }
     lobes(g, sh, lit, base, shade, lx, ly, streak);
-    if (someLow) {                      // the part below the edge again, in the shadow's greys, feathered over 3 px
-      for (let p = 0; p < 2; p++) {
-        g.save(); g.beginPath(); g.rect(sh.x0, line + (p ? 1.5 : -1.5), sh.x1 - sh.x0, sh.y1 - line + 3); g.clip();
-        g.globalAlpha = p ? 1 : .5; lobes(g, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak); g.restore();
-      }
+    if (someLow) {                      // the cloud again in the shadow's greys, faded in down through the edge
+      const w = g.canvas.width, h = g.canvas.height;
+      if (!duskCv) duskCv = document.createElement('canvas');
+      if (duskCv.width < w || duskCv.height < h) { duskCv.width = Math.max(duskCv.width, w); duskCv.height = Math.max(duskCv.height, h); }
+      const d = duskCv.getContext('2d');
+      d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(0, 0, w, h);
+      d.setTransform(s, 0, 0, s, -sh.x0 * s, -sh.y0 * s);
+      lobes(d, sh, DUSK_LOW[0], DUSK_LOW[1], DUSK_LOW[2], lx, ly, streak);
+      const gr = d.createLinearGradient(0, line - DUSK_F, 0, line + DUSK_F);
+      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000');
+      d.globalCompositeOperation = 'destination-in'; d.fillStyle = gr; d.fillRect(sh.x0 - 1, sh.y0 - 1, sh.x1 - sh.x0 + 2, sh.y1 - sh.y0 + 2);
+      d.globalCompositeOperation = 'source-over';
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(duskCv, 0, 0, w, h, 0, 0, w, h); g.restore();
       base = DUSK_LOW[1]; shade = DUSK_LOW[2];
     }
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-atop';
