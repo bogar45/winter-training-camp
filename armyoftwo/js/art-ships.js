@@ -71,10 +71,10 @@ const WSM_HULL = shipMat('#313030', SHIP_N_SIDE, .12), WSM_HULL_D = shipMat('#2c
   WSM_BLACK_L = shipMat('#4a4a4a', SHIP_N_ROOF, .12), WSM_RIG = shipMat('#2a2622', SHIP_N_SIDE, .12),
   WSM_CAN = shipMat('#e3d9c0', SHIP_N_ROOF, .12), WSM_CAN_M = shipMat('#d8ceb4', SHIP_N_SIDE, .12), WSM_CAN_D = shipMat('#cfc2a3', .18, .12),
   WSM_CAN_F = shipMat('#c9bc9c', .35, .12), WSM_GASK = shipMat('#5a5040', SHIP_N_SIDE, .12),
-  WSM_RED = shipMat('#b3261e', SHIP_N_SIDE, .08), WSM_RED_D = shipMat('#b3261e', .25, .08), WSM_WHITE = shipMat('#f2eee4', SHIP_N_SIDE, .08),
-  WSM_WHITE_D = shipMat('#f2eee4', .3, .08), WSM_BLUE = shipMat('#1d2a5a', SHIP_N_SIDE, .08), WSM_GEORGE = shipMat('#b8282e', SHIP_N_SIDE, .08),
+  WSM_RED = shipMat('#b3261e', SHIP_N_SIDE, .08), WSM_WHITE = shipMat('#f2eee4', SHIP_N_SIDE, .08),
+  WSM_BLUE = shipMat('#1d2a5a', SHIP_N_SIDE, .08), WSM_GEORGE = shipMat('#b8282e', SHIP_N_SIDE, .08),
   WSM_GILT = shipMat('#e0b44a', SHIP_N_RIGHT, .12), WSM_PORT_RED = shipMat('#8e2a22', SHIP_N_SIDE, .12), WSM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF, .12),
-  WSM_WOOD = shipMat('#8a6a48', SHIP_N_SIDE, .12), WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12),
+  WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12),
   WSM_HEMP = shipMat('#cbb88e', SHIP_N_SIDE, .12), WSM_IRON = shipMat('#3c3a38', SHIP_N_RIGHT, .12), WSM_HOLE = shipMat('#0b0b0b', .2, .12),
   WSM_PORT_IN = shipMat('#0d0d0d', .2, .12), WSM_MUZZLE = shipMat('#111111', SHIP_N_SIDE, .12),
   WSM_FLASH = shipMat('#ffe27a', 1, 0, ['#ffe27a', '#ffe27a', '#ffe27a', '#ffe27a']), WSM_FLASH_C = shipMat('#fff8dc', 1, 0, ['#fff8dc', '#fff8dc', '#fff8dc', '#fff8dc']),
@@ -95,8 +95,8 @@ const SHIP_RIMK = [0, .08, .3, .4];
 // Q5's 3:1 contrast against the sea at dusk and night), ash oars.
 const BTM_SLOPS = shipMat('#1f2a44', SHIP_N_SIDE), BTM_TOP = shipMat('#2b2622', SHIP_N_SIDE), BTM_TOP_D = shipMat('#231f1c', .12), BTM_STRAKE = shipMat('#d8d2c2', SHIP_N_SIDE, 0, SHIP_RIMK.map((k, st) => shipRim('#d8d2c2', SHIP_N_SIDE[st], st, k))),
   BTM_GUNW = shipMat('#5a4632', SHIP_N_ROOF), BTM_IN = shipMat('#8e7656', .35), BTM_FLOOR = shipMat('#5e4c36', .2), BTM_THW = shipMat('#a8916a', SHIP_N_ROOF),
-  BTM_OAR = shipMat('#c8b48a', SHIP_N_RIGHT), BTM_OAR_D = shipMat('#a8946c', SHIP_N_LEFT), BTM_GRIP = shipMat('#2a2622', SHIP_N_SIDE), BTM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF), BTM_SWIRL = shipMat('#cfdde2', .5),
-  BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAIR = shipMat('#3a2c20', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE), BTM_STRAW = shipMat('#cdb574', SHIP_N_SIDE),
+  BTM_OAR = shipMat('#c8b48a', SHIP_N_RIGHT), BTM_OAR_D = shipMat('#a8946c', SHIP_N_LEFT), BTM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF), BTM_SWIRL = shipMat('#cfdde2', .5),
+  BTM_SKIN = shipMat('#e8c3a0', SHIP_N_SIDE), BTM_HAIR = shipMat('#3a2c20', SHIP_N_SIDE), BTM_HAT = shipMat('#151515', SHIP_N_SIDE),
   BTM_GUN = shipMat('#1a1a1a', SHIP_N_SIDE), BTM_GUN_L = shipMat('#5a5a5a', SHIP_N_ROOF), BTM_SLIDE = shipMat('#6a4a2e', SHIP_N_SIDE),
   BTM_MUSK = shipMat('#5a3a24', SHIP_N_SIDE), BTM_STEEL = shipMat('#a8aeb4', SHIP_N_ROOF), BTM_SHADOW = shipMat('#0c1420', 0, 0, ['#0c1626', '#101624', '#0e1020', '#04060e']),
   BTM_RIG = shipMat('#2a2622', SHIP_N_SIDE), BTM_BILGE = shipMat('#1b1816', .1);
@@ -111,11 +111,10 @@ const HVM_HULL = shipMat('#262626', SHIP_N_SIDE, .04), HVM_HULL_D = shipMat('#1c
 // shallows she rides in, per light state, mixed once here at load.
 const HVM_REFL = shipMat('#262626', 1, 0, LIGHT.map((L, st) => mix(shipTone('#262626', SHIP_N_SIDE[st], st, .04), PALETTES[st].shallow, .5))),
   HVM_REFL_C = shipMat('#171210', 1, 0, LIGHT.map((L, st) => mix(shipTone('#171210', SHIP_N_SIDE[st], st, .04), PALETTES[st].shallow, .5)));
-// Fire's own light, the same in every state (art-spec 1.10): glowing seams, the bed and tongues of flame, sparks, and
-// the smoke over it.
+// Fire's own light, the same in every state (art-spec 1.10): glowing seams, the bed and tongues of flame, and sparks.
 const shipFixed = hex => shipMat(hex, 1, 0, [hex, hex, hex, hex]);
 const HVM_GLOW = shipFixed('#ff8a3a'), HVM_FIRE = shipFixed('#f0602c'), HVM_FIRE_M = shipFixed('#ffb347'), HVM_FIRE_C = shipFixed('#ffe08a'),
-  HVM_SPARK = shipFixed('#ffd27a'), HVM_SMOKE_D = shipFixed('#3a3028'), HVM_SMOKE_L = shipFixed('#6e655c');
+  HVM_SPARK = shipFixed('#ffd27a');
 
 // Device pixels per world unit at zoom 1, and the zoom of the context c (the main canvas reads the frame's camera;
 // any other canvas is measured from its transform).
@@ -478,12 +477,11 @@ function wsBundles(g, part) {
 // rounded up to whole pixels, and drawn at its own pixel size, so at its bucket's zoom it lands 1:1 on the device
 // pixels (art-spec 5.3 rule 5).
 const SHIP_CF_OPT = {res: 1};   // the crossfade options, one object reused (no allocation a frame)
-function shipIds(name) { return [name + '|0', name + '|1', name + '|2', name + '|3']; }
 function shipSprHave(name, st, W, H) { return Art.cache.has(name, st, W, H); }
 // Make sure (name, state) can be drawn at W x H device px: true if it is built at that size (now or before), or if the
 // budget is spent and the state has a canvas at another size; false if it must wait. The budget test stays explicit:
 // a bare get() would build a family's first entry past it.
-function shipSprEnsure(name, ids, st, W, H, draw) {
+function shipSprEnsure(name, st, W, H, draw) {
   if (shipSprHave(name, st, W, H)) return true;
   if (Art.cache.rebuilt >= Art.cache.perFrame) return typeof Art.cache.hasKey === 'function' ? Art.cache.hasKey(name, st) : false;
   Art.cache.get(name, st, W, H, draw); return shipSprHave(name, st, W, H);
@@ -496,7 +494,6 @@ function shipSprStates(mx) {
 }
 // The cached layers: name per (layer, detail), key = light state. Draw functions are made once, never per frame.
 const WS_NAMES = {hull: ['ws:hull:1', 'ws:hull:2.6'], rigF: ['ws:rigF:1', 'ws:rigF:2.6'], rigB: ['ws:rigB:1', 'ws:rigB:2.6']};
-const WS_IDS = {hull: WS_NAMES.hull.map(shipIds), rigF: WS_NAMES.rigF.map(shipIds), rigB: WS_NAMES.rigB.map(shipIds)};
 const WS_DRAW = {}, WS_ZB = [1, 2.6];
 function wsDrawFn(layer, det) {
   const k = layer + det;
@@ -511,10 +508,10 @@ function wsDrawFn(layer, det) {
 // golden hour and dusk the light climbs instead of fading (art-spec 2.6): the golden state until mix 1.3, then the
 // dusk state from the waterline up to a line that reaches the trucks at 1.6.
 function wsLayer(c, layer, det, mx, res) {
-  const box = layer === 'hull' ? WS_HBOX : WS_RBOX, name = WS_NAMES[layer][det], ids = WS_IDS[layer][det], draw = wsDrawFn(layer, det);
+  const box = layer === 'hull' ? WS_HBOX : WS_RBOX, name = WS_NAMES[layer][det], draw = wsDrawFn(layer, det);
   const W = Math.max(1, Math.ceil(box.w * res - 1e-6)), H = Math.max(1, Math.ceil(box.h * res - 1e-6)), bw = (W - .001) / res, bh = (H - .001) / res;
   const n = shipSprStates(mx);
-  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, ids, SHIP_SPR_ST[i], W, H, draw)) return false;
+  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, SHIP_SPR_ST[i], W, H, draw)) return false;
   SHIP_CF_OPT.res = res;
   if (mx >= 1 && mx < 2) {
     if (mx < 1.6) Art.cache.crossfade(c, name, 1, box.x, box.y, bw, bh, draw, SHIP_CF_OPT);
@@ -1663,13 +1660,13 @@ function hvBundle(g, x0, x1, y, th) {
   for (let x = x0 + 5; x < x1 - 2; x += 5) g.quadraticCurveTo(x - 2.5, y - th - .7, x, y - th + .2);
   g.lineTo(x1 - 1, y - th * .8); g.quadraticCurveTo(x1 + .6, y - th * .4, x1, y); g.closePath();
 }
-// The vessel sprites: per (kind, stage, detail) a name, its cache ids per light state and a draw function, all made
+// The vessel sprites: per (kind, stage, detail) a name and a draw function (the light state is the cache key), all made
 // once (HV_ID[kind][stage * 2 + det] is the key; nothing is built per frame). Painted at exactly res device px per unit.
-const HV_NAMES = {}, HV_DRAW = {}, HV_IDS = {}, HV_ID = {};
+const HV_NAMES = {}, HV_DRAW = {}, HV_ID = {};
 for (const k in HV_KINDS) {
   HV_ID[k] = [];
   for (let s = 0; s < 3; s++) for (let d = 0; d < 2; d++) {
-    const id = k + s + d; HV_ID[k][s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1'); HV_IDS[id] = shipIds(HV_NAMES[id]);
+    const id = k + s + d; HV_ID[k][s * 2 + d] = id; HV_NAMES[id] = 'hv:' + k + ':' + s + ':' + (d ? '2.6' : '1');
     HV_DRAW[id] = (g, w, h, st) => { const res = deviceScale() * (d ? 2.6 : 1), q = shipQ; g.setTransform(res, 0, 0, res, -HV_BOX.x * res, -HV_BOX.y * res); shipQ = st * 32; hvPaint(g, HV_KINDS[k], s, d, 1 / res, 0); shipQ = q; };
   }
 }
@@ -1712,9 +1709,9 @@ function drawHarborVessel(c, P, t, v) {
 }
 // The cached vessel at mix mx (a plain crossfade of the light states); false if a state is not built yet.
 function hvSprite(c, id, mx, res) {
-  const name = HV_NAMES[id], ids = HV_IDS[id], draw = HV_DRAW[id], W = Math.max(1, Math.ceil(HV_BOX.w * res - 1e-6)), H = Math.max(1, Math.ceil(HV_BOX.h * res - 1e-6));
+  const name = HV_NAMES[id], draw = HV_DRAW[id], W = Math.max(1, Math.ceil(HV_BOX.w * res - 1e-6)), H = Math.max(1, Math.ceil(HV_BOX.h * res - 1e-6));
   const a = Math.floor(mx), n = mx > a && a < 3 ? 2 : 1;
-  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, ids, a + i, W, H, draw)) return false;
+  for (let i = 0; i < n; i++) if (!shipSprEnsure(name, a + i, W, H, draw)) return false;
   SHIP_CF_OPT.res = res; Art.cache.crossfade(c, name, mx, HV_BOX.x, HV_BOX.y, (W - .001) / res, (H - .001) / res, draw, SHIP_CF_OPT);
   return true;
 }
