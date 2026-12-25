@@ -634,6 +634,7 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
   const phU = new Float32Array(Math.ceil(NSW / 4) * 4);
   const drift = new Float64Array(4); let driftT = NaN;
   const L = {};   // per-frame lighting values
+  const GL_COVER = .62;
 
   function lighting(P, t) {
     Scene2D.skyParams(P, L);           // sun, twilight bands, haze strength, cover, wind, cirrus, night, stars
@@ -642,8 +643,10 @@ ${[1, 2, 3, 4].map(i => `  c += (texture2D(uSrc, vW + s * ${f1(i)}) + texture2D(
     L.sx = Math.cos(el) * Math.sin(az); L.sy = Math.sin(el); L.sz = Math.cos(el) * Math.cos(az);
     const ll = Math.hypot(L.sx, L.sy) || 1;
     L.lx = L.sx / ll; L.ly = -L.sy / ll; L.dir = Math.min(1, ll * 1.25) * (1 - L.night);
-    // cover -> threshold through the measured distribution of the cloud potential
-    const qx = clamp(1 - cover, 0, 1) * 32, qa = Math.floor(Math.min(31, qx));
+    // cover -> threshold through the measured distribution of the cloud potential. The deck is seen in perspective,
+    // so it covers more of the frame than of the deck: GL_COVER brings the frame's cover to the palette's (art-spec
+    // 1.6), about what the 2D painter's cumulus cover.
+    const qx = clamp(1 - cover * GL_COVER, 0, 1) * 32, qa = Math.floor(Math.min(31, qx));
     L.th = D.potQ[qa] + (D.potQ[qa + 1] - D.potQ[qa]) * (qx - qa);
     L.wind = wind; L.dusk = dusk; L.sunEl = sunEl;
     // colours

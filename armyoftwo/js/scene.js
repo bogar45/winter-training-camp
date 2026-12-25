@@ -8,14 +8,17 @@
    built from the same numbers (skyParams below), so a frame with WebGL off differs only in sky and sea detail:
    - the sky: one 4-pixel-wide strip (the gradient, the Earth's shadow, the Belt of Venus and the horizon haze,
      computed by the same formula as the shader) stretched across the frame; recomputed only when the palette changes
-   - the clouds: one cached sprite per cloud and light state (Art.cache.crossfade), lit tops, cool shaded folds, flat
-     bases; they drift right with the north wind; high cirrus from golden hour on; stars from mix 2.3
+   - the clouds: one cached sprite per cloud and light state (Art.cache.crossfade), storybook cumulus with lit tops,
+     cool shaded folds and flat bases, and flat streaks low down; a fixed set per state; they drift right with the
+     north wind; high cirrus from golden hour on; stars from mix 2.3, the highest first (N12)
    - the sea: a strip of the mean water colour per row (body colour, fresnel reflection of the sky and its clouds,
-     shallows, horizon haze) and two live layers of wave strokes; the surf, swash and wet sand are shared with the
-     WebGL path (Scene2D.surf, drawn by both)
-   Drawing allocates nothing per frame in steady state: colour strings come from caches keyed by the palette object
-   (palette() is memoized), gradients exist only inside cached sprites, and the fog and fire glow are painted at a
-   quarter of the device resolution with pre-made unit gradients (controls-perf R8). */
+     shallows, horizon haze), two live layers of wave strokes and, in zoomed views, fine ripples; the surf, swash
+     and wet sand are shared with the WebGL path (Scene2D.surf, drawn by both)
+   - the moon rising from the sea near x 680 with its broken path (drawMoon, both paths), birds (none at night),
+     sea mist (S.fog) and the fire glow of burning vessels
+   Drawing allocates next to nothing per frame in steady state: colour strings come from caches keyed by the palette
+   object (palette() is memoized), gradients exist only inside cached sprites, and the fog and fire glow are painted
+   at a quarter of the device resolution with pre-made unit gradients (controls-perf R8). */
 // Per-step visual-only state. Called from update() every step, in every mode. Everything here is a function of t.
 function sceneUpdate(dt) {}
 
@@ -400,11 +403,11 @@ const Scene2D = (() => {
     if (mb) Art.cache.prewarm(b, 60);
   }
   function drawClouds(c, P, t, o, tm) {
-    const q = mixQ(), ga = c.globalAlpha, nd = sst(.35, .8, o.night);
+    const q = mixQ(), ga = c.globalAlpha;
     COPT.res = cloudRes();
     for (let i = 0; i < CLOUDS.length; i++) {
       const cd = CLOUDS[i]; cd.vis = 0;
-      const al = cloudVis(cd, q) * (1 - .55 * nd * (cd.f < .3 ? 1 : .4));
+      const al = cloudVis(cd, q);           // opaque when shown: no star may shine through a cumulus
       if (al <= .01) continue;
       const sh = cloudShape(cd), x = fr((cd.x0 + CPAD + tm * cd.v) / CSPAN) * CSPAN - CPAD, bx = x + sh.x0;
       if (bx > W + 4 || bx + sh.x1 - sh.x0 < -4) continue;
