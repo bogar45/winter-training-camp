@@ -142,7 +142,8 @@ const STY = {
   sc: null, id: null, shots: [], si: -1, shot: null, acts: [], cues: [], gens: [], loops: [], orders: [],
   hide: new Set(), unhide: null, rm: false, seeking: false, ff: false, clock0: 0, burntMean: 735,
   cam: {x: 640, y: 305, z: 1}, tmp: {x: 0, y: 0, z: 1}, pt: {x: 0, y: 0},
-  holdKey: null, holdLc: '', holdT0: 0, gameShot: false, hintTx: '', hintFk: -1, hintW: 0, seen: false,
+  holdKey: null, holdLc: '', holdT0: 0, gameShot: false, seen: false,
+  hint: {tx: null, fk: -1, l0: '', l1: '', font: '', y0: 714, y1: 714, rx: 0, ry: 0, r: 8, lw: 2},
   plateA: 0, caps: [], slate: null, slateT0: 0, slateInk: false, touch: false, lastUse: {}, sepiaVg: null, sepiaCtx: null,
   fontKey: -1, fellKey: 0, fellSC: false, serif: STY_SYS, scf: STY_SYS, F: {lab: [], bayX: [], bayW: 0},
   fleeing: 0, hadFlee: false, fired: false, boomed: false, gone: false, door: false, hoistId: 0, propsAt: null, propsTaken: false,
@@ -1707,6 +1708,32 @@ function stySlateDraw(g, w, h, key) {
 
 // The skip hint, right-aligned at (1270, 714). On a first viewing of the prologue it comes up after 3 s. While a press
 // is held (K1) it shows at full alpha, with a ring 14 px left of the text that fills clockwise over the .6 s hold.
+// reg1: the skip hint and its hold ring keep to the bar's corner right of the caption plate (which ends at x 1148, its
+// glow included): one line with the ring before it if that fits, else one line with the ring above it, else the most
+// even two lines with the ring before them, else two lines with the ring above, at a smaller size if even they are too
+// wide. Worked out once per text and font key.
+function styHintLay(text) {
+  const L = STY.hint;
+  if (L.tx === text && L.fk === STY.fontKey) return L;
+  const ts = STY.fontKey & 4 ? 1.25 : 1, XR = 1270, room = XR - 1150, side = 23 * ts + .5;    // ring 8 + stroke 1 + gap 14
+  let px = 18 * ts, font = STY.F.hint;
+  const w1 = styMeasure(font, text), two = styWrap(text, font, w1 - .01);
+  let n = 1, w = w1, above = false;
+  if (w1 > room - side) {
+    const w2 = two.length === 2 ? Math.max(styMeasure(font, two[0]), styMeasure(font, two[1])) : w1;
+    if (w1 <= room) above = true;
+    else if (two.length === 2) { n = 2; w = w2; above = w2 > room - side; } else above = true;
+    if (w > room) {
+      px = Math.floor(px * room / w); font = styFont('italic', px, false);
+      w = n === 2 ? Math.max(styMeasure(font, two[0]), styMeasure(font, two[1])) : styMeasure(font, text);
+    }
+  }
+  const lh = Math.round(px * 1.15);
+  L.tx = text; L.fk = STY.fontKey; L.font = font; L.r = 8 * ts; L.lw = 2 * ts;
+  L.l0 = n === 2 ? two[0] : text; L.l1 = n === 2 ? two[1] : ''; L.y1 = 714; L.y0 = n === 2 ? 714 - lh : 714;
+  if (above) { L.rx = XR - w / 2; L.ry = L.y0 - .75 * px - 14 * ts; } else { L.rx = XR - w - 14 * ts; L.ry = (L.y0 + L.y1) / 2 - .35 * px; }
+  return L;
+}
 function styHint(c) {
   if (!STY.sc || STY.sc.skippable === false) return;
   const sk = (STORY.text && STORY.text.skip) || {}, held = STY.holdKey !== null;
@@ -1715,14 +1742,15 @@ function styHint(c) {
   if (held) a = 1;
   else if (!STY.seen && STY.id === 'prologue') { const e = Story.t; a = e < 3 ? 0 : e < 5 ? .425 * (e - 3) : .85; }
   if (a <= 0) return;
-  c.globalAlpha = a; c.font = STY.F.hint; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillStyle = '#eadfc6';
-  c.fillText(text, 1270, 714);
+  const L = styHintLay(text);
+  c.globalAlpha = a; c.font = L.font; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillStyle = '#eadfc6';
+  if (L.l1) c.fillText(L.l0, 1270, L.y0);
+  c.fillText(L.l1 || L.l0, 1270, L.y1);
   if (held) {
-    if (STY.hintTx !== text || STY.hintFk !== STY.fontKey) { STY.hintTx = text; STY.hintFk = STY.fontKey; STY.hintW = styMeasure(STY.F.hint, text); }
-    const ts = STY.fontKey & 4 ? 1.25 : 1, r = 8 * ts, x = 1270 - STY.hintW - 14 * ts, u = clamp((S.clock - STY.holdT0) / STY_HOLD, 0, 1);
-    c.strokeStyle = '#eadfc6'; c.lineWidth = 2 * ts; c.lineCap = 'butt';
-    c.globalAlpha = .25; c.beginPath(); c.arc(x, 708, r, 0, STY_TAU); c.stroke();
-    if (u > 0) { c.globalAlpha = 1; c.beginPath(); c.arc(x, 708, r, -Math.PI / 2, -Math.PI / 2 + u * STY_TAU); c.stroke(); }
+    const u = clamp((S.clock - STY.holdT0) / STY_HOLD, 0, 1);
+    c.strokeStyle = '#eadfc6'; c.lineWidth = L.lw; c.lineCap = 'butt';
+    c.globalAlpha = .25; c.beginPath(); c.arc(L.rx, L.ry, L.r, 0, STY_TAU); c.stroke();
+    if (u > 0) { c.globalAlpha = 1; c.beginPath(); c.arc(L.rx, L.ry, L.r, -Math.PI / 2, -Math.PI / 2 + u * STY_TAU); c.stroke(); }
   }
   c.globalAlpha = 1;
 }
