@@ -340,7 +340,7 @@ const Story = {
     if (!this.active || S.mode !== 'story') return;
     const s = STY.shot; if (!s) return;
     const st = this.t - s.t;
-    if (s.grade === 'sepia') stySepia(c);
+    if (s.grade === 'sepia') { stySepia(c); if (STY_HB.sh === s) styFireTint(c); }
     if (s.fade) {
       const f = styFade(s.fade);
       if (st < f) { c.save(); c.globalAlpha = 1 - st / f; c.fillStyle = '#000'; c.fillRect(0, 0, W, HW_Y); c.restore(); }
@@ -448,7 +448,7 @@ function styTimeline() {
 
 // The cache names each picture uses (all start with 'story', so styCleanup frees whatever is left at the end).
 const STY_CACHES = {map: ['storymap'], chapter: ['storychapter'], card1870: ['storytable', 'storycard', 'storytitle'],
-  harbor: ['storysmoke']};
+  harbor: ['storysmoke', 'storytint']};
 function styShot(i) {
   const s = STY.shots[i]; STY.si = i; STY.shot = s;
   for (const v in STY.lastUse) if (STY.lastUse[v] === i - 1 && STY_CACHES[v]) for (const n of STY_CACHES[v]) Art.cache.invalidate(n);
@@ -928,13 +928,16 @@ function styBoats(d, dt) {
   }
 }
 
-// The June harbor (N17): ten vessels on the beach line, nine burning and one towed off, and three raiders.
+// The June harbor (N17): ten vessels on the beach line, nine burning and one towed off, and three raiders. The near
+// ones float at STY_JUNE_Y, the same waterline as S.schooners (y 474 after w4-5), so they ride in the water, not on
+// the sand (AC11); the far ones stay at 466.
+const STY_JUNE_Y = 474;
 function styHarborVessels(list, sh) {
   const H = STY_HB;
   H.sh = sh;
   H.vessels = list.map((v, i) => {
-    const far = !!v.far, burn = v.burn || 0;
-    return {x: v.x, y: far ? 466 : 482, x0: v.x, y0: far ? 466 : 482, dx: 0, dy: 0, kind: v.kind || 'schooner',
+    const far = !!v.far, burn = v.burn || 0, y = far ? 466 : STY_JUNE_Y;
+    return {x: v.x, y, x0: v.x, y0: y, dx: 0, dy: 0, kind: v.kind || 'schooner',
       scale: far ? .55 : 1, face: v.face || (i % 3 === 1 ? -1 : 1), burn, flames: burn > 0, burnt: false,
       towed: !!v.towed, furled: true, bob: (i * 1.7) % 6.28, far, sway: i * 1.3, smk: i % 2, hk: .86 + .24 * hash(i + .5)};
   });
@@ -943,8 +946,8 @@ function styHarborVessels(list, sh) {
   // the glow of the fires, in four clusters (drawFireGlow makes two gradients an entry)
   const near = H.near.filter(v => v.burn > 0), far = H.far.filter(v => v.burn > 0), G = [];
   const group = (vs, y, sc) => { if (!vs.length) return; let sx = 0; for (const v of vs) sx += v.x; G.push({x: sx / vs.length, y, burn: 1, scale: sc, lane: -1}); };
-  group(near.filter(v => v.x < 600), 480, 1.15); group(near.filter(v => v.x >= 600 && v.x < 1000), 480, 1.15);
-  group(near.filter(v => v.x >= 1000), 482, .85); group(far, 466, .75);
+  group(near.filter(v => v.x < 600), STY_JUNE_Y - 2, 1.15); group(near.filter(v => v.x >= 600 && v.x < 1000), STY_JUNE_Y - 2, 1.15);
+  group(near.filter(v => v.x >= 1000), STY_JUNE_Y, .85); group(far, 466, .75);
   H.glow = G;
 }
 function styHarborRaiders(list, sh) {
@@ -1489,6 +1492,32 @@ function stySepia(c) {
   if (!STY.rm) { const f = .04 * hash(Math.floor(S.clock / .08)); if (f > .004) { c.globalAlpha = f; c.fillStyle = '#fff3d6'; c.fillRect(0, 0, W, HW_Y); } }
   c.globalAlpha = 1; c.strokeStyle = '#3b2a1a'; c.lineWidth = 2; rr(c, 14, 14, W - 28, HW_Y - 28, 10); c.stroke();
   c.restore();
+}
+
+// ST19, AP2: the June fires hand-tinted over the sepia, like an old hand-colored print. Over each burning vessel one
+// cached radial sprite (orange at .6 to nothing at the rim), stretched to a 55 x 28 (radii, times the vessel's scale)
+// ellipse 24 above its waterline, laid on with the 'color' blend, which keeps the sepia's light and dark and gives
+// the flames their hue; a slow flicker (none with reduced motion). Where 'color' is not supported, 'screen' at .5.
+function styFireTint(c) {
+  const V = STY_HB.vessels, cv = S.camView, fx = cv ? cv.fx : S.cam.x, fy = cv ? cv.fy : S.cam.y, z = cv ? cv.z : S.cam.z;
+  let spr = null, a0 = 1;
+  for (let i = 0; i < V.length; i++) {
+    const v = V[i]; if (!(v.burn > 0)) continue;
+    if (spr === null) {
+      spr = Art.cache.get('storytint', 0, 64, 64, styTintDraw);
+      c.save(); c.globalCompositeOperation = 'color';
+      if (c.globalCompositeOperation !== 'color') { c.globalCompositeOperation = 'screen'; a0 = .5; }
+    }
+    const sc = v.scale || 1, rx = 55 * sc * z, ry = 28 * sc * z, sx = 640 + (v.x - fx) * z, sy = 305 + (v.y - 24 * sc - fy) * z;
+    c.globalAlpha = a0 * (STY.rm ? 1 : .85 + .15 * Math.sin(S.clock * 1.7 + v.sway));
+    c.drawImage(spr, sx - rx, sy - ry, rx * 2, ry * 2);
+  }
+  if (spr !== null) c.restore();
+}
+function styTintDraw(g, w) {
+  const r = w / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
+  gr.addColorStop(0, 'hsla(28,95%,50%,.6)'); gr.addColorStop(1, 'hsla(28,95%,50%,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, w);
 }
 
 // N7: the spyglass view: black outside a circle (an evenodd fill, no clip), ringed in brass.
