@@ -76,9 +76,15 @@ const WSM_HULL = shipMat('#313030', SHIP_N_SIDE, .12), WSM_HULL_D = shipMat('#2c
   WSM_GILT = shipMat('#e0b44a', SHIP_N_RIGHT, .12), WSM_PORT_RED = shipMat('#8e2a22', SHIP_N_SIDE, .12), WSM_FOAM = shipMat('#f7f5ec', SHIP_N_ROOF, .12),
   WSM_WOOD = shipMat('#8a6a48', SHIP_N_SIDE, .12), WSM_WOOD_L = shipMat('#a8916a', SHIP_N_ROOF, .12),
   WSM_HEMP = shipMat('#cbb88e', SHIP_N_SIDE, .12), WSM_IRON = shipMat('#3c3a38', SHIP_N_RIGHT, .12), WSM_HOLE = shipMat('#0b0b0b', .2, .12),
-  WSM_PORT_IN = shipMat('#0d0d0d', .2, .12), WSM_MUZZLE = shipMat('#111111', SHIP_N_SIDE, .12), WSM_SMOKE = shipMat('#ece8de', SHIP_N_ROOF, .25),
+  WSM_PORT_IN = shipMat('#0d0d0d', .2, .12), WSM_MUZZLE = shipMat('#111111', SHIP_N_SIDE, .12),
   WSM_FLASH = shipMat('#ffe27a', 1, 0, ['#ffe27a', '#ffe27a', '#ffe27a', '#ffe27a']), WSM_FLASH_C = shipMat('#fff8dc', 1, 0, ['#fff8dc', '#fff8dc', '#fff8dc', '#fff8dc']),
   WSM_GLOW = shipMat('#ffc861', 1, 0, ['#ffc861', '#ffc861', '#ffc861', '#ffc861']), WSM_PINK = shipMat('#f0b0a0', 1, 0, ['#f0b0a0', '#f0b0a0', '#f0b0a0', '#f0b0a0']);
+// The recall gun's powder smoke (N10; HI1, ST5): pale in every light. Its own color per state is #ece8de pulled at most
+// 35% toward the state's haze, never lit by the warm key (which made it a dull rose at dusk), and its underside is that
+// color 30% toward the state's shadow color. Four fixed colors, mixed once here at load.
+const WS_SMOKE_HZ = [.15, .2, .35, .35];
+const WSM_GUNSMOKE = shipMat('#ece8de', 1, 0, LIGHT.map((L, st) => mix('#ece8de', L.haze, WS_SMOKE_HZ[st]))),
+  WSM_GUNSMOKE_D = shipMat('#ece8de', 1, 0, LIGHT.map((L, st) => mix(mix('#ece8de', L.haze, WS_SMOKE_HZ[st]), L.shadow, .3)));
 // A tone plus k of the state's rim light (the bright sky, or the moon at night, caught on a top edge).
 function shipRim(hex, n, st, k) {
   const a = hexToRgb(shipTone(hex, n, st, 0)), r = hexToRgb(LIGHT[st].rim);
@@ -734,21 +740,74 @@ function wsCable(c, w, px) {
   c.lineWidth = Math.max(1.2, px * 1.3); c.beginPath(); c.moveTo(-149.2, -41.6); c.lineTo(-142, -41.6); c.stroke();
   c.fillStyle = shipTn(WSM_BLACK); c.beginPath(); c.moveTo(-149.8, -27.6); c.lineTo(-150.4, -29.6); c.lineTo(-148.4, -28.2); c.moveTo(-140.6, -28.9); c.lineTo(-140.4, -31); c.lineTo(-142, -29.2); c.fill();
 }
-// The recall gun (N10): the port opens for 2 s (the inside of the raised lid red, the muzzle out) and a 6 px flash
-// shows for 80 ms. Its smoke is five particles made by shipsUpdate. A W without a gun (a card's own W) shows none.
-function wsGun(c, w) {
-  const g = w.gun ? w.gun.t : -1; if (!(g >= 0) || g >= 2) return;
-  const G = GEO.SHIP_PTS.GUN, y0 = -25.5 + wsOff(G.x), op = shipSmooth01(g / .12) * (1 - shipSmooth01((g - 1.7) / .3)), ga = c.globalAlpha;
-  c.fillStyle = shipTn(WSM_PORT_IN); c.fillRect(G.x - 2.5, y0, 5, 4.5);
-  c.fillStyle = shipTn(WSM_PORT_RED); c.beginPath(); c.moveTo(G.x - 2.5, y0); c.lineTo(G.x + 2.5, y0); c.lineTo(G.x + 2.5 + op * .8, y0 - 4.4 * op); c.lineTo(G.x - 2.5 + op * .8, y0 - 4.4 * op); c.fill();
-  c.fillStyle = shipTn(WSM_MUZZLE); c.fillRect(G.x - 1.4, y0 + 1.1, 2.8, 2.4);
-  if (g < .08) {
-    const a = 1 - g / .08 * .6, r = 5;
+// The recall gun (N10; HI1, ST5): the port opens for 2 s (the inside of the raised lid red, the muzzle out); a flash
+// of radius 8 shows for 140 ms, over a warm glow for its first 100 ms; and the ship itself draws the smoke, for 8 s, so
+// that it still hangs there when the boom arrives 5 s later (HI9 d). No particles: in ship space the puff scales and
+// moves with her. smoke: false in the reflection pass, whose cached source would freeze the puff. A W without a gun (a
+// card's own W) shows none.
+function wsGun(c, w, smoke) {
+  const g = w.gun ? w.gun.t : -1; if (!(g >= 0) || g >= 8) return;
+  const G = GEO.SHIP_PTS.GUN, y0 = -25.5 + wsOff(G.x), my = y0 + 2.2, ga = c.globalAlpha;
+  if (g < 2) {
+    const op = shipSmooth01(g / .12) * (1 - shipSmooth01((g - 1.7) / .3));
+    c.fillStyle = shipTn(WSM_PORT_IN); c.fillRect(G.x - 2.5, y0, 5, 4.5);
+    c.fillStyle = shipTn(WSM_PORT_RED); c.beginPath(); c.moveTo(G.x - 2.5, y0); c.lineTo(G.x + 2.5, y0); c.lineTo(G.x + 2.5 + op * .8, y0 - 4.4 * op); c.lineTo(G.x - 2.5 + op * .8, y0 - 4.4 * op); c.fill();
+    c.fillStyle = shipTn(WSM_MUZZLE); c.fillRect(G.x - 1.4, y0 + 1.1, 2.8, 2.4);
+  }
+  if (smoke) wsGunSmoke(c, w, g, G.x, my);
+  if (g < .14) {
+    if (g < .1) { c.globalAlpha = ga * .45 * (1 - g / .1); c.drawImage(Art.cache.get('ws:gunglow', 0, 64, 64, wsGlowDraw, WS_FX_OPT), G.x - 18, my - 18, 36, 36); }
+    const a = 1 - g / .14 * .6, r = 8;
     c.globalAlpha = ga * a; c.fillStyle = shipTn(WSM_FLASH); c.beginPath();
-    for (let i = 0; i < 10; i++) { const an = i / 10 * Math.PI * 2, rr2 = i % 2 ? r * .45 : r * (1 + hash(i) * .4); c.lineTo(G.x + Math.cos(an) * rr2, y0 + 2.2 + Math.sin(an) * rr2 * .8); }
-    c.fill(); c.fillStyle = shipTn(WSM_FLASH_C); c.beginPath(); c.arc(G.x, y0 + 2.2, r * .42, 0, Math.PI * 2); c.fill();
+    for (let i = 0; i < 10; i++) { const an = i / 10 * Math.PI * 2, rr2 = i % 2 ? r * .45 : r * (1 + hash(i) * .4); c.lineTo(G.x + Math.cos(an) * rr2, my + Math.sin(an) * rr2 * .8); }
+    c.fill(); c.fillStyle = shipTn(WSM_FLASH_C); c.beginPath(); c.arc(G.x, my, r * .42, 0, Math.PI * 2); c.fill();
     c.globalAlpha = ga;
   }
+}
+// The smoke: five overlapping soft discs (billows) from one cached sprite, at x offsets (i − 2)·1.6 units plus a
+// cumulus-like spread in units of the radius (WS_SMK_OX, WS_SMK_OY: a big middle billow, two smaller ones up on its
+// shoulders and two low at its flanks). The radius grows from 3 to 20 world px over the 8 s, fast at first as the blast
+// spreads and then slowly (as √g, so the puff is already a cloud when the camera settles 0.6 s after the shot). Each
+// center drifts 6 px/s downwind (S.wind's side: screen right; the downwind billows a little faster, so the cloud draws
+// out along the wind) and rises 2 px/s (the upper billows a little faster), at alpha .9 fading to 0. The upper billows
+// are drawn first, so that the lit tops of the lower ones lie over their shaded undersides, as in a cumulus. World px
+// are divided by the ship's scale here, in ship space.
+const WS_SMK_K = [.7, .8, 1, .84, .72], WS_SMK_OX = [-.62, -.26, 0, .32, .66], WS_SMK_OY = [.24, -.5, 0, -.4, .28];
+const WS_SMK_VY = [.8, 1.25, 1, 1.2, .9], WS_SMK_ORD = [1, 3, 2, 0, 4], WS_SMK_PX = 128, WS_FX_OPT = {soft: true};
+function wsGunSmoke(c, w, g, x0, y0) {
+  const sc = w.scale || .62, dir = S.wind && S.wind.x < 0 ? -1 : 1, f = g / 8, ga = c.globalAlpha;
+  const cv = Art.cache.get('ws:gunsmoke', Math.round(clamp(S.mix, 0, 3)) || 0, WS_SMK_PX, WS_SMK_PX, wsSmokeDraw, WS_FX_OPT);
+  const r = (3 + 17 * Math.sqrt(f)) / sc, rd = r * 1.24;   // 1.24: the sprite's half-alpha contour is at .81 of its radius
+  c.globalAlpha = ga * .9 * (1 - f);
+  for (let j = 0; j < 5; j++) {
+    const i = WS_SMK_ORD[j], R = rd * WS_SMK_K[i];
+    const x = x0 + (i - 2) * 1.6 + WS_SMK_OX[i] * dir * r + dir * 6 * g * (.8 + .1 * i) / sc, y = y0 + WS_SMK_OY[i] * r - 2 * g * WS_SMK_VY[i] / sc;
+    c.drawImage(cv, x - R, y - R, 2 * R, 2 * R);
+  }
+  c.globalAlpha = ga;
+}
+// The smoke's soft disc in light state st: a billow, dense in the middle with a soft but defined rim, lit a little
+// paler at the top and turning darker and cooler underneath (its own shade). Built once per state; soft, so a
+// resolution step keeps it.
+function wsSmokeDraw(g, w, h, st) {
+  const q = shipQ; shipQ = st * 32; const col = shipTn(WSM_GUNSMOKE), lo = shipTn(WSM_GUNSMOKE_D); shipQ = q;
+  const R = w / 2, gr = g.createRadialGradient(R, R, 0, R, R, R);
+  gr.addColorStop(0, rgba(col, 1)); gr.addColorStop(.55, rgba(col, .97)); gr.addColorStop(.72, rgba(col, .8)); gr.addColorStop(.84, rgba(col, .38)); gr.addColorStop(.94, rgba(col, .08)); gr.addColorStop(1, rgba(col, 0));
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-atop';
+  const lg = g.createLinearGradient(0, R * .3, 0, h);
+  lg.addColorStop(0, rgba(lo, 0)); lg.addColorStop(.5, rgba(lo, .5)); lg.addColorStop(1, rgba(lo, .9));
+  g.fillStyle = lg; g.fillRect(0, 0, w, h);
+  const hg = g.createRadialGradient(R * .82, R * .62, 0, R * .82, R * .62, R * .62);
+  hg.addColorStop(0, rgba('#ffffff', .22)); hg.addColorStop(1, rgba('#ffffff', 0));
+  g.fillStyle = hg; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-over';
+}
+// The flash's warm glow, the same in every light.
+function wsGlowDraw(g, w, h) {
+  const R = w / 2, gr = g.createRadialGradient(R, R, 0, R, R, R);
+  gr.addColorStop(0, rgba(shipTn(WSM_FLASH_C), 1)); gr.addColorStop(.3, rgba(shipTn(WSM_FLASH), .72)); gr.addColorStop(.62, rgba(shipTn(WSM_GLOW), .26)); gr.addColorStop(1, rgba(shipTn(WSM_GLOW), 0));
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
 }
 // Deck figures (z >= 2): seamen along the rail and marines on the quarterdeck, shown head and shoulders above the
 // nettings; they haul while boats are hoisted out. Through the crew atlas (contracts B.4.2), 9.4 ship units tall.
@@ -914,7 +973,7 @@ function drawWarship(c, P, t, w = S.warship, reflect, grp) {
   if (live || !wsLayer(c, 'hull', det, mx, res)) { c.save(); wsPaintHull(c, live ? 2 : det, 1 / px); c.restore(); }
   if (hdy) c.translate(0, -hdy);
   wsCable(c, w, px);
-  wsGun(c, w);
+  wsGun(c, w, !reflect);
   if (!reflect && w.aloft > 0) wsAloft(c, w, t, hb);
   if (!reflect) wsFlags(c, w, t, 1 / px, set);
   if (w.hoist && w.hoist.length) wsHoist(c, P, t, w, false, hb, px);
@@ -1018,25 +1077,13 @@ function drawWarshipReflection(c, P, t, w = S.warship) {
   c.globalAlpha = ga;
 }
 
-// Per-step hook (contract B.2), every mode: the recall gun's clock and its smoke, and the boats' own animation clocks
-// (the drawn yaw, swung through side-on within .8 s, and the stroke phase). Never moves the ship or touches S.boats.
-const WS_GUNSEEN = {o: null, t: -1}, WS_PT = {x: 0, y: 0};
+// Per-step hook (contract B.2), every mode: the recall gun's clock (drawWarship draws its smoke from it: no particles),
+// and the boats' own animation clocks (the drawn yaw, swung through side-on within .8 s, and the stroke phase). Never
+// moves the ship or touches S.boats.
 function shipsUpdate(dt) {
-  const w = S.warship, g = w && w.gun;
-  if (g && g.t >= 0) {
-    if ((g !== WS_GUNSEEN.o || g.t < WS_GUNSEEN.t) && g.t < .5) wsGunSmoke(w);
-    WS_GUNSEEN.o = g; g.t += dt; WS_GUNSEEN.t = g.t;
-  }
+  const g = S.warship && S.warship.gun;
+  if (g && g.t >= 0) g.t += dt;
   for (const b of S.boats) boatTick(b, dt);
-}
-// Five overlapping puffs at the open port, drifting right with the wind and up (N10; art-spec 1.13, H14, H16), in
-// the light of the moment (white powder smoke by day, a gray-mauve at dusk, blue-gray at night). grow: N10's 3 -> 14 px
-// over their 4 s, for the particle step to honor.
-function wsGunSmoke(w) {
-  const G = GEO.SHIP_PTS.GUN, dir = S.wind && S.wind.x < 0 ? -1 : 1, sp = S.wind ? .5 + S.wind.speed * 1.25 : 1, k = (w.scale || .62) / .62;
-  const q = shipQ; shipSetMix(clamp(S.mix, 0, 3) || 0); const col = shipTn(WSM_SMOKE); shipQ = q;
-  shipToWorld(w, G.x, G.y - 2, WS_PT);
-  for (let i = 0; i < 5; i++) S.parts.push({type: 'smoke', x: WS_PT.x + (i - 2) * 1.6 * k, y: WS_PT.y + (hash(i + 3) - .5) * 2, vx: dir * (6 * sp + i * .5), vy: -2 - hash(i + 9) * 1.2, life: 4, max: 4, size: 3 + i * .45, grow: 2.75, c: col});
 }
 
 // ------------------------------------------------------------------------------------------------------ the boats
