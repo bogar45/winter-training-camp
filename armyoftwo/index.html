@@ -87,6 +87,9 @@ noscript{position:fixed;inset:0;display:flex;align-items:center;justify-content:
   box-shadow:0 0 0 1.5px rgba(240,205,140,.8),0 2px 6px rgba(40,10,0,.35)}
 .morechip.on{opacity:1;pointer-events:auto;cursor:pointer;animation:aot-bob 1.8s ease-in-out infinite}
 @keyframes aot-bob{50%{transform:translateY(3px)}}
+/* Read by screen readers only: the scenes' captions (#sr-captions, written by story.js) */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);
+  clip-path:inset(50%);white-space:nowrap}
 
 /* A phone or tablet held upright (screens.js shows it over the title and the cards): a small card on the night-blue
    wash asks the player to turn it sideways. The phone in the picture turns a quarter turn, and its little seascape,
@@ -301,7 +304,8 @@ kbd{display:inline-block;min-width:1.1em;text-align:center;font-family:Georgia,s
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c" role="img" aria-label="Scituate Light, 1814: the beach, the harbor and the British warship"></canvas>
+<div id="sr-captions" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <div id="overlay" class="hide"><div class="card" id="card" role="dialog" aria-modal="true"></div></div>
 <div id="rotate" class="hide" role="dialog" aria-modal="true" aria-labelledby="rotate-h" aria-hidden="true">
   <div class="card k rot">
