@@ -260,6 +260,9 @@ function render(t) {
   Art.cache.tick();
   const R = RENDER_ST, U = R.ui, F = R.fr, k = deviceScale(), sv = Story.view(), noStrip = Story.hides('highway'), grade = !Story.hides('grade');
   Art.cache.ext = R.cacheBytes();
+  // screen caches that grew past what LIMIT leaves for art (the HUD's at a round's start): art is freed now, not at its
+  // next build; what the last frame drew stays, so a screen too big for LIMIT on its own cannot empty the cache
+  if (Art.cache.bytes + Art.cache.ext > Art.cache.LIMIT) Art.cache.evict(null, Art.cache.frame - 1);
   // F1: the landing shake, a sine of the clock (screen units scaled to device px), never under reduced motion
   let shx = 0, shy = 0;
   if (S.shake > 0 && !Settings.get('reducedMotion')) { const a = S.shake * .5; shx = a * Math.sin(S.clock * 83); shy = a * .6 * Math.sin(S.clock * 61 + 1.7); }

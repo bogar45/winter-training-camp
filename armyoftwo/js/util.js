@@ -209,9 +209,9 @@ const Art = {
       if (f.newest === e) { f.newest = null; for (const o of f.map.values()) { f.newest = o; break; } }
       e.cv.width = e.cv.height = 0;
     },
-    // Frees entries in eviction order until the cache is under LIMIT; never one drawn in this frame (nor keep: the one
-    // just built).
-    evict(keep) { while (this.bytes + this.ext > this.LIMIT && this.pick(keep, this.frame)) this.drop(); },
+    // Frees entries in eviction order until the cache is under LIMIT; never one drawn since frame lim (default: in this
+    // frame), nor keep (the one just built).
+    evict(keep, lim = this.frame) { while (this.bytes + this.ext > this.LIMIT && this.pick(keep, lim)) this.drop(); },
     /* The eviction order, least recently used first within each tier. It keeps what the next frames draw, judged by
        what the cache can see: the light (S.mix and S.mixTarget only move forward within a game, from state 0 on the
        title to 3 in the epilogue), the camera's zoom bucket and the shot. lo and hi: the floor of the lower and the
