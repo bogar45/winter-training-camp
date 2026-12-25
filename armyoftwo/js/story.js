@@ -57,9 +57,20 @@ const STORY_STAGE = {
     'P6 rebecca.walk': {to: {x: 1090, y: 454}},
     'P6 abigail.walk': {to: {x: 1104, y: 455}},
     'P10 sisters.run': {to: {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}}},
+    // AC18: the three phantom militia read at z 1 without zooming in
+    'P11 militia.ghosts': {alpha: .55},
     'E1 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}},
+    // ST15: the player's sisters stay a moment into the epilogue (seen at +.8 s, gone by +2 s) while the militia
+    // their music conjures holds the dunes; ST9: the gun flashes 1.4 s into E2, once the push has settled (the boom
+    // follows the data's 'cannon' cue)
+    'E1 gameSisters.fadeOut': {at: .6, dur: 1.4},
+    'E2 warship.fireOne': {at: 1.4},
     'E3 warship.standOut': {toScale: .3, toAlpha: .45},         // "and is gone": she fades into the haze offshore
-    'E4 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}}
+    'E4 sisters.place': {r: {x: 1140, y: 455}, a: {x: 1156, y: 456}},
+    // ST4: the sisters rise and walk out from behind the cedar over 2 s; AU11: the fife comes down at 3.3 s, as her
+    // phrase ends
+    'E4 sisters.stand': {dur: 2.0, dx: -40},
+    'E4 rebecca.lowerFife': {at: 3.3}
   }
 };
 
@@ -374,8 +385,10 @@ function styEnter(e) {
   if (e.schooners === 'fresh') S.schooners = newSchooners();
   if (e.warship) for (const k of STY_PLACE) if (e.warship[k] !== undefined) S.warship[k] = e.warship[k];
   if (e.ensureFleeing) {
+    // only barges still out on the water and plainly seen count (ST15): one already back at the ship (p near 0), or
+    // fading out, would leave E1 with no boats rowing away through its caption
     const q = e.ensureFleeing; let n = 0;
-    for (const b of S.boats) if (b.st === 'flee' || b.st === 'turn') n++;
+    for (const b of S.boats) if ((b.st === 'flee' || b.st === 'turn') && b.p >= .35 && b.alpha > .5) n++;
     for (const a of q.add || []) {
       if (n >= (q.min || 0)) break;
       const b = Object.assign(newBoat(a.lane | 0), {story: true, st: 'flee', alpha: 1, p: a.p != null ? a.p : .5, fear: 1});
