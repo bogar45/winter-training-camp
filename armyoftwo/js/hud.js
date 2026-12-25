@@ -334,8 +334,9 @@ function drawRunHint(c, t) {
   if (a <= 0 || lane < 0) return;
   const still = !!Settings.get('reducedMotion'), ph = Math.sin(t * 9.4);
   if (!still) a *= .82 + .18 * ph;
+  // over the dune where the world draws it, shake included (render.js: screen = shake + C + z (world - f))
   const V = S.camView, z = V ? V.z : 1, fx = V ? V.fx : CX, fy = V ? V.fy : CY;
-  const sx = CX + z * (LANES[lane] - fx), sy = CY + z * (M.Y - fy) + (still ? 0 : 2.5 * ph);
+  const sx = CX + z * (LANES[lane] - fx) + (V && V.shakeX || 0), sy = CY + z * (M.Y - fy) + (V && V.shakeY || 0) + (still ? 0 : 2.5 * ph);
   const R = HUD_RES, e = hudReady(M.spr, 0, paintRunHint);
   c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a;
   c.drawImage(e.cv, Math.round(R.tx + sx * R.s) + e.rx, Math.round(R.ty + sy * R.s) + e.ry);
