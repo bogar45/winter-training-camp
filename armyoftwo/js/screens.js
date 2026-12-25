@@ -111,8 +111,16 @@ const Screens = {
   quit() {
     show(`<div class="bd"><h2>Leave this game?</h2><div class="sub">Your score for this game will be lost.</div></div>
       <div class="ft"><button class="btn big" data-act="go">Keep Playing</button><button class="btn ghost" data-act="home">Quit</button></div>`,
-      {go: togglePause, home: () => { S.paused = false; titleScreen(); }}, 'pause');
+      {go: togglePause, home: () => { S.paused = false; Screens.resumeAudio(); titleScreen(); }}, 'pause');
   },
+  // Pausing silences the music without a click: audio.js's audioPause fades the master out and then suspends the
+  // context, and audioResume resumes it at the set volume (contracts.md note 11). With an audio.js that has neither,
+  // the context is suspended and resumed directly, as before.
+  pauseAudio() { if (typeof audioPause === 'function') audioPause(); else if (A) Screens.quiet(A.suspend()); },
+  resumeAudio() { if (typeof audioResume === 'function') audioResume(); else if (A) { Screens.quiet(A.resume()); applyVolume(); } },
+  // Settings from the pause card. The music runs while Settings is open, so a new volume is heard and the drum can be
+  // tuned by ear; its Done (or Escape) brings back the pause card, which silences it again.
+  pauseSettings() { Screens.resumeAudio(); Settings.open(showPause); },
   page(dy) { const sc = Screens.scroller(); if (sc) sc.scrollBy({top: dy, behavior: Screens.reduced() ? 'auto' : 'smooth'}); },
   atEnd(sc) { return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2; },
 
@@ -186,7 +194,7 @@ function show(html, actions, kind, focus) {
     b.blur();                                             // K1: a focused button must never take a later Space or Enter
     if (overlay.classList.contains('hide')) return;       // a second click while the card fades out does nothing
     if (performance.now() - Screens.shownAt < Screens.guard) return;   // a press left over from play or a scene
-    initAudio();
+    if (!S.paused) initAudio();                           // a paused round's cards keep the music silent (Resume wakes it)
     const f = actions && actions[b.dataset.act]; if (f) f();
   }));
   const chip = card.querySelector('.morechip');
@@ -403,13 +411,20 @@ function truthCard(back, again = true) {
 }
 function togglePause() {
   if (S.mode !== 'play') return;
+  // Settings (or the drum's tuning) is open over the paused round: P, Escape and the pause button never resume the
+  // round behind it; its own Done and Back lead back to the pause card. The pause and quit cards are kind 'pause'.
+  if (S.paused && !overlay.classList.contains('hide') && !card.classList.contains('k-pause')) return;
   S.paused = !S.paused;
-  if (S.paused) {
-    if (A) Screens.quiet(A.suspend());
-    show(`<div class="bd"><h2>Paused</h2><div class="sub">The barges wait…</div><div class="rule"></div>${howTo()}</div>
-      <div class="ft"><button class="btn big" data-act="go">Resume</button><button class="btn ghost" data-act="home">Quit</button></div>`,
-      {go: togglePause, home: Screens.quit}, 'pause');
-  } else { hide(); if (A) Screens.quiet(A.resume()); }
+  if (S.paused) showPause();
+  else { hide(); Screens.resumeAudio(); }
+}
+// The pause card: Resume, Settings and Quit. The round stays paused (S.paused, so S.clock stands still) through
+// Settings and the drum's tuning, which return here; showing the card silences the music again.
+function showPause() {
+  Screens.pauseAudio();
+  show(`<div class="bd"><h2>Paused</h2><div class="sub">The barges wait…</div><div class="rule"></div>${howTo()}</div>
+    <div class="ft"><button class="btn big" data-act="go">Resume</button><button class="btn alt" data-act="settings">Settings</button><button class="btn ghost" data-act="home">Quit</button></div>`,
+    {go: togglePause, settings: Screens.pauseSettings, home: Screens.quit}, 'pause');
 }
 // A hidden page pauses play (B.9). During a scene the director suspends the AudioContext until the page returns
 // (story.js; a GainNode cannot be paused); S.clock stops by itself because no frames run.
