@@ -52,9 +52,70 @@ function hudBytes() {
 }
 const HUD_TAU = Math.PI * 2;
 
+// Lining figures. IM Fell's figures are old style: its 1 is a small capital I, its 0 a small o, so '11 / 11' reads as
+// 'II / II'. Words keep IM Fell English SC; a label's number runs (digits with their commas and points, a '×' before
+// them, a ' / ' between two of them) are set in a lining serif at HUD_NUM.k of the label's size, on the same baseline
+// (its figures stand about as tall as IM Fell's capitals). Labels are painted into the HUD's private caches when they
+// change, so this runs then, never per frame; each width is measured once per text and font (again after a web font
+// arrives: HUD_FONTS.gen).
+const HUD_NUM = {k: .95, fam: '"Times New Roman", "Liberation Serif", "Nimbus Roman", serif', gen: -1, w: new Map(), f: new Map(),
+  a: new Int32Array(24), b: new Int32Array(24), n: new Uint8Array(24)};
+function hudNumFont(size, italic) {
+  const key = italic ? -size : size; let f = HUD_NUM.f.get(key);
+  if (f === undefined) { f = (italic ? 'italic ' : '') + Math.round(size * HUD_NUM.k * 10) / 10 + 'px ' + HUD_NUM.fam; HUD_NUM.f.set(key, f); }
+  return f;
+}
+function hudTextW(g, font, t) {
+  const R = HUD_NUM;
+  if (R.gen !== HUD_FONTS.gen) { R.gen = HUD_FONTS.gen; R.w.clear(); }
+  const k = font + '|' + t; let w = R.w.get(k);
+  if (w === undefined) { g.font = font; w = g.measureText(t).width; if (R.w.size >= 512) R.w.clear(); R.w.set(k, w); }
+  return w;
+}
+function hudDigit(s, i) { const c = s.charCodeAt(i); return c >= 48 && c <= 57; }
+function hudNumAt(s, i) { return hudDigit(s, i) || (s.charCodeAt(i) === 215 && hudDigit(s, i + 1)); }
+// Splits s into word and number runs: HUD_NUM.a/b hold each run's bounds, n is 1 for a number run. Returns the count.
+function hudRuns(s) {
+  const R = HUD_NUM, L = s.length; let k = 0, i = 0;
+  while (i < L && k < 24) {
+    const a = i, num = hudNumAt(s, i);
+    i++;
+    if (num) {
+      while (i < L) {
+        const c = s.charCodeAt(i);
+        if (c >= 48 && c <= 57) i++;
+        else if ((c === 44 || c === 46) && hudDigit(s, i + 1)) i++;
+        else if (c === 32 && s.charCodeAt(i + 1) === 47 && s.charCodeAt(i + 2) === 32 && hudDigit(s, i + 3)) i += 3;
+        else break;
+      }
+    } else while (i < L && !hudNumAt(s, i)) i++;
+    R.a[k] = a; R.b[k] = i; R.n[k] = num ? 1 : 0; k++;
+  }
+  return k;
+}
+// fillText for a HUD label in font (size px, its family IM Fell), its number runs in lining figures; align 'left',
+// 'center' or 'right' as textAlign would place the whole label. Returns the label's width.
+function hudFill(g, s, x, y, font, size, align, italic) {
+  const R = HUD_NUM, k = hudRuns(s), nf = hudNumFont(size, italic);
+  let w = 0;
+  for (let j = 0; j < k; j++) w += hudTextW(g, R.n[j] ? nf : font, s.slice(R.a[j], R.b[j]));
+  let X = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  g.textAlign = 'left';
+  for (let j = 0; j < k; j++) {
+    const f = R.n[j] ? nf : font, t = s.slice(R.a[j], R.b[j]);
+    g.font = f; g.fillText(t, X, y); X += hudTextW(g, f, t);
+  }
+  return w;
+}
+
 // ---- the music strip (layer 22) ----
 const STRIP_C = {bg: hudCache(0, HW_Y - 3, W, H - HW_Y + 3), labels: hudCache(0, ROW_Y[0] - 20, 120, ROW_Y[1] + 24 - (ROW_Y[0] - 20)),
-  combo: -1, comboTxt: '', hint: ['F', 'J'], beatBar: 'rgba(70,45,20,.35)', beatOff: 'rgba(70,45,20,.12)'};
+  combo: hudCache(HIT_X - 120, HW_Y - 42, 240, 36), comboN: -1, comboTxt: '', hint: ['F', 'J'], beatBar: 'rgba(70,45,20,.35)', beatOff: 'rgba(70,45,20,.12)'};
+function paintCombo(g) {
+  const C = STRIP_C, f = '26px "IM Fell English SC", Georgia';
+  g.fillStyle = 'rgba(30,20,10,.55)'; hudFill(g, C.comboTxt, HIT_X + 1, HW_Y - 13, f, 26, 'center', false);
+  g.fillStyle = '#fff3cf'; hudFill(g, C.comboTxt, HIT_X, HW_Y - 14, f, 26, 'center', false);
+}
 function paintStripBg(g) {
   const gr = g.createLinearGradient(0, HW_Y, 0, H);
   gr.addColorStop(0, '#efdfb4'); gr.addColorStop(1, '#d9c08a');
@@ -175,12 +236,10 @@ function drawHighway(c, t) {
   }
   // labels
   hudBlit(c, hudReady(STRIP_C.labels, touch, paintStripLabels), 1);
-  // combo
+  // combo: a cached label, repainted when the count changes
   if (S.combo >= 5 && S.mode === 'play') {
-    if (STRIP_C.combo !== S.combo) { STRIP_C.combo = S.combo; STRIP_C.comboTxt = S.combo + ' in a row'; }
-    c.textAlign = 'center'; c.font = '26px "IM Fell English SC", Georgia';
-    c.fillStyle = 'rgba(30,20,10,.55)'; c.fillText(STRIP_C.comboTxt, HIT_X + 1, HW_Y - 13);
-    c.fillStyle = '#fff3cf'; c.fillText(STRIP_C.comboTxt, HIT_X, HW_Y - 14);
+    if (STRIP_C.comboN !== S.combo) { STRIP_C.comboN = S.combo; STRIP_C.comboTxt = S.combo + ' in a row'; }
+    hudBlit(c, hudReady(STRIP_C.combo, S.combo, paintCombo), 1);
   }
 }
 // ---- the HUD panels (layer 25) ----
@@ -209,24 +268,23 @@ function paintHudFixed(g) {
 }
 function paintHudText(g) {
   const Q = HUD_C, sg = Q.sig;
-  g.textAlign = 'left'; g.fillStyle = '#6e1b1c'; g.font = '20px "IM Fell English SC", Georgia'; g.fillText(Q.round, 86, 37);
-  g.fillStyle = '#2a1a0e'; g.font = '24px "IM Fell English SC", Georgia'; g.fillText(Q.score, 86, 64);
-  g.font = 'italic 14px "IM Fell English", Georgia'; g.fillStyle = '#5a4129'; g.textAlign = 'right';
-  g.fillText(sg[2] > 1 ? '×' + sg[2] + ' streak bonus' : 'points', 392, 63);
+  g.fillStyle = '#6e1b1c'; hudFill(g, Q.round, 86, 37, '20px "IM Fell English SC", Georgia', 20, 'left', false);
+  g.fillStyle = '#2a1a0e'; hudFill(g, Q.score, 86, 64, '24px "IM Fell English SC", Georgia', 24, 'left', false);
+  g.fillStyle = '#5a4129'; hudFill(g, sg[2] > 1 ? '×' + sg[2] + ' streak bonus' : 'points', 392, 63, 'italic 14px "IM Fell English", Georgia', 14, 'right', true);
   for (let i = 0; i < 3; i++) {
     const burnt = (sg[5] >> i) & 1, x = W - 270 + i * 34, y = 56;
     g.fillStyle = burnt ? '#2a2020' : '#2d4a3e'; g.beginPath(); g.moveTo(x - 12, y - 4); g.lineTo(x + 14, y - 4); g.lineTo(x + 9, y + 3); g.lineTo(x - 8, y + 3); g.fill();
     g.strokeStyle = burnt ? '#2a2020' : '#4a3626'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x, y - 18); g.stroke();
     if (!burnt) { g.fillStyle = '#f2e9d4'; g.beginPath(); g.moveTo(x + 1, y - 17); g.lineTo(x + 1, y - 6); g.lineTo(x + 10, y - 6); g.fill(); }
   }
-  g.textAlign = 'right'; g.fillStyle = '#6e1b1c'; g.font = '26px "IM Fell English SC", Georgia'; g.fillText(Q.count, W - 66, 62);
+  g.fillStyle = '#6e1b1c'; hudFill(g, Q.count, W - 66, 62, '26px "IM Fell English SC", Georgia', 26, 'right', false);
 }
 function paintHudMeter(g) {
   const Q = HUD_C, st = Q.mstate;
   g.textAlign = 'center'; g.font = '18px "IM Fell English SC", Georgia';
   if (st === 1) { g.fillStyle = '#6e1b1c'; g.fillText(Q.msig[2] ? 'Grand Huzzah ready! Tap here!' : 'Grand Huzzah ready! Press SPACE!', W / 2, 35); }
   else if (st === 2) { g.fillStyle = '#9e2a2b'; g.fillText('The British grow bold! Play on!', W / 2, 35); }
-  else { g.fillStyle = '#1d2f4f'; g.fillText(Q.men > 0 ? `The British hear ${Q.men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35); }
+  else { g.fillStyle = '#1d2f4f'; hudFill(g, Q.men > 0 ? `The British hear ${Q.men.toLocaleString()} militiamen` : 'The British hear… nothing yet', W / 2, 35, '18px "IM Fell English SC", Georgia', 18, 'center', false); }
 }
 function paintHudCameo(g, k) { drawCameo(g, 50, 43, 26, S.P, null, k / 12); }
 function drawHUD(c, t) {
