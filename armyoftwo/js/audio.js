@@ -28,6 +28,7 @@ function initAudio() {
   comp.threshold.value = -14; comp.ratio.value = 4;
   master = A.createGain(); master.gain.value = masterGain();
   master.connect(comp); comp.connect(A.destination);
+  fifeWaveFor(A);
   noiseBuf = A.createBuffer(1, A.sampleRate, A.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = arand() * 2 - 1;
   try {
@@ -155,28 +156,44 @@ function noise(when, dur, type, freq, q, gain, attack = .002, dest) {
   g.gain.exponentialRampToValueAtTime(.0001, when + Math.max(dur, attack + .01));
   src.connect(f); f.connect(g); g.connect(dest || master); src.start(when, arand() * .5); src.stop(when + dur + .05);
 }
-// The fife (bible 10.3: high, bright and breathy): a breathy scoop up to pitch, the octave above, vibrato that blooms
-// on long notes, a chiff of breath at the start and a band of breath above the tone. The level eases off through the
-// note and releases smoothly.
+// The fife (bible 10.3: high, bright and breathy). Its tone is one wave with the fife's harmonics (fifeWaveFor: H1 1,
+// H2 .35, H3 .2, H4 .1, H5 .06, H6 .03), scooping up to pitch over 35 ms; long notes (.45 s and more) bloom a vibrato of
+// 9 cents from .15 s on. A chiff of breath at the start, and the breath itself (fifeBreath) as a broad band around
+// 3.5 kHz that lasts the note. The level eases off through the note and releases smoothly.
+let fifeWave = null, fifeWaveCtx = null;
+function fifeWaveFor(ctx) {
+  if (fifeWaveCtx !== ctx) { fifeWave = ctx.createPeriodicWave(new Float32Array(7), new Float32Array([0, 1, .35, .2, .1, .06, .03])); fifeWaveCtx = ctx; }
+  return fifeWave;
+}
 function fifeTone(when, midi, dur, gain, dest) {
   const f0 = mtof(midi), out = dest || master, hold = Math.max(.04, dur - .05);
-  const o = A.createOscillator(); o.type = 'triangle';
+  const o = A.createOscillator(); o.setPeriodicWave(fifeWaveFor(A));
   o.frequency.setValueAtTime(f0 * .985, when); o.frequency.exponentialRampToValueAtTime(f0, when + .035);
-  const o2 = A.createOscillator(); o2.type = 'sine';
-  o2.frequency.setValueAtTime(f0 * 1.97, when); o2.frequency.exponentialRampToValueAtTime(f0 * 2, when + .035);
-  const lfo = A.createOscillator(); lfo.frequency.value = 5.6;
-  const lg = A.createGain(); lg.gain.setValueAtTime(0, when); lg.gain.linearRampToValueAtTime(f0 * .011, when + Math.min(.3, .06 + dur * .5));
-  lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency);
-  const g2 = A.createGain(); g2.gain.value = .2;
+  const end = when + dur + .12;
+  if (dur >= .45) {
+    const lfo = A.createOscillator(); lfo.frequency.value = 5.6;
+    const lg = A.createGain(); lg.gain.setValueAtTime(0, when + .15); lg.gain.linearRampToValueAtTime(9, when + .4);
+    lfo.connect(lg); lg.connect(o.detune); lfo.start(when); lfo.stop(end);
+  }
   const g = A.createGain();
   g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + .022);
   g.gain.linearRampToValueAtTime(gain * .8, when + hold);
   g.gain.exponentialRampToValueAtTime(.0001, when + dur + .09);
-  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(out);
-  const end = when + dur + .12;
-  o.start(when); o.stop(end); o2.start(when); o2.stop(end); lfo.start(when); lfo.stop(end);
+  o.connect(g); g.connect(out);
+  o.start(when); o.stop(end);
   noise(when, .07, 'bandpass', f0 * 2, 2, gain * .25, .008, dest);
-  noise(when, dur + .04, 'bandpass', f0 * 3, 2, gain * .12, .03, dest);
+  fifeBreath(when, dur, hold, gain * .25, dest);
+}
+// The breath under a fife note: noise band-passed around 3.5 kHz (Q .6) with the note's own envelope (hold: where the
+// tone's level has eased to .8), looping the noise buffer so it lasts however long the note is.
+function fifeBreath(when, dur, hold, gain, dest) {
+  const src = A.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+  const f = A.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3500; f.Q.value = .6;
+  const g = A.createGain(); g.gain.value = 0;
+  g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + .03);
+  g.gain.linearRampToValueAtTime(gain * .8, when + Math.max(hold, .031)); g.gain.exponentialRampToValueAtTime(.0001, when + dur + .09);
+  src.connect(f); f.connect(g); g.connect(dest || master);
+  src.start(when, arand() * noiseBuf.duration); src.stop(when + dur + .12);
 }
 // The field drum (bible 10.3: a rope-tension drum with gut snares, deeper and woolier than a modern snare): the
 // stick's crack, the gut snares' rattle in two bands (the lower one rings on, which is the wool), and the shell's body.
