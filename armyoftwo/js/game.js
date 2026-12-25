@@ -100,8 +100,9 @@ function kickDust(x, dir) {
 // tools, or an engine whose frame times use another time base). Then the game never follows the audio clock and
 // judges input as it did before. wasHidden: the page was hidden since the last frame. holdT: how long the music has
 // been missing in a round whose song clock runs (a resume takes a moment: the game waits for it, up to .5 s).
-// pausedSeen: S.paused as the last frame saw it; resumeWait: after a pause, the game holds until the music runs again.
-let frameTrust = true, frameNow = 0, frameFresh = false, wasHidden = false, holdT = 0, pausedSeen = false, resumeWait = false;
+// pausedSeen: S.paused as the last frame saw it; resumeWait: after a pause, the game holds until the music runs again;
+// resumeAt: the performance.now() time at which the picture moves again after the resume count-in (0 = none).
+let frameTrust = true, frameNow = 0, frameFresh = false, wasHidden = false, holdT = 0, pausedSeen = false, resumeWait = false, resumeAt = 0;
 document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
 // clockDt(raw, now): the game seconds to advance for a frame whose rAF interval was raw seconds, now its rAF
 // timestamp; always in [0, .5]. During a round it follows the music: S.clock becomes the chart time that will be heard
@@ -122,6 +123,7 @@ function clockDt(raw, now) {
     if (resumeWait) {                                           // back from a pause: hold until the music runs again
       if (!Sync.ok && (holdT += raw) < .5) return 0;
       resumeWait = false; holdT = 0;
+      if (Sync.ok) resumeCount(now);                            // (no music after .5 s: go on by frame time)
     }
     if (Sync.ok) {
       holdT = 0;
@@ -140,10 +142,24 @@ function clockDt(raw, now) {
 // carry the song on, when it resumes); resume schedules the band again from where the game stopped, on a new anchor,
 // so the picture carries on exactly where it paused.
 function pauseBand(paused) {
-  if (paused) { stopBand(.03); S.songCtx0 = null; return; }
+  if (paused) { stopBand(.03); S.songCtx0 = null; resumeAt = 0; return; }
   S.schedK = Math.max(0, Math.ceil((S.clock - S.origin) / S.e8 - 1e-6));
   resumeWait = frameTrust && !!A; holdT = 0;
 }
+// The resume count-in: the drummer strikes the two beats before the moment the game paused at, on the song's own beat
+// grid, and the picture holds still until the song reaches that moment (clockDt advances nothing while the song clock
+// is behind S.clock), so the player hears the tempo again before the notes move. Called once the music runs again.
+function resumeCount(now) {
+  const beat = S.e8 * 2, since = S.clock - S.origin, g = since > 0 ? since % beat : 0;   // seconds since the last beat
+  const heard = Sync.heardCtx(now + VIS_LAT);
+  S.songCtx0 = heard + 2 * beat + g + (S.origin - S.clock);
+  newBandBus();
+  stick(heard + beat, bandBus); stick(heard + 2 * beat, bandBus);
+  for (const ct of S.countIn) if (ct > S.clock) stick(atSong(ct), bandBus);   // paused in the opening count-in
+  resumeAt = now + VIS_LAT + (2 * beat + g) * 1000;
+}
+// Seconds until the picture moves again after a pause (0 when it is not holding), for a "Ready" cue on the HUD.
+function resumeLeft() { const x = (resumeAt - performance.now()) / 1000; return x > 0 ? x : 0; }
 // stepGame(dt): advance the game by dt in sub-steps of at most 1/30 s.
 function stepGame(dt) {
   const n = Math.max(1, Math.ceil(dt * 30 - 1e-9)), h = dt / n;
