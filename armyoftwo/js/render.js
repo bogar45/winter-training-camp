@@ -238,13 +238,17 @@ function padSprites(s, w, h) {
   Q.s = s; Q.w = w; Q.h = h; Q.fg = HUD_FONTS.gen;
   return Q.cv;
 }
-function drawPads(c, s, ox, oy, clear) {
+// The pads in the letterbox bars (C5). clear: the canvas keeps last frame's pixels (the world canvas), so each pad's
+// rect is cleared to the bar color first. none: a story scene is playing: the rects are only cleared (on the stacked
+// canvas, already clear, nothing is drawn), so the bars stay plain until the scene ends.
+function drawPads(c, s, ox, oy, clear, none) {
   const L = Layout.pads; if (L === null) return;
   const spr = padSprites(s, L.fife.w, L.fife.h);
   c.setTransform(1, 0, 0, 1, 0, 0);
   for (let i = 0; i < 2; i++) {
     const r = i === 0 ? L.fife : L.drum, X = Math.round(ox + r.x * s), Y = Math.round(oy + r.y * s);
     if (clear) { c.fillStyle = RENDER_ST.BAR; c.fillRect(X, Y, spr[i].width, spr[i].height); }
+    if (none) continue;
     c.drawImage(spr[i], X, Y);
     const a = i === 0 ? S.animF : S.animD;
     if (a > .01) { c.globalAlpha = Math.min(1, a); c.drawImage(spr[2 + i], X, Y); c.globalAlpha = 1; }
@@ -317,8 +321,8 @@ function render(t) {
     } catch (e) { renderFault(e); unwindCtx(ui); if (ui !== cx) unwindCtx(cx); uiClip(ui); }
   }
   ui.restore();
-  if (Layout.pads !== null) {                                // C5, in the bars
-    try { drawPads(ui, us, uox, uoy, !U.on); } catch (e) { renderFault(e); unwindCtx(ui); }
+  if (Layout.pads !== null) {                                // C5, in the bars; plain bars under a story scene
+    try { drawPads(ui, us, uox, uoy, !U.on, S.mode === 'story'); } catch (e) { renderFault(e); unwindCtx(ui); }
   }
 }
 // The frame's world clip (in device px) and its camera, set up again after a layer threw.
