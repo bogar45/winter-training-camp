@@ -2,14 +2,17 @@
 /* The Army of Two: figures: the Bates sisters, their mother, the British crews and officers, the phantom militia,
    the HUD portrait, the props and the crew sprite atlas. Owner: W3 (figures). drawFigure, drawSister, drawCameo,
    drawGameSisters, drawMilitia, drawMilitiaman, drawFife, drawDrum, drawSpyglass, drawBench, Art.figH, peopleUpdate,
-   MILITIA, figureSprite and drawFigureSprite are contracts (aot/contracts.md B.4).
+   MILITIA, figureSprite and drawFigureSprite are contracts (aot/contracts.md B.4). Offered besides, not yet in the
+   contract: heroAnchor (where the pair's instruments are drawn), drawHat (a hat knocked off), figurePrewarm (paint a
+   sprite's cell ahead).
 
    How a figure is made. Every person is one rig: joints in a small 3D body space (x = the figure's own right, y = up,
    negative as on screen, z = forward; units are percent of the standing height), set by the pose and projected for the
    view (front, back, a three-quarter side). Garments, hair, hats and the things they hold are drawn over the projected
    joints, back to front. Tones follow art-spec 2.4 (base colour times the key and fill light of the time of day), with
-   one multiply pass for the shaded side and a thin rim. Small or numerous figures come from the crew atlas (cached
-   sprites); the heroes are drawn live. Nothing here changes game state. */
+   one pass for the shaded side (a multiply, or the same tones laid flat) and a thin rim. Small or numerous figures
+   come from the crew atlas (cached sprites); the playing pair from cached layers near zoom 1 (body, head, drum) with
+   live arms, hands and fife; close up everything is live. Nothing here changes game state. */
 
 // The 16 places of the phantom militia on the back dune (world x); 'count: meter' uses the first round(meter/100*16).
 const MILITIA = [60, 128, 190, 440, 488, 540, 790, 838, 880, 1135, 1180, 1215, 1255, 240, 700, 1040];
@@ -53,7 +56,8 @@ function fgHex(r, g, b) { return '#' + FIG_HX[fgEnc(r)] + FIG_HX[fgEnc(g)] + FIG
 const FIG_NF = [[.76, .2], [.93, .5], [.62, .36], [.12, .1]];
 // The width of the shaded band (fraction of a part) and the ghost silhouette colours [dark, light] per state.
 const FIG_BW = [.42, .3, .26, 0];
-const FIG_GHOSTC = ['#232c48', '#66738f', '#262540', '#6a6683', '#1d2139', '#4d5476', '#0e1428', '#34415d'];
+// (dark slate cores that read against the sand and the cedars by day; by moonlight a paler blue-grey against the dark dune)
+const FIG_GHOSTC = ['#121826', '#2c3446', '#16152a', '#2e2c44', '#0f1124', '#252a42', '#28324e', '#47567a'];
 const FIG_GL = new Float32Array(24); for (let i = 0; i < 8; i++) fgLinInto(FIG_GHOSTC[i], FIG_GL, i * 3);
 const FIG_TMP = new Float32Array(6);
 // A tone set: the lit, shaded and deep tone of every material for one light (and sepia or ghost amount), computed
@@ -61,11 +65,16 @@ const FIG_TMP = new Float32Array(6);
 function fgNewTS() {
   return {key: -1, ver: 0, mv: new Int32Array(FIG_NM).fill(-1), lit: new Array(FIG_NM).fill('#000000'), sh: new Array(FIG_NM).fill('#000000'),
     dp: new Array(FIG_NM).fill('#000000'), E: 1, sk: .6, fr: 1, fg: 1, fb: 1, kr: 1, kg: 1, kb: 1, hi: .8, lo: .2, bw: .4, sep: 0, gh: 0,
-    g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0};
+    g0r: 0, g0g: 0, g0b: 0, g1r: 1, g1g: 1, g1b: 1, mul: '#ffffff', mulW: '#ffffff', mulH: '#ffffff', rim: 'rgba(255,255,255,0)', rimA: 0, glint: '#ffffff', shad: 'rgba(0,0,0,.3)', night: 0};
 }
-const FIG_TSL = fgNewTS(), FIG_TSG = fgNewTS(), FIG_TSS = fgNewTS(), FIG_TSA = [], FIG_TSAG = [];
+const FIG_TSL = fgNewTS(), FIG_TSG = [], FIG_TSS = [], FIG_TSA = [], FIG_TSAG = [];
 for (let i = 0; i < 4; i++) { FIG_TSA.push(fgNewTS()); FIG_TSAG.push(fgNewTS()); }
+for (let i = 0; i <= 8; i++) { FIG_TSG.push(fgNewTS()); FIG_TSS.push(fgNewTS()); }   // per eighth of ghost / sepia
 let FIG_TS = FIG_TSL;
+// The ghosts' rim per light state (art-spec 1.12: the key light's rim, a pale moon tone after dusk): a tone set that
+// paints every material flat in it, for the copy of the phantom laid one device px toward the light under it.
+const FIG_GRIM = ['#f8e4b4', '#ffd9a0', '#e8e8f6', '#e8f0ff'], FIG_TSR = [];
+for (let i = 0; i < 4; i++) { const t = fgNewTS(); t.ver = 1; t.mv.fill(1); t.lit.fill(FIG_GRIM[i]); t.sh.fill(FIG_GRIM[i]); t.dp.fill(FIG_GRIM[i]); t.bw = 0; t.rimA = 0; t.key = -2; FIG_TSR.push(t); }
 // Point tone set ts at light L (a LIGHT row or Art.light()), state st blended by f toward st + 1.
 function fgLight(ts, L, st, f, sep, gh, key) {
   if (ts.key === key) return ts;
@@ -94,8 +103,11 @@ function fgLight(ts, L, st, f, sep, gh, key) {
   if (gh > 0) { rr += (.7 - rr) * gh; rg += (.72 - rg) * gh; rb += (.8 - rb) * gh; }
   if (sep > 0) { const y = (rr + rg + rb) / 3; rr += (y - rr) * sep; rg += (y * .97 - rg) * sep; rb += (y * .92 - rb) * sep; }
   ts.mul = fgHex(Math.min(1, rr), Math.min(1, rg), Math.min(1, rb));
-  // the head's shade is warmer (skin scatters light): art-spec 1.12's skin pair #E8C3A0 / #C99A78 is a ratio of .72, .60, .53
-  ts.mulW = gh > 0 || sep > 0 ? ts.mul : fgHex(Math.min(1, rr * 1.1), Math.min(1, rg * .83), Math.min(1, rb * .64));
+  // the face's shade is warmer and lighter (skin scatters light): art-spec 1.12's skin pair #E8C3A0 / #C99A78 is an
+  // sRGB ratio of .87, .79, .75 in round 1's light, scaled with the band width in the others
+  const wk = Math.min(1, ts.bw / .42);
+  ts.mulW = gh > 0 || sep > 0 ? ts.mul : fgHex(Math.pow(1 - .13 * wk, 2.2), Math.pow(1 - .21 * wk, 2.2), Math.pow(1 - .25 * wk, 2.2));
+  ts.mulH = gh > 0 || sep > 0 ? ts.mul : fgHex(Math.pow(1 - .065 * wk, 2.2), Math.pow(1 - .105 * wk, 2.2), Math.pow(1 - .125 * wk, 2.2));   // its soft outer step
   const ra = Math.min(.9, (L.rimK || 0) * (1 - sep) + gh * .55);
   ts.rimA = ra; ts.rim = rgba(L.rim, +ra.toFixed(3));
   ts.glint = mix(L.key, '#ffffff', .5); ts.shad = rgba(L.shadow, L.shadowA);
@@ -104,8 +116,8 @@ function fgLight(ts, L, st, f, sep, gh, key) {
 // The tone set for live drawing now (Art.light() is memoized at 1/64 of mix, so this recomputes only when that steps).
 function fgLiveTS(sep, gh) {
   const L = Art.light(), q = L.mix, st = Math.min(2, Math.floor(q)), f0 = q - st, f = f0 * f0 * (3 - 2 * f0);
-  if (gh > 0) { const g = Math.round(gh * 8) / 8; return fgLight(FIG_TSG, L, st, f, 0, g, q + g * 16); }
-  if (sep > 0) { const s = Math.round(sep * 8) / 8; return fgLight(FIG_TSS, L, st, f, s, 0, q + s * 16); }
+  if (gh > 0) { const n = Math.max(1, Math.round(gh * 8)); return fgLight(FIG_TSG[n], L, st, f, 0, n / 8, q); }
+  if (sep > 0) { const n = Math.max(1, Math.round(sep * 8)); return fgLight(FIG_TSS[n], L, st, f, n / 8, 0, q); }
   return fgLight(FIG_TSL, L, st, f, 0, 0, q);
 }
 // The tone set of integer light state s (0..3) for cached sprites; gh 1 = the ghost treatment.
@@ -115,8 +127,9 @@ function fgCalc(ts, m) {
   for (let k = 0; k < 3; k++) {
     const n = k === 0 ? ts.hi : k === 1 ? ts.lo : ts.lo * .4, a = ts.sk * (1 - n);
     let r = ts.E * br * (ts.fr * a + ts.kr * n), g = ts.E * bgc * (ts.fg * a + ts.kg * n), b = ts.E * bb * (ts.fb * a + ts.kb * n);
+    if (ts.night > 0) { const q = ts.night * .34; r += (.009 - r) * q; g += (.011 - g) * q; b += (.024 - b) * q; }   // toward a moonlit silhouette
     if (ts.gh > 0) {
-      const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y)) * (k === 0 ? .5 : k === 1 ? .28 : .1);
+      const y = .2126 * br + .7152 * bgc + .0722 * bb, w = Math.min(1, Math.sqrt(y)) * (k === 0 ? .38 : k === 1 ? .2 : .08);
       r += (ts.g0r + (ts.g1r - ts.g0r) * w - r) * ts.gh; g += (ts.g0g + (ts.g1g - ts.g0g) * w - g) * ts.gh; b += (ts.g0b + (ts.g1b - ts.g0b) * w - b) * ts.gh;
     }
     if (ts.sep > 0) {
@@ -160,12 +173,15 @@ function fgReplay(g, B, n) {
     else { g.closePath(); i += 1; }
   }
 }
-// Flush the shaded bands recorded so far (multiply) so that parts drawn later are not darkened by them.
+// Flush the shaded bands recorded so far (multiply) so that parts drawn later are not darkened by them. In the hero
+// layers' live pass (FG.flat) the bands lie on one material each (a sleeve, a hand): its shade tone, no blend change.
 function fgFlushShade(g) {
   if (FIG_SN === 0) { FG.warm = 0; return; }
-  if (FG.lod >= 1 && FIG_TS.bw > 0) {
-    g.globalCompositeOperation = 'multiply'; g.fillStyle = FG.warm ? FIG_TS.mulW : FIG_TS.mul; fgReplay(g, FIG_SB, FIG_SN); g.fill();
-    g.globalCompositeOperation = 'source-over';
+  if (FG.flat && FG.flatM >= 0) { if (FG.lod >= 1 && FIG_TS.bw > 0) { g.fillStyle = fgS(FG.flatM); fgReplay(g, FIG_SB, FIG_SN); g.fill(); } }
+  else if (FG.lod >= 1 && FIG_TS.bw > 0) {
+    const op = g.globalCompositeOperation;
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = FG.warm === 2 ? FIG_TS.mulH : FG.warm ? FIG_TS.mulW : FIG_TS.mul; fgReplay(g, FIG_SB, FIG_SN); g.fill();
+    g.globalCompositeOperation = op;
   }
   FIG_SN = 0; FG.warm = 0;
 }
@@ -233,7 +249,7 @@ function fgRig(R) {
   let px = 0, py = R.hipY, pz = 0, lean = 0, side = 0, nod = 0, twist = 0;
   let hrx = R.shW + 1.4, hry = R.hipY + 7.5, hrz = 1.5, hlx = -hrx, hly = hry, hlz = hrz;     // hands (right, left)
   let frx = R.hipW * .55, fry = 0, frz = 1.5, flx = -frx, fly = 0, flz = 1.5;                  // feet
-  let kneeP = 1, elbOut = .55, fifeAt = 0, drumAt = 0, itemSet = 0, handsHead = 0, elbDn = 0;
+  let kneeP = 1, elbOut = .55, fifeAt = 0, drumAt = 0, itemSet = 0, handsHead = 0, elbDn = 0, elbUp = 0;
   R.mouth = 0; R.brow = 0; R.seated = 0; R.crouch = 0; R.hatInHand = 0; R.item = R.hold; R.skirtSwing = 0;
   const lk = R.kind === 1 ? .7 : 1;                                                             // a shorter stride in skirts
   switch (P) {
@@ -296,7 +312,8 @@ function fgRig(R) {
       const wv = 5 * Math.sin(tau * ph);
       hrx = R.shW + 5 + wv; hry = R.shY - R.ua - R.fa * .7; hrz = 3; R.mouth = P === 'cheer' ? 3 : 5;
       if (P === 'cheer') { hlx = -R.shW - 3; hly = R.shY - R.ua * .9; hlz = 4; py -= Math.max(0, s1) * 1.5; }
-      R.hatInHand = 1;
+      R.hatInHand = R.item === FIG_IT.sword ? 0 : 1;                  // an officer waves his sword and keeps his hat on
+      if (R.item === FIG_IT.sword) itemSet = 7;
       break;
     }
     case 'point': {                                                    // the arm on the side they face points that way
@@ -319,8 +336,8 @@ function fgRig(R) {
       if (R.item !== FIG_IT.fowler) R.item = FIG_IT.musket; itemSet = 5;
       break;
     }
-    case 'look': {
-      hlx = -1; hly = R.headY - hh * .18; hlz = hh * .6; R.brow = 1; elbOut = .8;
+    case 'look': {                                                     // shading the eyes: the palm over the brow, elbow out
+      hlx = -R.shW * .12; hly = R.headY - hh * .34; hlz = hh * .78; R.brow = 1; elbUp = 1; nod = -.05;
       break;
     }
     case 'lower': {
@@ -336,9 +353,9 @@ function fgRig(R) {
     }
   }
   // instruments in hand (the sisters): playing positions override the arms
-  const playing = P === 'play' || ((P === 'run' || P === 'walk' || P === 'stand') && R.hero) ||
+  const playing = P === 'play' || ((P === 'run' || P === 'walk') && R.hero) ||
     (R.playF > 0 && (P === 'stand' || P === 'walk' || P === 'crouch' || P === 'hide' || P === 'carry'));
-  if (R.item === FIG_IT.fife && (playing || P === 'raise')) fifeAt = playing ? 1 : 2;
+  if (R.item === FIG_IT.fife && (playing || P === 'raise')) fifeAt = playing ? 1 : R.cheer > 0 ? 3 : 2;
   if (R.item === FIG_IT.drum) drumAt = 1;
   if (R.lower > 0) { nod += .22 * R.lower; }
   // pelvis and torso
@@ -365,6 +382,9 @@ function fgRig(R) {
     fjSet(FJ_IA, mx - dx * 3.5, my - dy * 3.5 - up, mz - dz * 3.5); fjSet(FJ_IB, mx + dx * 20.5, my + dy * 20.5 - up, mz + dz * 20.5);
     hlx = mx + dx * 6.5; hly = my + dy * 6.5 + 1.6 - up; hlz = mz + dz * 6.5 + 1;
     hrx = mx + dx * 15; hry = my + dy * 15 + 1.6 - up; hrz = mz + dz * 15 + 1; elbDn = 1; R.mouth = 1; itemSet = 1;
+  } else if (fifeAt === 3) {                                             // a cheer: the fife lifted high in her right hand
+    hrx = R.shW + 4.5; hry = R.headY - hh * .05; hrz = 6; hlx = -R.shW - 1.5; hly = R.hipY - 3; hlz = 2;
+    fjSet(FJ_IA, hrx - 1.2, hry + 4.5, hrz); fjSet(FJ_IB, hrx + 5.5, hry - 18.5, hrz + 2); itemSet = 1;
   } else if (fifeAt === 2) {
     const mx = hx, my = R.shY + 8, mz = 14;
     fjSet(FJ_IA, mx - 11, my, mz); fjSet(FJ_IB, mx + 12, my + 1, mz);
@@ -375,17 +395,18 @@ function fgRig(R) {
   }
   if (drumAt) {
     // slung from the right shoulder to the left thigh; the batter head tilted up toward her right
-    // (the gameplay heroes carry it higher, so that it shows above the front dune)
-    const dx = -R.hipW * 1.15, dy = R.hipY + 1.5 - (R.crouch ? -6 : 0) - (R.hero ? 10 : 0), dz = 7 + (R.crouch ? 6 : 0);
+    // (the gameplay heroes wear it at the high waist on a shorter sling, so that it shows above the front dune)
+    const dx = -R.hipW * 1.15, dy = R.hipY + 1.5 - (R.crouch ? -6 : 0) - (R.hero ? 15 : 0), dz = 7 + (R.crouch ? 6 : 0);
     fjSet(FJ_DRM, dx, dy, dz); fjSet(FJ_DAX, .42, -1, .5);
     if (playing || P === 'raise') {
-      const dt = -hh * .52;
-      hrx = dx + 8.5; hry = dy + dt - 9 + R.hitR * 7.5 - (P === 'raise' ? 14 : 0); hrz = dz + 5;
-      hlx = dx - 6; hly = dy + dt - 9 + R.hitL * 7.5 - (P === 'raise' ? 14 : 0); hlz = dz + 4; elbOut = .9;
+      const dt = -hh * .52, lift = R.hero ? 6 : 9;
+      hrx = dx + 8.5; hry = dy + dt - lift + R.hitR * 7.5 - (P === 'raise' ? 14 : 0); hrz = dz + 5;
+      hlx = dx - 6; hly = dy + dt - lift + R.hitL * 7.5 - (P === 'raise' ? 14 : 0); hlz = dz + 4; elbOut = .9;
+      if (R.cheer > 0) { hrx = R.shW + 6; hry = R.headY - hh * .8; hrz = 2; }   // a cheer: the right stick raised overhead
     }
   }
   if (!itemSet && (R.item === FIG_IT.musket || R.item === FIG_IT.fowler || R.item === FIG_IT.boathook || R.item === FIG_IT.oar)) {
-    if (R.seated) {                                                      // upright between the knees
+    if (R.seated || P === 'duck') {                                      // upright between the knees
       hrx = 1.5; hry = py - 16; hrz = 9; fjSet(FJ_IA, .5, -1, 11); fjSet(FJ_IB, 2, R.item === FIG_IT.fowler ? -100 : -88, 10);
     } else if (P === 'wave' || P === 'cheer') {                          // grounded at the left side: the right hand waves
       hlx = -R.shW - 1.2; hly = R.shY + 26; hlz = 3.4; fjSet(FJ_IA, -R.hipW - 4.6, 0, 3.2); fjSet(FJ_IB, -R.shW - 1.6, R.item === FIG_IT.fowler ? -104 : -90, 3.6);
@@ -400,14 +421,16 @@ function fgRig(R) {
     fjSet(FJ_IA, hx + 2, hy - .2, hz + hh * .42); fjSet(FJ_IB, hx + 2, hy - .2, hz + hh * .42 + 24);
   } else if (itemSet === 4) {
     fjSet(FJ_IA, hrx, hry + 1, hrz); fjSet(FJ_IB, hrx + 3, hry - 30, hrz + 14);
+  } else if (itemSet === 7) {                                            // a sword raised high in the waving hand
+    fjSet(FJ_IA, hrx, hry + 1, hrz); fjSet(FJ_IB, hrx + 8, hry - 29, hrz + 3);
   } else if (itemSet === 5) {
     fjSet(FJ_IA, 6, R.shY + 4, -2); fjSet(FJ_IB, 1, R.shY + 3, R.item === FIG_IT.fowler ? 68 : 60);
   }
   if (R.item === FIG_IT.dirk) { fjSet(FJ_IA, -R.hipW - 1, R.hipY + 2, 2); fjSet(FJ_IB, -R.hipW - 3, R.hipY + 13, 4); }
   // arms and legs by IK
   fjSet(FJ_HAR, hrx, hry, hrz); fjSet(FJ_HAL, hlx, hly, hlz);
-  if (elbDn) { fjIK(FJ_SHR, FJ_ELR, FJ_HAR, R.ua, R.fa, .9, 1, -.15); fjIK(FJ_SHL, FJ_ELL, FJ_HAL, R.ua, R.fa, -.5, 1, .2); }
-  else { fjIK(FJ_SHR, FJ_ELR, FJ_HAR, R.ua, R.fa, elbOut, 1, -.5); fjIK(FJ_SHL, FJ_ELL, FJ_HAL, R.ua, R.fa, -elbOut, 1, -.5); }
+  if (elbDn) { fjIK(FJ_SHR, FJ_ELR, FJ_HAR, R.ua, R.fa, .5, 1, .35); fjIK(FJ_SHL, FJ_ELL, FJ_HAL, R.ua, R.fa, .05, .75, 1); }
+  else { fjIK(FJ_SHR, FJ_ELR, FJ_HAR, R.ua, R.fa, elbOut, 1, -.5); fjIK(FJ_SHL, FJ_ELL, FJ_HAL, R.ua, R.fa, elbUp ? -1 : -elbOut, elbUp ? -.05 : 1, elbUp ? .15 : -.5); }
   fjSet(FJ_FTR, frx, fry, frz); fjSet(FJ_FTL, flx, fly, flz);
   fjIK(FJ_HPR, FJ_KNR, FJ_FTR, R.th, R.sn, .1, -.2, kneeP);
   fjIK(FJ_HPL, FJ_KNL, FJ_FTL, R.th, R.sn, -.1, -.2, kneeP);
@@ -425,7 +448,7 @@ const FH_NONE = 0, FH_ROUND = 1, FH_TALL = 2, FH_STRAW = 3, FH_KNIT = 4, FH_MARI
 const FT_SHIRT = 0, FT_JACKET = 1, FT_TAIL = 2, FT_LONG = 3, FT_FROCK = 4, FT_BODICE = 5, FT_COATEE = 6;
 const FO = {kind: 0, skin: 0, hair: 0, hairSt: 0, hat: 0, hatM: 0, top: 0, topM: 0, shirtM: 0, shirtChk: 0, vestM: -1, low: 0,
   lowM: 0, stripe: 0, legM: -1, shoeM: 0, neckM: -1, belts: 0, epaul: 0, sash: 0, apron: -1, apronChk: 0, kerchief: 0,
-  collarM: -1, buttonM: -1, cuffM: -1, lapelM: -1, edgeM: -1, queue: 0, gown: 0, gownHi: -1, wrap: 0};
+  collarM: -1, buttonM: -1, cuffM: -1, lapelM: -1, edgeM: -1, queue: 0, gown: 0, gownHi: -1, wrap: 0, scab: 0};
 const FIG_SEA_SKIN = ['skinW', 'skinT', 'skinW', 'skinB', 'skin', 'skinD', 'skinT', 'skinW'];
 const FIG_SEA_HAIR = ['hairBrn', 'hairFair', 'hairBlk', 'hairBlk', 'hairBrn', 'hairBlk', 'hairBrn', 'hairGry'];
 const FIG_SEA_HAT = [FH_ROUND, FH_STRAW, FH_KNIT, FH_ROUND, FH_KNIT, FH_ROUND, FH_STRAW, FH_KNIT];
@@ -438,7 +461,7 @@ function fgOutfit(type, seed) {
   O.kind = 0; O.skin = FM.skin; O.hair = FM.hairBrn; O.hairSt = 0; O.hat = FH_NONE; O.hatM = FM.tar; O.top = FT_JACKET; O.topM = FM.slops;
   O.shirtM = FM.shirtW; O.shirtChk = 0; O.vestM = -1; O.low = 0; O.lowM = FM.duck; O.stripe = 0; O.legM = -1; O.shoeM = FM.black;
   O.neckM = -1; O.belts = 0; O.epaul = 0; O.sash = 0; O.apron = -1; O.apronChk = 0; O.kerchief = 0; O.collarM = -1; O.buttonM = -1;
-  O.cuffM = -1; O.lapelM = -1; O.edgeM = -1; O.queue = 0; O.gown = -1; O.gownHi = -1;
+  O.cuffM = -1; O.lapelM = -1; O.edgeM = -1; O.queue = 0; O.gown = -1; O.gownHi = -1; O.scab = 0;
   switch (type) {
     case 'rebecca': O.kind = 1; O.hair = FM.hairReb; O.hairSt = 2; O.top = FT_BODICE; O.gown = FM.gownReb; O.gownHi = FM.gownRebHi;
       O.apron = FM.apronW; O.apronChk = 1; O.kerchief = 1; O.shoeM = FM.shoe; break;
@@ -452,7 +475,7 @@ function fgOutfit(type, seed) {
       O.lowM = s & 1 ? FM.greyTr : FM.breeches; O.legM = FM.black; O.shirtM = FM.white; break;
     case 'lieutenant':
       O.hair = FM.hairBrn; O.hat = FH_BICORNE; O.top = FT_TAIL; O.topM = FM.navy; O.lapelM = FM.navy; O.edgeM = FM.white; O.cuffM = FM.navy;
-      O.buttonM = FM.gold; O.epaul = 1; O.vestM = FM.white; O.low = 1; O.lowM = FM.white; O.legM = FM.white; O.collarM = FM.navy; break;
+      O.buttonM = FM.gold; O.epaul = 1; O.vestM = FM.white; O.low = 1; O.lowM = FM.white; O.legM = FM.white; O.collarM = FM.navy; O.scab = 1; break;
     case 'midshipman':
       O.skin = FM.skin; O.hair = FM.hairFair; O.hat = FH_MID; O.top = FT_JACKET; O.topM = FM.navy; O.collarM = FM.white; O.buttonM = FM.gold;
       O.vestM = FM.white; O.lowM = FM.white; break;
@@ -469,7 +492,7 @@ function fgOutfit(type, seed) {
         O.hat = FH_CAP; O.hatM = FM.feltBlk; O.top = FT_JACKET; O.topM = FM.milSlate; O.belts = 1;
         O.vestM = FM.vestDk; O.low = 0; O.lowM = FM.milDrab; O.legM = -1;
       }
-      else if (type === 'militiaOfficer') { O.hat = FH_CHAPEAU; O.hatM = FM.feltBlk; O.top = FT_LONG; O.topM = FM.coatDk; O.sash = 1; O.vestM = FM.white; O.low = 1; O.lowM = FM.white; O.legM = FM.black; }
+      else if (type === 'militiaOfficer') { O.hat = FH_CHAPEAU; O.hatM = FM.feltBlk; O.top = FT_LONG; O.topM = FM.coatDk; O.sash = 1; O.vestM = FM.white; O.low = 1; O.lowM = FM.white; O.legM = FM.black; O.scab = 1; }
       break;
     }
     default: {                                                                                      // seaman
@@ -482,12 +505,15 @@ function fgOutfit(type, seed) {
       if (O.shoeM === FM.skinT) O.shoeM = O.skin;                                                // barefoot
     }
   }
+  if ((seed & 8) && O.kind === 0) O.hat = FH_NONE;                    // seeds 8-15: the same men, their hats knocked off
   return O;
 }
 
 /* ---------------- The painter ---------------- */
 // FG: the drawing context of the figure being painted: lod 0 (a few px) .. 3 (close-up), headPx the head in device px.
-const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0};
+// mask: the part kinds to paint (bit per kind); lay: the hero layers' live pass (fgLayerBlit draws the cached parts);
+// flat: bands flushed as the shade tone of flatM (the material being drawn).
+const FG = {lod: 2, headPx: 10, t: 0, ghost: 0, rimW: .8, dp: 50, atlas: 0, warm: 0, mask: 0xFFFF, lay: 0, flat: 0, flatM: -1, who: 0};
 const FIG_PK = new Int8Array(16), FIG_PD = new Float32Array(16);
 let FIG_PN = 0;
 function fgPart(kind, d) { if (FIG_PN < 16) { FIG_PK[FIG_PN] = kind; FIG_PD[FIG_PN] = d; FIG_PN++; } }
@@ -520,9 +546,22 @@ function fgPaint(g, R, O) {
     while (j >= 0 && FIG_PD[j] > d) { FIG_PK[j + 1] = FIG_PK[j]; FIG_PD[j + 1] = FIG_PD[j]; j--; }
     FIG_PK[j + 1] = k; FIG_PD[j + 1] = d;
   }
+  const mask = FG.mask;
+  let lay = FG.lay, bodyDone = 0;
+  if (lay) {                                    // the cached body parts must be contiguous in depth, else draw it all live
+    let a = -1, b = -1;
+    for (let i = 0; i < FIG_PN; i++) { const k = FIG_PK[i]; if (k === 1 || k === 2 || k === 3 || k === 9) { if (a < 0) a = i; b = i; } }
+    for (let i = a + 1; i < b; i++) { const k = FIG_PK[i]; if (k !== 1 && k !== 2 && k !== 3 && k !== 9) { lay = 0; FG.flat = 0; FIG_TS = fgLiveTS(0, 0); break; } }
+  }
   for (let i = 0; i < FIG_PN; i++) {
     const k = FIG_PK[i];
+    if (!(mask & (1 << k))) continue;
     if (k < 10) fgFlushShade(g);
+    if (lay) {
+      if (k === 1 || k === 2 || k === 3 || k === 9) { if (!bodyDone) { fgLayerBlit(g, 0); bodyDone = 1; } continue; }
+      if (k === 6) { fgLayerBlit(g, 1); continue; }
+      if (k === 8) { fgLayerBlit(g, 2); continue; }
+    }
     switch (k) {
       case 1: fgLeg(g, R, O, FJ_HPR, FJ_KNR, FJ_FTR); break;
       case 2: fgLeg(g, R, O, FJ_HPL, FJ_KNL, FJ_FTL); break;
@@ -595,9 +634,19 @@ function fgArm(g, R, O, sh, el, ha, sgn) {
   const ax = FX[sh], ay = FY[sh], bx = FX[el], by = FY[el], cx = FX[ha], cy = FY[ha];
   const woman = O.kind === 1, w = woman ? (R.hero ? 4.3 : 4.6) : 5.6;
   const m = woman ? (O.wrap === 2 ? FM.cloak : O.gown) : (O.top === FT_SHIRT ? O.shirtM : O.top === FT_FROCK ? O.topM : O.topM);
+  FG.flatM = m;
   // stop the sleeve short of the hand
   const dx = cx - bx, dy = cy - by, d = Math.sqrt(dx * dx + dy * dy) || 1, wx = cx - dx / d * 1.6, wy = cy - dy / d * 1.6;
-  g.strokeStyle = fgL(m); g.lineWidth = w; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(wx, wy); g.stroke();
+  {
+    const ex = bx - ax, ey = by - ay, e = Math.sqrt(ex * ex + ey * ey) || 1, n1x = -ey / e, n1y = ex / e, n2x = -dy / d, n2y = dx / d;
+    let nx = n1x + n2x, ny = n1y + n2y; const nl = Math.sqrt(nx * nx + ny * ny);
+    if (nl > .2) { nx /= nl; ny /= nl; } else { nx = n1x; ny = n1y; }
+    const w0 = w * .54, w1 = w * .47 / Math.max(.5, nx * n1x + ny * n1y), w2 = w * .4;
+    g.fillStyle = fgL(m); g.beginPath();
+    g.moveTo(ax + n1x * w0, ay + n1y * w0); g.lineTo(bx + nx * w1, by + ny * w1); g.lineTo(wx + n2x * w2, wy + n2y * w2);
+    g.lineTo(wx - n2x * w2, wy - n2y * w2); g.lineTo(bx - nx * w1, by - ny * w1); g.lineTo(ax - n1x * w0, ay - n1y * w0);
+    g.quadraticCurveTo(ax - ex / e * w0 * 1.4, ay - ey / e * w0 * 1.4, ax + n1x * w0, ay + n1y * w0); g.fill();
+  }
   if (FG.lod >= 2) {
     if (O.shirtChk && O.top === FT_SHIRT && FG.lod >= 3) {
       g.strokeStyle = fgL(FM.shirtW); g.lineWidth = w * .3; g.setLineDash(FIG_DASH); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(wx, wy); g.stroke(); g.setLineDash(FIG_NODASH);
@@ -617,9 +666,19 @@ function fgArm(g, R, O, sh, el, ha, sgn) {
 const FIG_DASH = [1.2, 1.2], FIG_NODASH = [];
 function fgHand(g, R, O, ha, el, sgn) {
   const cx = FX[ha], cy = FY[ha], r = O.kind === 1 ? 2.05 : 2.4;
+  FG.flatM = O.skin;
   g.fillStyle = fgL(O.skin); g.beginPath(); g.ellipse(cx, cy, r, r * 1.08, 0, 0, FIG_TAU); g.fill();
+  if (FG.lod >= 2 && FG.headPx >= 14) {                              // a mitten hand: three finger creases past the knuckles
+    let ux = cx - FX[el], uy = cy - FY[el]; const ul = Math.sqrt(ux * ux + uy * uy) || 1; ux /= ul; uy /= ul;
+    g.strokeStyle = fgS(O.skin); g.lineWidth = r * .17; g.beginPath();
+    for (let i = -1; i <= 1; i++) { const ox = -uy * i * r * .4, oy = ux * i * r * .4; g.moveTo(cx + ux * r * .05 + ox, cy + uy * r * .05 + oy); g.lineTo(cx + ux * r * .8 + ox * 1.1, cy + uy * r * .8 + oy * 1.1); }
+    g.stroke();
+  }
   // fingers on the fife holes when a note sounds; the drumsticks in the hands
-  if (R.item === FIG_IT.drum && FR.pose !== 'lower') {
+  if (R.item === FIG_IT.drum && FR.pose !== 'lower' && R.cheer > 0 && sgn > 0) {   // a cheer: one stick raised high
+    let ux = cx - FX[el], uy = cy - FY[el]; const ul = Math.sqrt(ux * ux + uy * uy) || 1; ux /= ul; uy /= ul;
+    g.strokeStyle = fgL(FM.stick); g.lineWidth = 1.15; g.beginPath(); g.moveTo(cx - ux * 2.5, cy - uy * 2.5); g.lineTo(cx + ux * 15, cy + uy * 15); g.stroke();
+  } else if (R.item === FIG_IT.drum && FR.pose !== 'lower') {
     // each stick aims at its own side of the batter head; a raised stick's tip lifts clear of it
     fgDrumGeo(R);
     const mc = Math.cos(FD.rot), ms = Math.sin(FD.rot), sd = (cx - FD.tx) * mc + (cy - FD.ty) * ms >= 0 ? 1 : -1, hit = sgn > 0 ? R.hitR : R.hitL;
@@ -702,9 +761,9 @@ function fgTorsoWoman(g, R, O) {
     g.fillStyle = fgL(O.apron); g.beginPath(); g.moveTo(ax - aw0, wy); g.lineTo(ax + aw0, wy); g.lineTo(abx + aw1, ab); g.quadraticCurveTo(abx, ab + 1.6, abx - aw1, ab); g.closePath(); g.fill();
     if (O.apronChk && lod >= 2 && aw0 * FG.dp / 100 > 3) {          // the blue check (art-spec: shows when z >= 2)
       g.save(); g.clip();
-      g.strokeStyle = fgL(FM.apronChk); g.globalAlpha *= .55; g.lineWidth = 1.35; g.beginPath();
-      for (let x = -aw1 - 1; x <= aw1 + 1; x += 2.7) { g.moveTo(ax + x * aw0 / aw1, wy); g.lineTo(abx + x, ab + 2); }
-      for (let y = wy + 1.3; y < ab + 2; y += 2.7) { g.moveTo(ax - aw1 - 4, y); g.lineTo(ax + aw1 + 4, y); }
+      g.strokeStyle = fgL(FM.apronChk); g.globalAlpha *= .6; g.lineWidth = .5; g.beginPath();
+      for (let x = -aw1 - 1, i = 0; x <= aw1 + 1; x += i++ & 1 ? 1.9 : 3.1) { g.moveTo(ax + x * aw0 / aw1, wy); g.lineTo(abx + x + ((i * 7) % 3 - 1) * .18, ab + 2); }
+      for (let y = wy + 1.1, i = 0; y < ab + 2; y += i++ & 1 ? 1.9 : 3.1) { g.moveTo(ax - aw1 - 4, y); g.lineTo(ax + aw1 + 4, y + ((i * 5) % 3 - 1) * .14); }
       g.stroke(); g.restore();
     }
     if (lod >= 1) { const k = FIG_TS.bw * 1.6; sbM(ax - aw0 + .2, wy); sbL(abx - aw1 + .3, ab); sbL(abx - aw1 * (1 - k), ab + .8); sbL(ax - aw0 * (1 - k), wy); sbZ(); }
@@ -854,6 +913,15 @@ function fgTorsoMan(g, R, O) {
     if (lod >= 2) { g.strokeStyle = fgL(O.neckM); g.lineWidth = .9; g.beginPath(); g.moveTo(ffx(L - .5, o), ffy(L - .5, o)); g.lineTo(ffx(L - 5, o - 1), ffy(L - 5, o - 1)); g.moveTo(ffx(L - .5, o), ffy(L - .5, o)); g.lineTo(ffx(L - 4.5, o + 1.3), ffy(L - 4.5, o + 1.3)); g.stroke(); }
   }
   if (back && lod >= 2) { g.strokeStyle = fgS(m); g.lineWidth = .5; g.beginPath(); g.moveTo(ffx(L - 1, 0), ffy(L - 1, 0)); g.lineTo(ffx(bot + 1, 0), ffy(bot + 1, 0)); g.stroke(); }
+  if (O.scab && lod >= 1 && FZ[FJ_HPL] > -R.hipW * .6) {               // the sword's scabbard at the left hip, hanging back
+    const b0 = wH * cy * 1.02, b1 = wH * cy * 1.3 - sy * 6, x0 = ffx(1.5, b0), y0 = ffy(1.5, b0), x1 = ffx(-L * 1.05, b1), y1 = ffy(-L * 1.05, b1);
+    g.strokeStyle = fgL(FM.leather); g.lineWidth = 1.35; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    if (lod >= 2) {
+      g.strokeStyle = fgL(FM.brass); g.lineWidth = .95; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 + (x0 - x1) * .07, y1 + (y0 - y1) * .07);
+      if (R.item !== FIG_IT.sword) { g.moveTo(x0, y0); g.lineTo(x0 + (x0 - x1) * .14, y0 + (y0 - y1) * .14); g.moveTo(x0 - 1.6, y0 - .3); g.lineTo(x0 + 1.6, y0 + .3); }
+      g.stroke();
+    }
+  }
   if (lod >= 1) { rbM(ffx(L - 3, -wS), ffy(L - 3, -wS)); rbQ(ffx(L, -wS), ffy(L, -wS), ffx(L + .5, -wS * .5), ffy(L + .5, -wS * .5)); }
 }
 // The head: neck, back hair, skull, hair, face and hat.
@@ -861,12 +929,11 @@ function fgHead(g, R, O) {
   const hx = FX[FJ_HEAD], hy = FY[FJ_HEAD], hh = R.hh, ry = hh * .5, psi = R.hyaw, sp = Math.sin(psi), cp = Math.cos(psi);
   const rx = hh * (.41 + .07 * Math.abs(sp)), lod = FG.lod, woman = O.kind === 1, faceOK = FG.headPx >= 8 && lod >= 1;
   const skin = O.skin, hat = R.hatInHand ? FH_NONE : O.hat, hm = O.hair, back = cp < -.3;
-  FG.warm = 1;                                                         // this part's shade is flushed with the warm multiply
   // neck
   g.strokeStyle = fgL(skin); g.lineWidth = hh * (woman ? .26 : .33); g.beginPath(); g.moveTo(FX[FJ_NECK], FY[FJ_NECK] + 1.2); g.lineTo(hx + sp * hh * .06, hy + ry * .62); g.stroke();
   // Rebecca's knot, high at the back of the crown (in front of the hair when seen from behind)
-  const kx = hx - sp * rx * .88, ky = hy - ry * (.5 + .36 * (1 - Math.abs(sp))) - (back ? ry * .02 : 0);
-  if (O.hairSt === 2 && !back) { g.fillStyle = fgL(hm); g.beginPath(); g.ellipse(kx, ky, ry * .4, ry * .34, 0, 0, FIG_TAU); g.fill(); }
+  const kx = hx - sp * rx * .88, ky = hy - ry * (.6 + .42 * (1 - Math.abs(sp))) - (back ? ry * .02 : 0);
+  if (O.hairSt === 2 && !back) { g.fillStyle = fgL(hm); g.beginPath(); g.ellipse(kx, ky, ry * .42, ry * .36, 0, 0, FIG_TAU); g.fill(); }
   // Abigail's braid: over the front of her left shoulder while that shoulder faces us, else down her back (fgBack)
   if (O.hairSt === 3 && cp > -.2 && sp < .35) {
     const aL = psi + Math.PI / 2, sx = hx + rx * .8 * Math.sin(aL), sy = hy + ry * .3, sw = Math.sin(FG.t * 1.9) * .5 + R.wind * .8;
@@ -886,10 +953,17 @@ function fgHead(g, R, O) {
     g.moveTo(nx0, hy - ry * .05); g.lineTo(nx0 + s * hh * .085, hy + ry * .26); g.lineTo(nx0 - s * .2, hy + ry * .36); g.closePath();
   }
   g.fill();
-  // the shade: one crescent on the side away from the key light, over face and hair alike (flushed after the hat)
-  if (lod >= 1 && FIG_TS.bw > 0) {
-    const oy = hy - ry * .05, orx = rx * 1.07, ory = ry * 1.06, k = Math.max(.08, 1 - FIG_TS.bw * 1.2);
-    sbE(hx, oy, orx, ory, R.htilt, Math.PI * 1.5, Math.PI * .5, true); sbE(hx, oy, orx * k, ory, R.htilt, Math.PI * .5, Math.PI * 1.5, false, true); sbZ();
+  // the face's shade (art-spec 1.12's skin pair): a narrow crescent along the contour on the side away from the key
+  // light, in two soft steps, under the hair, never in as far as the nearer eye; none on small heads (a smudge there)
+  if (lod >= 1 && FIG_TS.bw > 0 && FG.headPx >= 30 && !back) {
+    const k1 = Math.max(1 - .5 * FIG_TS.bw / .42, -.93 * Math.sin(psi - .42) + .2);
+    if (k1 < .92) {
+      const k2 = k1 + (1 - k1) * .45;
+      sbE(hx, hy, rx, ry, R.htilt, Math.PI * 1.5, Math.PI * .5, true); sbE(hx, hy, rx * k1, ry * .97, R.htilt, Math.PI * .5, Math.PI * 1.5, false, true); sbZ();
+      FG.warm = 2; fgFlushShade(g);
+      sbE(hx, hy, rx, ry, R.htilt, Math.PI * 1.5, Math.PI * .5, true); sbE(hx, hy, rx * k2, ry * .985, R.htilt, Math.PI * .5, Math.PI * 1.5, false, true); sbZ();
+      FG.warm = 2; fgFlushShade(g);
+    }
   }
   // hair: drawn back from a centre parting over the tops of the ears (women), short (men)
   if (hat !== FH_CLOSE || cp > -.2) {
@@ -905,6 +979,12 @@ function fgHead(g, R, O) {
       g.closePath();
     }
     g.fill();
+    // the hair's own shade: a band on its upper side away from the light (the whole side from behind), not on the face
+    if (lod >= 1 && FIG_TS.bw > 0) {
+      const a1 = back ? Math.PI * .5 : Math.PI * 1.08, kb = Math.max(.5, 1 - FIG_TS.bw * .62);
+      sbE(hx, hy - ry * .06, rx * 1.05, ry * 1.03, R.htilt, Math.PI * 1.5, a1, true); sbE(hx, hy - ry * .06, rx * 1.05 * kb, ry * 1.0, R.htilt, a1, Math.PI * 1.5, false, true); sbZ();
+      fgFlushShade(g);
+    }
     if (O.hairSt === 2 && back) {                                     // the knot from behind, with the hair drawn up into it
       g.fillStyle = fgL(hm); g.beginPath(); g.ellipse(kx, ky, ry * .42, ry * .36, 0, 0, FIG_TAU); g.fill();
       if (lod >= 2) { g.strokeStyle = fgD(hm); g.lineWidth = .45; g.beginPath(); g.ellipse(kx, ky, ry * .24, ry * .2, 0, 0, FIG_TAU); for (let i = -1; i <= 1; i++) { g.moveTo(hx + i * rx * .55, hy + ry * .55); g.quadraticCurveTo(hx + i * rx * .45, hy - ry * .2, kx + i * ry * .2, ky + ry * .3); } g.stroke(); }
@@ -916,10 +996,10 @@ function fgHead(g, R, O) {
       if (O.hairSt === 2 && Math.abs(sp) < .5) {
         g.fillStyle = fgL(hm); g.beginPath();
         for (let sgn = -1; sgn <= 1; sgn += 2) {
-          const a = psi - sgn * .95, c = Math.cos(a); if (c < .12) continue;
-          const cx = hx + rx * .9 * Math.sin(a), r1 = ry * .12 * (.5 + .5 * c);
-          g.moveTo(cx + r1, hy - ry * .3); g.ellipse(cx, hy - ry * .3, r1, ry * .13, 0, 0, FIG_TAU);
-          g.moveTo(cx + sgn * .25 + r1 * .8, hy - ry * .08); g.ellipse(cx + sgn * .25, hy - ry * .08, r1 * .8, ry * .11, 0, 0, FIG_TAU);
+          const a = psi - sgn * .9, c = Math.cos(a); if (c < .12) continue;
+          const cx = hx + rx * .8 * Math.sin(a), r1 = ry * .11 * (.5 + .5 * c);
+          g.moveTo(cx + r1, hy - ry * .36); g.ellipse(cx, hy - ry * .36, r1, ry * .12, 0, 0, FIG_TAU);
+          g.moveTo(cx - sgn * r1 * .5 + r1 * .75, hy - ry * .21); g.ellipse(cx - sgn * r1 * .5, hy - ry * .21, r1 * .75, ry * .09, 0, 0, FIG_TAU);
         }
         g.fill();
       }
@@ -953,15 +1033,16 @@ function fgBraid(g, O, sx, sy, cx, cy, ex, ey, w) {
   }
 }
 function fgFace(g, R, O, hx, hy, rx, ry, psi) {
-  const lod = FG.lod, big = FG.headPx >= 17, hh = R.hh, woman = O.kind === 1, sp = Math.sin(psi);
+  // by moonlight (art-spec 2.4) a face is simplified to its eyes and mouth: the figures read as near-silhouettes
+  const night = FIG_TS.night > .62, lod = night ? Math.min(1, FG.lod) : FG.lod, big = !night && FG.headPx >= 17, hh = R.hh, woman = O.kind === 1, sp = Math.sin(psi);
   const ey = hy + ry * .12 - R.nod * 2;
   // eyes (closed on a blink, or narrowed when straining)
   g.fillStyle = fgL(FM.eye); g.strokeStyle = fgL(FM.eye); g.lineWidth = .55; g.beginPath();
-  let ex0 = 0, ex1 = 0, n = 0;
+  let ex0 = 0, ex1 = 0, ew0 = 0, ew1 = 0, n = 0;
   for (let sgn = -1; sgn <= 1; sgn += 2) {
     const a = psi - sgn * .42, c = Math.cos(a); if (c < .18) continue;
     const ex = hx + rx * .93 * Math.sin(a) + R.eyes * .5, w = hh * (woman ? .052 : .045) * (.45 + .55 * c), h = hh * (woman ? .068 : .058);
-    if (n === 0) ex0 = ex; else ex1 = ex; n++;
+    if (n === 0) { ex0 = ex; ew0 = w; } else { ex1 = ex; ew1 = w; } n++;
     if (R.blink > .5 || R.mouth === 4) { g.moveTo(ex - w * 1.2, ey); g.quadraticCurveTo(ex, ey + h * .5, ex + w * 1.2, ey); }
     else { g.moveTo(ex + w, ey); g.ellipse(ex, ey, w, h, 0, 0, FIG_TAU); }
   }
@@ -970,6 +1051,10 @@ function fgFace(g, R, O, hx, hy, rx, ry, psi) {
     g.fillStyle = fgL(FM.eyeW); g.beginPath();
     for (let i = 0; i < n; i++) { const ex = (i ? ex1 : ex0) + hh * .016; g.moveTo(ex + hh * .016, ey - hh * .02); g.ellipse(ex, ey - hh * .02, hh * .016, hh * .016, 0, 0, FIG_TAU); }
     g.fill();
+    // the upper lids, a little wider than the eye
+    g.strokeStyle = fgD(O.skin); g.lineWidth = hh * .02; g.beginPath();
+    for (let i = 0; i < n; i++) { const ex = i ? ex1 : ex0, w = (i ? ew1 : ew0) * 1.45; g.moveTo(ex - w, ey - hh * .018); g.quadraticCurveTo(ex, ey - hh * .095, ex + w, ey - hh * .02); }
+    g.stroke();
   }
   // brows: 1 raised (worry, looking), 2 sad, -1 set (effort)
   if (lod >= 2) {
@@ -984,6 +1069,9 @@ function fgFace(g, R, O, hx, hy, rx, ry, psi) {
   // nose: a shade on the shaded side, and the tip
   const nx = hx + rx * .96 * sp, ny = hy + ry * .34;
   if (lod >= 2 && Math.abs(sp) < .6) { g.strokeStyle = fgD(O.skin); g.lineWidth = hh * .03; g.beginPath(); g.moveTo(nx - hh * .025, ey + hh * .04); g.quadraticCurveTo(nx - hh * .05, ny, nx + hh * .01, ny + hh * .01); g.stroke(); }
+  if (big && Math.abs(sp) < .6) {                                     // the small shadow under the nose, on the shaded side
+    g.fillStyle = fgS(O.skin); g.beginPath(); g.moveTo(nx - hh * .05, ny + hh * .012); g.lineTo(nx + hh * .035, ny + hh * .026); g.lineTo(nx - hh * .015, ny + hh * .055); g.closePath(); g.fill();
+  }
   // cheeks
   if (woman && lod >= 2) {
     g.fillStyle = fgL(FM.cheek); const ga = g.globalAlpha; g.globalAlpha = ga * .32; g.beginPath();
@@ -1042,16 +1130,18 @@ function fgHat(g, R, O, hat, hx, hy, rx, ry, sp, cp) {
     }
     case FH_BICORNE: case FH_CHAPEAU: {
       // fore-and-aft (the RN lieutenant): a crescent in profile, a narrow upright shape from the front; athwart for the chapeau bras
+      // (edge-on it is as wide as the head at the band, narrowing to a rounded top, and covers the hair down to the band)
       const along = hat === FH_BICORNE ? Math.abs(sp) : Math.abs(cp), dir = hat === FH_BICORNE ? (sp >= 0 ? 1 : -1) : (cp >= 0 ? 1 : -1);
-      const half = rx * (1.75 * along + .32 * (1 - along)), by = top + ry * .38, peak = ry * 1.1;
-      g.moveTo(hx - half * dir, by - ry * .1); g.quadraticCurveTo(hx - half * .5 * dir, by - peak * .95, hx, by - peak);
-      g.quadraticCurveTo(hx + half * .5 * dir, by - peak * .95, hx + half * dir, by - ry * .1); g.quadraticCurveTo(hx, by + ry * .12, hx - half * dir, by - ry * .1); g.fill();
+      const half = rx * (1.08 + .67 * along), ph = rx * .45 * (1 - along), by = top + ry * .44, peak = ry * (.92 + .18 * along);
+      g.moveTo(hx - half * dir, by - ry * .1); g.quadraticCurveTo(hx - (half + ph) * .5 * dir, by - peak * .96, hx - ph * dir, by - peak);
+      g.quadraticCurveTo(hx, by - peak * 1.05, hx + ph * dir, by - peak);
+      g.quadraticCurveTo(hx + (half + ph) * .5 * dir, by - peak * .96, hx + half * dir, by - ry * .1); g.quadraticCurveTo(hx, by + ry * .16, hx - half * dir, by - ry * .1); g.fill();
       if (lod >= 2) {
-        const kx = hat === FH_BICORNE ? hx + cp * half * .4 + sp * rx * .1 : hx + sp * rx * .2, ky = by - peak * .5;
+        const kx = hat === FH_BICORNE ? hx + cp * Math.min(half, rx) * .4 + sp * rx * .1 : hx + sp * rx * .2, ky = by - peak * .5;
         g.fillStyle = fgL(FM.black); g.beginPath(); g.ellipse(kx, ky, rx * .2, rx * .22, 0, 0, FIG_TAU); g.fill();
         g.strokeStyle = fgL(FM.gold); g.lineWidth = .5; g.beginPath(); g.moveTo(kx, ky - rx * .25); g.lineTo(kx, by - ry * .05); g.stroke();
       }
-      if (lod >= 1) { sbM(hx, by); sbL(hx, by - peak + .4); sbQ(hx - half * .4, by - peak * .8, hx - half * .9, by - ry * .1); sbZ(); }
+      if (lod >= 1) { sbM(hx - ph * .3, by); sbL(hx - ph * .3, by - peak + .4); sbQ(hx - (half + ph) * .45, by - peak * .8, hx - half * .9, by - ry * .1); sbZ(); }
       break;
     }
     case FH_CAP: {
@@ -1069,18 +1159,29 @@ function fgHat(g, R, O, hat, hx, hy, rx, ry, sp, cp) {
       g.lineTo(hx + sp * rx * .5, by + ry * .25); g.closePath(); g.fill();
       break;
     }
-    case FH_CLOSE: {                                                  // the mother's small close cap, set back, a frill round the face
+    case FH_CLOSE: {                    // the mother's day cap: a soft crown gathered into a puff behind, a ribbon, a frill round the face
       const bx = hx - sp * rx * .2, fx = hx + sp * rx * .5, sd = hy + ry * .18;
-      if (cp < -.3) { g.ellipse(hx, hy - ry * .2, rx * 1.08, ry * .98, 0, 0, FIG_TAU); g.fill(); }
+      if (cp < -.3) { g.ellipse(hx, hy - ry * .26, rx * 1.14, ry * 1.04, 0, 0, FIG_TAU); g.fill(); }
       else {
+        g.ellipse(hx - sp * rx * .45, hy - ry * .66, rx * (.92 + .22 * Math.abs(sp)), ry * .7, -sp * .3, 0, FIG_TAU); g.fill(); g.beginPath();
         g.moveTo(bx - rx * 1.04, sd); g.quadraticCurveTo(bx - rx * 1.18, hy - ry * 1.3, bx, hy - ry * 1.22); g.quadraticCurveTo(bx + rx * 1.18, hy - ry * 1.3, bx + rx * 1.04, sd);
         g.quadraticCurveTo(fx + rx * .62, hy - ry * .66, fx, hy - ry * .7); g.quadraticCurveTo(fx - rx * .62, hy - ry * .66, bx - rx * 1.04, sd); g.closePath(); g.fill();
         if (lod >= 1) {                                                 // the frill along the front edge, and its shade
           g.strokeStyle = fgL(m); g.lineWidth = ry * (lod >= 2 ? .2 : .26); g.beginPath(); g.moveTo(bx + rx * 1.04, sd);
           g.quadraticCurveTo(fx + rx * .62, hy - ry * .66, fx, hy - ry * .7); g.quadraticCurveTo(fx - rx * .62, hy - ry * .66, bx - rx * 1.04, sd); g.stroke();
           if (lod >= 2) {
-            g.strokeStyle = fgS(m); g.lineWidth = .4; g.beginPath(); g.moveTo(bx + rx * .98, sd - ry * .2);
-            g.quadraticCurveTo(fx + rx * .55, hy - ry * .84, fx, hy - ry * .88); g.quadraticCurveTo(fx - rx * .55, hy - ry * .84, bx - rx * .98, sd - ry * .2); g.stroke();
+            // the frill's small gathers along the face, and a ribbon round the cap behind them
+            g.fillStyle = fgL(m); g.beginPath();
+            for (let i = 0; i < 10; i++) {
+              const hf = i < 5 ? 1 : -1, t = ((i % 5) + .5) / 5, u = 1 - t, x0 = bx + hf * rx * 1.04, cx0 = fx + hf * rx * .62;
+              const px = u * u * x0 + 2 * u * t * cx0 + t * t * fx, py = u * u * sd + 2 * u * t * (hy - ry * .66) + t * t * (hy - ry * .7) + ry * .05;
+              g.moveTo(px + ry * .1, py); g.ellipse(px, py, ry * .1, ry * .085, 0, 0, FIG_TAU);
+            }
+            g.fill();
+            g.strokeStyle = fgL(FM.shawlBd); g.lineWidth = ry * .09; g.beginPath(); g.moveTo(bx + rx * 1.0, sd - ry * .26);
+            g.quadraticCurveTo(fx + rx * .58, hy - ry * .9, fx, hy - ry * .95); g.quadraticCurveTo(fx - rx * .58, hy - ry * .9, bx - rx * 1.0, sd - ry * .26); g.stroke();
+            g.strokeStyle = fgS(m); g.lineWidth = .4; g.beginPath(); g.moveTo(bx + rx * .98, sd - ry * .12);
+            g.quadraticCurveTo(fx + rx * .55, hy - ry * .78, fx, hy - ry * .82); g.quadraticCurveTo(fx - rx * .55, hy - ry * .78, bx - rx * .98, sd - ry * .12); g.stroke();
           }
         }
       }
@@ -1190,34 +1291,37 @@ const FIG_POSE_OK = {
   militiaOfficer: 'stand march aim wave'};
 const FIG_POSE_SET = {};
 for (const k in FIG_POSE_OK) { const o = {}; for (const p of FIG_POSE_OK[k].split(' ')) o[p] = 1; FIG_POSE_SET[k] = o; }
-// Fill FR and FO for a figure, run the rig. hold: an FIG_IT code or -1 for the type's default.
-function fgSetup(type, pose, view, ph, seed, face, hold, look, wrap, play) {
+// Fill FR and FO for a figure, run the rig. hold: an FIG_IT code or -1 for the type's default. heroHeads > 0: a
+// gameplay hero of that many heads (art-spec 1.12); the caller sets the hero's own fields and runs fgRig itself.
+function fgSetup(type, pose, view, ph, seed, face, hold, look, wrap, play, heroHeads) {
   const R = FR, ok = FIG_POSE_SET[type] || FIG_POSE_SET.seaman;
   if (!ok[pose]) pose = 'stand';
   const O = fgOutfit(type, seed), woman = O.kind === 1;
   O.wrap = wrap === 'shawl' || wrap === 1 ? 1 : wrap === 'cloak' || wrap === 2 ? 2 : 0;
   if (!woman) O.wrap = 0;
-  fgDims(R, woman ? (type === 'abigail' ? 6.4 : 6.6) : type === 'midshipman' ? 6.2 : 7, O.kind);
+  const hero = heroHeads > 0 && woman ? 1 : 0;
+  fgDims(R, hero ? heroHeads : woman ? (type === 'abigail' ? 6.4 : 6.6) : type === 'midshipman' ? 6.2 : 7, O.kind);
   R.type = type; R.pose = pose; R.ph = ph - Math.floor(ph); R.seed = seed & 7; R.face = face === -1 ? -1 : 1; R.look = look; R.wrap = O.wrap;
-  R.playF = play > 0 ? 1 : 0; R.hero = 0; R.htilt = 0; R.eyes = 0; R.blink = 0; R.lower = 0; R.hitR = 0; R.hitL = 0; R.fingers = 0; R.cheer = 0; R.worry = 0;
+  R.playF = play > 0 ? 1 : 0; R.hero = hero; R.htilt = 0; R.eyes = 0; R.blink = 0; R.lower = 0; R.hitR = 0; R.hitL = 0; R.fingers = 0; R.cheer = 0; R.worry = 0;
   R.wind = S.wind ? S.wind.x * (.4 + S.wind.speed) : 1;
   const f = R.face;
   R.yaw = view === 'back' ? Math.PI - .2 * f : view === 'side' ? f * 1.2 : .2 * f;
-  R.hyaw = R.yaw + clamp(look, -1, 1) * .9;
+  R.hyaw = R.yaw + clamp(look, -1, 1) * .9 + (pose === 'look' ? .3 * f : 0);      // 'look': turned out to sea
   R.oarSide = view === 'front' ? -f : f;
   // what they hold: the caller's choice, else the type's own
   let it = hold >= 0 ? hold : 0;
   if (hold < 0) {
-    if (type.startsWith('militia')) it = type === 'militiaOfficer' ? 0 : (R.seed === 2 || R.seed === 4 || R.seed === 7 ? FIG_IT.fowler : FIG_IT.musket);
-    else if (type === 'marine') it = pose === 'duck' ? 0 : FIG_IT.musket;
+    // militia: flintlocks with bayonets fixed (bible 7.6); only the old man in the cocked hat (seed 7) keeps a fowling
+    // piece; the officer's sword stays in its scabbard until he raises it (aim, wave)
+    if (type.startsWith('militia')) it = type === 'militiaOfficer' ? (pose === 'aim' || pose === 'wave' ? FIG_IT.sword : 0) : (type === 'militia' && R.seed === 7 ? FIG_IT.fowler : FIG_IT.musket);
+    else if (type === 'marine') it = FIG_IT.musket;
     else if (type === 'midshipman') it = FIG_IT.dirk;
     else if (type === 'rebecca' && (pose === 'play' || pose === 'carry' || pose === 'raise' || pose === 'lower')) it = FIG_IT.fife;
     else if (type === 'abigail' && (pose === 'play' || pose === 'carry' || pose === 'raise' || pose === 'lower')) it = FIG_IT.drum;
   }
   if (type === 'militiaOfficer' && pose === 'aim') { R.pose = 'sword'; it = FIG_IT.sword; }
-  if (type.startsWith('militia') && it === FIG_IT.musket && pose === 'aim' && R.seed === 7) it = FIG_IT.fowler;
   R.hold = it;
-  fgRig(R);
+  if (!hero) fgRig(R);
   return O;
 }
 // LOD from the standing height in device px.
@@ -1235,21 +1339,26 @@ function fgSilhouette(g) {
   g.moveTo(FX[FJ_SHR], FY[FJ_SHR]); g.lineTo(FX[FJ_ELR], FY[FJ_ELR]); g.lineTo(FX[FJ_HAR], FY[FJ_HAR]); g.lineTo(FX[FJ_HAR] + 1, FY[FJ_HAR] + 1); g.lineTo(FX[FJ_ELR] + 2, FY[FJ_ELR]); g.lineTo(FX[FJ_SHR] + 2, FY[FJ_SHR] + 2); g.closePath();
   g.moveTo(FX[FJ_SHL], FY[FJ_SHL]); g.lineTo(FX[FJ_ELL], FY[FJ_ELL]); g.lineTo(FX[FJ_HAL], FY[FJ_HAL]); g.lineTo(FX[FJ_HAL] - 1, FY[FJ_HAL] + 1); g.lineTo(FX[FJ_ELL] - 2, FY[FJ_ELL]); g.lineTo(FX[FJ_SHL] - 2, FY[FJ_SHL] + 2); g.closePath();
 }
+// Device px per unit of c's current transform (reads the matrix: an allocation; play paths pass k instead).
 function fgDevScale(c) { const m = c.getTransform(); return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1; }
+// Device px per world unit under this frame's camera (no matrix read): for figures drawn in world space.
+function fgWorldK() { return (S.camView ? S.camView.z : 1) * deviceScale(); }
 
 /* ---------------- drawFigure: every small person, live ---------------- */
 // f = {type, x, y, h, face, view, pose, ph, seed, alpha, ghost, sepia, hold, look, wrap} (contracts.md B.4). Extra,
 // optional: f.cast, the ground foreshortening k for a cast shadow (default: on the land planes when h is null);
-// f.play, truthy = the sisters play the instrument they hold while they stand, walk, crouch or hide (default: held).
+// f.play, truthy = the sisters play the instrument they hold while they stand, walk, crouch or hide (default: held);
+// f.k, the device px per unit of the current transform (default: the camera's when h is null, else read from c);
+// f.hat, 0 = bareheaded (as seed bit 3: seeds 8-15 are the same men without their hats).
 function drawFigure(c, P, t, f) {
   const a = f.alpha != null ? +f.alpha : 1; if (!(a > 0)) return;
   const type = FIG_FT[f.type] ? f.type : 'seaman', x = +f.x || 0, y = +f.y || 0;
   const h = f.h != null ? +f.h : Art.figH(type, y); if (!(h > 0)) return;
   const gh = f.ghost === true ? 1 : clamp(+f.ghost || 0, 0, 1), sep = clamp(+f.sepia || 0, 0, 1);
   const hold = f.hold ? (FIG_HOLD[f.hold] || 0) : -1;
-  const O = fgSetup(type, f.pose || 'stand', f.view || 'front', +f.ph || 0, f.seed | 0, f.face, hold, +f.look || 0, f.wrap || 0, f.play);
+  const O = fgSetup(type, f.pose || 'stand', f.view || 'front', +f.ph || 0, (f.seed | 0) | (f.hat === 0 ? 8 : 0), f.face, hold, +f.look || 0, f.wrap || 0, f.play);
   FIG_TS = fgLiveTS(sep, gh); FG.t = t; FG.ghost = gh;
-  fgLod(h * fgDevScale(c));
+  fgLod(h * (+f.k > 0 ? +f.k : f.h == null ? fgWorldK() : fgDevScale(c)));
   // a cast shadow and contact shadow on land (R1, R2)
   const kc = f.cast != null ? +f.cast : (f.h == null ? (y < 470 ? .08 : y < 505 ? .12 : y < 560 ? .25 : .45) : 0);
   if (kc > 0 && gh < .5) {
@@ -1269,31 +1378,41 @@ function drawFigure(c, P, t, f) {
 /* ---------------- The gameplay-size sisters ---------------- */
 // drawSister(c, P, t, name, o): o = {x, y (feet), sc = 1.6 (scale of the 62-unit figure, about 99 px), pose ('play'),
 // face, ph, lean (radians about the feet), squash 0..1, after (after-image alpha), hit ({lane, t}), wrap}. Extra,
-// optional (drawGameSisters sets them): hitR, hitL (stick down 0..1), fingers 0..1, cheer, worry, look, lower, blink,
-// vx (px/s, for the after-images), sepia, shadow (truthy: the cast shadow on the front dune).
+// optional (drawGameSisters sets them): hitR, hitL (stick down 0..1), fingers 0..1, cheer, worry, look, lower, blink
+// (truthy: eyes shut), vx (px/s, for the after-images), sepia, shadow (truthy: the cast shadow), k (device px per unit
+// of the current transform, when the caller knows it), layers (truthy: in world space near zoom 1, draw the body, head
+// and drum from cached layers; see fgLayersReady).
 function drawSister(c, P, t, name, o) {
   if (!o) return;
-  const abi = name === 'abigail', sc = o.sc != null ? +o.sc : 1.6; if (!(sc > 0)) return;
+  const abi = name === 'abigail', sc = o.sc != null ? +o.sc : 1.6, x = +o.x, y = +o.y;
+  if (!(sc > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   const h = sc * 62 * (abi ? FIG_FT.abigail / FIG_FT.rebecca : 1), type = abi ? 'abigail' : 'rebecca';
-  const pose = o.pose || 'play';
-  const O = fgSetup(type, pose === 'play' ? 'stand' : pose, 'front', o.ph != null ? +o.ph : t * .35 + (abi ? .4 : 0), abi ? 1 : 0, o.face || 1, abi ? FIG_IT.drum : FIG_IT.fife, +o.look || 0, o.wrap || 0);
-  // hero proportions: 5.5 heads (Rebecca), 5.2 (Abigail) (art-spec 1.12)
+  const cheer = +o.cheer > 0 ? 1 : 0;
+  let pose = o.pose || 'play';
+  if (cheer && !abi && pose === 'play') pose = 'raise';                // a cheer: Rebecca lifts her fife high
+  // hero proportions: 5.5 heads (Rebecca), 5.2 (Abigail) (art-spec 1.12); the rig runs once
+  const O = fgSetup(type, pose, 'front', o.ph != null ? +o.ph : t * .35 + (abi ? .4 : 0), abi ? 1 : 0, o.face || 1, abi ? FIG_IT.drum : FIG_IT.fife, +o.look || 0, o.wrap || 0, 0, abi ? 5.2 : 5.5);
   const R = FR;
-  fgDims(R, abi ? 5.2 : 5.5, 1);
-  R.hero = 1; R.pose = pose === 'stand' ? 'play' : pose; R.hold = abi ? FIG_IT.drum : FIG_IT.fife;
-  R.hitR = +o.hitR || 0; R.hitL = +o.hitL || 0; R.fingers = +o.fingers || 0; R.lower = +o.lower || 0; R.blink = +o.blink || 0;
+  R.hitR = +o.hitR || 0; R.hitL = +o.hitL || 0; R.fingers = +o.fingers || 0; R.lower = +o.lower || 0; R.blink = o.blink ? 1 : 0; R.cheer = cheer;
   if (o.hit && o.hit.t != null && !o.hitR && !o.hitL) { const k = clamp(1 - (+o.hit.t || 0) * 7, 0, 1); R.hitR = k; }
   if (R.lower > .5) R.pose = 'lower';
+  const kd = +o.k > 0 ? +o.k : fgDevScale(c);
+  fgLod(h * kd);
+  // the cached layers: in world space near zoom 1, standing at the instrument (not running), in colour
+  const lay = o.layers && S.camView && S.camView.z <= 1.12 && !(+o.sepia > 0) && FG.lod >= 2 && (R.pose === 'play' || R.pose === 'raise' || R.pose === 'lower');
+  if (lay) R.hyaw = R.yaw + clamp(Math.round(clamp(+o.look || 0, -1, 1) * 4) / 4, -1, 1) * .9;     // the head turns in steps
   fgRig(R);
-  if (o.cheer > 0) { R.mouth = R.item === FIG_IT.fife && R.pose === 'play' ? 1 : 3; R.brow = 0; if (R.pose !== 'play') R.mouth = 3; }
-  if (o.worry > 0 && !(o.cheer > 0)) R.brow = 1;
+  if (cheer) { R.mouth = abi ? 2 : 3; R.brow = 0; if (R.pose === 'play' && R.item === FIG_IT.fife) R.mouth = 1; }
+  if (+o.worry > 0 && !cheer) R.brow = 1;
   if (R.pose === 'lower') { R.brow = 2; R.mouth = 0; }
-  FIG_TS = fgLiveTS(+o.sepia || 0, 0); FG.t = t; FG.ghost = 0;
-  fgLod(h * fgDevScale(c));
+  FG.t = t; FG.ghost = 0;
   const sq = clamp(+o.squash || 0, 0, 1), lean = +o.lean || 0;
+  let layers = 0;
+  if (lay) layers = fgLayersReady(abi ? 1 : 0, h, kd);                  // may paint layers (before FIG_TS is set below)
+  FIG_TS = fgLiveTS(+o.sepia || 0, 0);
   if (o.shadow) {
-    c.save(); c.beginPath(); c.rect(o.x - h * 2.5, 569, h * 4, 80); c.clip();
-    if (Art.shadowXform(c, o.y, h, .45)) { c.translate(o.x, o.y); c.scale(h / 100, h / 100); c.fillStyle = FIG_TS.shad; c.beginPath(); fgSilhouette(c); c.fill(); }
+    c.save();
+    if (Art.shadowXform(c, y, h, .45)) { c.translate(x, y); c.scale(h / 100, h / 100); c.fillStyle = FIG_TS.shad; c.beginPath(); fgSilhouette(c); c.fill(); }
     c.restore();
   }
   // after-images while dashing (C4): two faint silhouettes trailing behind
@@ -1302,43 +1421,144 @@ function drawSister(c, P, t, name, o) {
     const dir = (o.vx || 0) >= 0 ? -1 : 1, ga = c.globalAlpha;
     c.fillStyle = fgL(O.gown);
     for (let i = 1; i <= 2; i++) {
-      c.save(); c.globalAlpha = ga * af * (i === 1 ? .5 : .25); c.translate(o.x + dir * i * 15 * sc / 1.6, o.y); c.rotate(lean * .7); c.scale(h / 100, h / 100); fgSilhouette(c); c.fill(); c.restore();
+      c.save(); c.globalAlpha = ga * af * (i === 1 ? .5 : .25); c.translate(x + dir * i * 15 * sc / 1.6, y); c.rotate(lean * .7); c.scale(h / 100, h / 100); fgSilhouette(c); c.fill(); c.restore();
     }
   }
-  c.save(); c.translate(o.x, o.y); if (lean) c.rotate(lean);
+  c.save(); c.translate(x, y); if (lean) c.rotate(lean);
   if (sq > 0) c.scale(1 + sq * .07, 1 - sq * .09);
   c.scale(h / 100, h / 100);
-  fgPaint(c, R, O);
+  if (layers) { FG.lay = 1; FG.flat = 1; FG.who = abi ? 1 : 0; fgPaint(c, R, O); FG.lay = 0; FG.flat = 0; FG.flatM = -1; }
+  else fgPaint(c, R, O);
   c.restore();
 }
+
+/* ---------------- Hero layers (the gameplay pair in play) ---------------- */
+// Each sister's body (skirt, bodice, apron, kerchief, wraps), head (face, hair, braid, knot) and drum are painted per
+// light state, pose and expression into Art.cache canvases 'hero:<who>:<layer>' at 1.1x the device scale of zoom 1, and
+// drawn as images at their place in the depth order, with the arms, instrument and hands drawn live between them.
+// Steady play paints nothing; a new look step, blink or expression paints one small canvas, a light change three.
+const FIG_HL = [], FIG_HLK = new WeakMap();                      // slots who * 3 + layer; canvas -> the key it holds
+const FIG_HL_BOX = [[-34, 34, -88, 6], [-1.35, 1.35, -1.55, 2.15], [-1.3, 1.3, -1.3, 1.3]];   // body: rig units; head, drum: x hh
+const FIG_HL_MASK = [(1 << 1) | (1 << 2) | (1 << 3) | (1 << 9), 1 << 6, 1 << 8];
+for (let i = 0; i < 6; i++) {
+  const L = {name: 'hero:' + (i < 3 ? 'reb' : 'abi') + ':' + (i % 3 === 0 ? 'body' : i % 3 === 1 ? 'head' : 'drum'), slot: i, layer: i % 3,
+    x0: 0, y0: 0, bw: 0, bh: 0, res: 1, ox: 0, oy: 0, w: 1, h: 1, k0: -1, c0: null, k1: -1, c1: null, cvA: null, cvB: null, f: 0, draw: null};
+  L.draw = (g, w, h, key) => fgLayerPaint(g, L, key);
+  FIG_HL.push(L);
+}
+// The layer's origin in rig units now: the feet (body), the head joint (head), the drum's centre (drum).
+function fgLayerOrigin(L) {
+  if (L.layer === 1) { L.ox = FX[FJ_HEAD]; L.oy = FY[FJ_HEAD]; } else if (L.layer === 2) { L.ox = FX[FJ_DRM]; L.oy = FY[FJ_DRM]; } else { L.ox = 0; L.oy = 0; }
+}
+function fgLayerPaint(g, L, key) {
+  FIG_HLK.set(g.canvas, key);
+  const s = L.res, ts = FIG_TS;
+  fgLayerOrigin(L);
+  g.setTransform(s, 0, 0, s, 1 - (L.ox + L.x0) * s, 1 - (L.oy + L.y0) * s);
+  FIG_TS = fgStateTS(key & 3, 0); FG.mask = FIG_HL_MASK[L.layer]; FG.lay = 0; FG.flat = 0;
+  fgPaint(g, FR, FO);
+  FG.mask = 0xFFFF; FIG_TS = ts;
+}
+// The canvas of layer L painted with key: remembered, else Art.cache's (built now or, over budget, a stale one).
+function fgLayerCanvas(L, key) {
+  if (L.k0 === key && L.c0 && L.c0.width === L.w && L.c0.height === L.h) return L.c0;
+  if (L.k1 === key && L.c1 && L.c1.width === L.w && L.c1.height === L.h) return L.c1;
+  const cv = Art.cache.get(L.name, key, L.w, L.h, L.draw);
+  if (cv && FIG_HLK.get(cv) === key) { L.k1 = L.k0; L.c1 = L.c0; L.k0 = key; L.c0 = cv; }
+  return cv && cv.width > 0 ? cv : null;
+}
+// Ready the layers of sister who (0 Rebecca, 1 Abigail) for the rig in FR: false if any is missing (draw live).
+function fgLayersReady(who, h, kd) {
+  const R = FR, Lt = Art.light(), q = Lt.mix, a = Math.min(3, Math.floor(q)), b = Math.min(3, a + 1), f0 = q - a, f = f0 * f0 * (3 - 2 * f0);
+  const res = h / 100 * deviceScale() * 1.1, lq = Math.round((R.hyaw - R.yaw) / .9 * 4) + 4;
+  const hk = ((((R.pose === 'lower' ? 1 : 0) * 9 + lq) * 2 + (R.blink > .5 ? 1 : 0)) * 6 + clamp(R.mouth, 0, 5)) * 4 + clamp(R.brow + 1, 0, 3);
+  for (let l = 0; l < (who ? 3 : 2); l++) {
+    const L = FIG_HL[who * 3 + l], B = FIG_HL_BOX[l], u = l ? R.hh : 1;
+    L.x0 = B[0] * u; L.y0 = B[2] * u; L.bw = (B[1] - B[0]) * u; L.bh = (B[3] - B[2]) * u; L.res = res;
+    L.w = Math.ceil(L.bw * res) + 2; L.h = Math.ceil(L.bh * res) + 2;
+    const k = (l === 0 ? R.wrap : l === 1 ? hk : 0) * 4;
+    L.cvA = fgLayerCanvas(L, k + a); if (!L.cvA) return false;
+    L.f = f > .004 && b !== a ? f : 0;
+    L.cvB = L.f ? fgLayerCanvas(L, k + b) : null; if (L.f && !L.cvB) L.f = 0;
+  }
+  return true;
+}
+// Draw layer l of the sister being painted at its place (inside drawSister's rig-unit transform).
+function fgLayerBlit(g, l) {
+  const L = FIG_HL[FG.who * 3 + l]; if (!L.cvA) return;
+  fgLayerOrigin(L);
+  const x = L.ox + L.x0 - 1 / L.res, y = L.oy + L.y0 - 1 / L.res, w = L.w / L.res, h = L.h / L.res;
+  g.drawImage(L.cvA, x, y, w, h);
+  if (L.f > 0) { const ga = g.globalAlpha; g.globalAlpha = ga * L.f; g.drawImage(L.cvB, x, y, w, h); g.globalAlpha = ga; }
+}
+
 // The playable pair, from S.sisX, S.sisV, S.lean, S.runPhase, S.running, S.arriveT, S.animF/S.animD and S.sisters
 // (contracts.md B.1, C4). Until W4's spring lands the motion fields stay 0, so peopleUpdate keeps its own estimate.
-// They stand at y 616/619 (art-spec 1.1) but at sc 2 (about 124 px) rather than 1.6: the front dune's ridge (y 568 at the
-// lanes) hides everything below it, and at 1.6 only the heads and shoulders showed, without the drum.
-const GS_SC = 2, GS_DX = 28;
-const GS_R = {x: 0, y: 616, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 1};
-const GS_A = {x: 0, y: 619, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 1};
+// They stand at y 616/619 at the contract's scale 1.6 (art-spec 1.1, contracts.md B.4.1: about 99 px), the front dune
+// (layer 17) covering them below the waist; Abigail wears her drum high so that it shows. No cast shadow: theirs falls
+// on the ground the front dune hides.
+const GS_SC = 1.6, GS_DX = 28;
+const GS_R = {x: 0, y: 616, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 0, k: 1, layers: 1};
+const GS_A = {x: 0, y: 619, sc: GS_SC, pose: 'play', face: 1, ph: 0, lean: 0, squash: 0, after: 0, hit: null, wrap: 0, hitR: 0, hitL: 0, fingers: 0, cheer: 0, worry: 0, look: 0, lower: 0, blink: 0, vx: 0, shadow: 0, k: 1, layers: 1};
 const FIG_GS = {px: NaN, v: 0, rph: 0, hand: 0, prevD: 0, hitR: 0, hitL: 0, cheer: 0, rep: -1, blinkT: 2.3, blink: 0, worry: 0, look: 0, arr: 9, prevSign: 0, fadeT: 0};
 function drawGameSisters(c, P, t) {
-  const g = S.sisters; if (!g || !(g.alpha > 0)) return;
+  const g = S.sisters; if (!g || !(g.alpha > 0) || !Number.isFinite(S.sisX)) return;
   const G = FIG_GS, v = S.sisV || G.v, run = clamp(S.running || 0, 0, 1);
   const lean = S.sisV ? (S.lean || 0) : clamp(v / 3600, -1, 1) * .2, rph = S.sisV || S.runPhase ? (S.runPhase || 0) : G.rph;
   const moving = run > .35 && Math.abs(v) > 60;
-  const arr = S.arriveT != null && S.arriveT < 9 && S.sisV !== 0 ? S.arriveT : G.arr, squash = arr < .14 ? Math.sin(arr / .14 * Math.PI) : 0;
-  const bp = beatPulse(), lower = g.lower || 0;
-  const wrap = S.round === 2 && S.mode === 'play' ? 'shawl' : 0;
+  const arr = S.arriveT != null && S.arriveT < 9 ? S.arriveT : G.arr, squash = arr < .14 ? Math.sin(arr / .14 * Math.PI) : 0;
+  const bp = typeof beatPulse === 'function' ? beatPulse() : 0, lower = g.lower || 0;
+  const wrap = S.round === 2 ? 'shawl' : 0, cheer = G.cheer > 0 || S.huzzahT > 0 ? 1 : 0, k = fgWorldK();
   for (let i = 0; i < 2; i++) {
-    const o = i ? GS_A : GS_R;
-    o.x = S.sisX + (i ? GS_DX : -GS_DX); o.y = (i ? 619 : 616) + (moving ? 0 : bp * 1.2);
+    const o = i ? GS_A : GS_R, hop = cheer && !moving ? Math.abs(Math.sin((t + i * .17) * 8.5)) * 3.2 : 0;
+    o.x = S.sisX + (i ? GS_DX : -GS_DX); o.y = (i ? 619 : 616) + (moving ? 0 : bp * 1.2) - hop;
     o.pose = moving ? 'run' : 'play'; o.ph = moving ? rph + (i ? .5 : 0) : t * .32 + i * .37;
-    o.lean = lean * (moving ? 1 : .4); o.squash = Math.max(squash, moving ? 0 : bp * .35); o.after = Math.abs(v) > 2500 ? .32 : 0; o.vx = v;
+    o.lean = lean * (moving ? 1 : .4); o.squash = Math.max(squash, moving ? 0 : bp * .35); o.after = moving && Math.abs(v) > 2500 ? .32 : 0; o.vx = v;
     o.fingers = i ? 0 : S.animF || 0; o.hitR = i ? G.hitR : 0; o.hitL = i ? G.hitL : 0;
-    o.cheer = G.cheer > 0 || S.huzzahT > 0 ? 1 : 0; o.worry = G.worry; o.look = moving ? clamp(v / 1500, -1, 1) * .5 : G.look * (i ? .8 : 1);
-    o.lower = lower; o.blink = G.blink; o.wrap = i && wrap ? 'shawl' : wrap; o.face = 1;
+    o.cheer = cheer; o.worry = G.worry; o.look = moving ? clamp(v / 1500, -1, 1) * .5 : G.look * (i ? .8 : 1) + (G.worry > 0 ? Math.sin((t + i * .3) * FIG_TAU) * .25 : 0);
+    o.lower = lower; o.blink = G.blink > 0 ? 1 : 0; o.wrap = wrap; o.face = 1; o.k = k;
   }
-  if (g.alpha < 1) { c.save(); c.globalAlpha *= g.alpha; }
-  drawSister(c, P, t, 'rebecca', GS_R); drawSister(c, P, t + .3, 'abigail', GS_A);
-  if (g.alpha < 1) c.restore();
+  // fading (S.sisters.alpha < 1): the pair is painted whole into one offscreen canvas, then laid down at that alpha, so
+  // that overlapping parts do not show through each other
+  const fb = g.alpha < 1 ? fgFadeBegin(k) : null, gc = fb || c;
+  if (g.alpha < 1 && !fb) { c.save(); c.globalAlpha *= g.alpha; }
+  drawSister(gc, P, t, 'rebecca', GS_R); fgAnchorSet(0, GS_R);
+  drawSister(gc, P, t + .3, 'abigail', GS_A); fgAnchorSet(1, GS_A);
+  if (fb) fgFadeEnd(c, g.alpha, k); else if (g.alpha < 1) c.restore();
+}
+// heroAnchor(lane, out): where the playing pair's instruments were drawn this frame, in world units: lane 0 the far end
+// of Rebecca's fife, lane 1 the batter head of Abigail's drum. Writes out.x and out.y and returns out (a new object
+// when out is missing). Before the pair is first drawn: about where they stand at S.sisX.
+const FIG_ANCH = new Float32Array(4);
+let FIG_ANCH_OK = 0;
+function heroAnchor(lane, out) {
+  const o = out || {x: 0, y: 0}, i = lane ? 2 : 0;
+  if (FIG_ANCH_OK) { o.x = FIG_ANCH[i]; o.y = FIG_ANCH[i + 1]; }
+  else { const sx = Number.isFinite(S.sisX) ? S.sisX : 640; o.x = lane ? sx + GS_DX - 4 : sx - GS_DX - 30; o.y = lane ? 573 : 547; }
+  return o;
+}
+function fgAnchorSet(i, o) {
+  let px, py;
+  if (i === 0) { const a = FX[FJ_IA] < FX[FJ_IB] ? FJ_IA : FJ_IB; px = FX[a]; py = FY[a]; }    // the end out to her right
+  else { fgDrumGeo(FR); px = FD.tx; py = FD.ty; }
+  const s = o.sc * .62 * (i ? FIG_FT.abigail / FIG_FT.rebecca : 1), ln = o.lean || 0, cl = Math.cos(ln), sl = Math.sin(ln);
+  FIG_ANCH[i * 2] = o.x + (px * cl - py * sl) * s; FIG_ANCH[i * 2 + 1] = o.y + (px * sl + py * cl) * s; FIG_ANCH_OK = 1;
+}
+// The offscreen canvas for the fading pair (made on first use, grown when too small, never per frame).
+const FIG_FADE = {cv: null, g: null, x0: 0, y0: 0, w: 0, h: 0};
+function fgFadeBegin(k) {
+  if (!(k > 0) || k > 12) return null;
+  const F = FIG_FADE, x0 = S.sisX - GS_DX - 64, y0 = 450, w = Math.ceil((GS_DX * 2 + 128) * k) + 2, h = Math.ceil(186 * k) + 2;
+  if (!F.cv) { F.cv = document.createElement('canvas'); F.g = F.cv.getContext('2d'); }
+  if (F.cv.width < w || F.cv.height < h) { F.cv.width = Math.max(F.cv.width, w); F.cv.height = Math.max(F.cv.height, h); }
+  const g = F.g; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h);
+  g.setTransform(k, 0, 0, k, (1 - x0 * k), (1 - y0 * k));
+  F.x0 = x0; F.y0 = y0; F.w = w; F.h = h;
+  return g;
+}
+function fgFadeEnd(c, a, k) {
+  const F = FIG_FADE, ga = c.globalAlpha;
+  c.globalAlpha = ga * a; c.drawImage(F.cv, 0, 0, F.w, F.h, F.x0 - 1 / k, F.y0 - 1 / k, F.w / k, F.h / k); c.globalAlpha = ga;
 }
 
 /* ---------------- Per-step hook ---------------- */
@@ -1349,11 +1569,12 @@ function peopleUpdate(dt) {
   const k = 1 - Math.exp(-dt * 5), count = S.huzzahT > 0 ? MILITIA.length : Math.round(clamp(S.meter || 0, 0, 100) / 100 * MILITIA.length);
   if (S.militiaA) for (let i = 0; i < S.militiaA.length; i++) S.militiaA[i] += ((i < count ? 1 : 0) - S.militiaA[i]) * k;
   const G = FIG_GS;
-  // motion estimate (px/s) and run phase from S.sisX
-  if (G.px !== G.px) G.px = S.sisX;
-  const vRaw = (S.sisX - G.px) / dt; G.px = S.sisX;
+  // motion estimate (px/s) and run phase from S.sisX (a non-finite x is ignored)
+  const sx = Number.isFinite(S.sisX) ? S.sisX : G.px;
+  if (!Number.isFinite(G.px)) G.px = sx;
+  const vRaw = Number.isFinite(sx) ? (sx - G.px) / dt : 0; if (Number.isFinite(sx)) G.px = sx;
   G.v += (vRaw - G.v) * (1 - Math.exp(-dt * 30));
-  if (Math.abs(G.v) < 5) G.v = 0;
+  if (!(Math.abs(G.v) >= 5)) G.v = 0;
   G.rph = (G.rph + dt * (6 + Math.abs(G.v) / 160) / FIG_TAU) % 1;
   const sg = Math.abs(G.v) > 60 ? Math.sign(G.v) : 0;
   if (sg === 0 && G.prevSign !== 0) G.arr = 0; else G.arr = Math.min(9, G.arr + dt);
@@ -1381,19 +1602,23 @@ function peopleUpdate(dt) {
 
 /* ---------------- The HUD portrait ---------------- */
 // drawCameo(c, x, y, r, P, who, t): an oval of half-width r at (x, y), screen space. The portraits are cached per light
-// state and expression (Art.cache.crossfade: one drawImage, two while the light blends); the expression follows play.
-const FIG_CAM_NAMES = [], FIG_CAM_DRAW = [];
-for (let w = 0; w < 3; w++) for (let e = 0; e < 3; e++) {
-  FIG_CAM_NAMES.push('cameo:' + w + ':' + e);
-  FIG_CAM_DRAW.push((g, W, H, key) => fgCameoPaint(g, W, H, key, w, e));
-}
-const FIG_CAM = {r: 26, ry: 24};
+// state, expression and size (Art.cache.crossfade: one drawImage, two while the light blends); the expression follows
+// play (calm, cheering, worried). A portrait is a still: t is not used.
+const FIG_CAM_DRAW = [], FIG_CAM_NM = new Map();                    // size (r | 0) -> the nine names of that size
+for (let w = 0; w < 3; w++) for (let e = 0; e < 3; e++) FIG_CAM_DRAW.push((g, W, H, key) => fgCameoPaint(g, W, H, key, w, e));
 function drawCameo(c, x, y, r, P, who, t) {
+  r = +r; if (!(r > 2) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   const w = who === 'rebecca' ? 1 : who === 'abigail' ? 2 : 0, G = FIG_GS;
-  const e = (G.cheer > 0 || S.huzzahT > 0) ? 1 : G.worry > 0 ? 2 : 0, ry = r * 12 / 13;
-  FIG_CAM.r = r; FIG_CAM.ry = ry;
-  const idx = w * 3 + e;
-  Art.cache.crossfade(c, FIG_CAM_NAMES[idx], clamp(S.mix, 0, LIGHT.length - 1), x - r - 2, y - ry - 2, r * 2 + 4, ry * 2 + 4, FIG_CAM_DRAW[idx]);
+  const e = (G.cheer > 0 || S.huzzahT > 0) ? 1 : G.worry > 0 ? 2 : 0, ry = r * 12 / 13, ri = r | 0;
+  let nm = FIG_CAM_NM.get(ri);
+  if (!nm) { nm = []; for (let i = 0; i < 9; i++) nm.push('cameo:' + ri + ':' + i); FIG_CAM_NM.set(ri, nm); }
+  const idx = w * 3 + e, mv = clamp(S.mix, 0, LIGHT.length - 1);
+  if (S.mode !== 'play') {                    // behind the round cards: the other two expressions made ready (unseen) for play
+    const ga = c.globalAlpha; c.globalAlpha = 0;
+    for (let e2 = 0; e2 < 3; e2++) if (e2 !== e) Art.cache.crossfade(c, nm[w * 3 + e2], mv, x - r - 2, y - ry - 2, r * 2 + 4, ry * 2 + 4, FIG_CAM_DRAW[w * 3 + e2]);
+    c.globalAlpha = ga;
+  }
+  Art.cache.crossfade(c, nm[idx], mv, x - r - 2, y - ry - 2, r * 2 + 4, ry * 2 + 4, FIG_CAM_DRAW[idx]);
 }
 function fgCameoPaint(g, W, H, key, who, expr) {
   const s = deviceScale(), r = (W / s - 4) / 2, ry = r * 12 / 13, PP = PALETTES[clamp(key | 0, 0, PALETTES.length - 1)];
@@ -1409,10 +1634,11 @@ function fgCameoPaint(g, W, H, key, who, expr) {
     const abi = i === 1, h = one ? r * 4.0 : r * 3.3, hx = one ? 0 : (abi ? r * .43 : -r * .36);
     const top = -ry * (one ? .72 : abi ? .58 : .78), feet = top + h * (abi ? FIG_FT.abigail / FIG_FT.rebecca : 1);
     fgSetup(abi ? 'abigail' : 'rebecca', 'stand', 'front', .2, abi ? 1 : 0, 1, abi ? FIG_IT.drum : FIG_IT.fife, abi ? -.3 : .3, key === 2 ? 'shawl' : 0);
-    fgDims(FR, abi ? 5.2 : 5.5, 1); FR.hero = 1; FR.pose = abi ? 'play' : 'raise'; FR.hold = abi ? FIG_IT.drum : FIG_IT.fife; FR.wind = .8;
-    if (expr === 1 && abi) FR.hitR = .9;
+    // Rebecca at the fife, its length out to her right (a cheer: lifted high); Abigail at the drum
+    fgDims(FR, abi ? 5.2 : 5.5, 1); FR.hero = 1; FR.pose = !abi && expr === 1 ? 'raise' : 'play'; FR.hold = abi ? FIG_IT.drum : FIG_IT.fife; FR.wind = .8;
+    FR.cheer = expr === 1 ? 1 : 0; if (expr === 1 && abi) FR.hitR = .9;
     fgRig(FR);
-    FR.mouth = expr === 1 ? 3 : expr === 2 ? 0 : 2; FR.brow = expr === 2 ? 1 : 0;
+    FR.mouth = expr === 1 ? 3 : abi ? (expr === 2 ? 0 : 2) : 1; FR.brow = expr === 2 ? 1 : 0;
     if (expr === 2) FR.hyaw = FR.yaw - .42;                             // both glance out to sea
     fgLod(Math.max(80, h * s));
     g.save(); g.translate(hx, feet); g.scale(h / 100 * (abi ? FIG_FT.abigail / FIG_FT.rebecca : 1), h / 100 * (abi ? FIG_FT.abigail / FIG_FT.rebecca : 1)); fgPaint(g, FR, FO); g.restore();
@@ -1422,7 +1648,7 @@ function fgCameoPaint(g, W, H, key, who, expr) {
   g.fillStyle = vg; g.fillRect(-r - 2, -ry - 2, r * 2 + 4, ry * 2 + 4);
   g.restore();
   g.strokeStyle = '#8a6418'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(0, 0, r, ry, 0, 0, FIG_TAU); g.stroke();
-  g.strokeStyle = 'rgba(255,236,190,.45)'; g.lineWidth = .8; g.beginPath(); g.ellipse(0, 0, r - 1.4, ry - 1.4, 0, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+  g.strokeStyle = 'rgba(255,236,190,.45)'; g.lineWidth = .8; g.beginPath(); g.ellipse(0, 0, Math.max(.1, r - 1.4), Math.max(.1, ry - 1.4), 0, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
   g.restore();
 }
 
@@ -1434,7 +1660,7 @@ function fgCameoPaint(g, W, H, key, who, expr) {
 const FIG_TYPES = ['rebecca', 'abigail', 'mother', 'seaman', 'cox', 'marine', 'lieutenant', 'midshipman', 'militia', 'militiaCap', 'militiaOfficer'];
 const FIG_POSES = ['stand', 'walk', 'run', 'crouch', 'hide', 'play', 'carry', 'point', 'lower', 'raise', 'look', 'wave', 'row', 'climb',
   'aloft', 'haul', 'duck', 'cheer', 'sit', 'steer', 'present', 'spyglass', 'sword', 'march', 'aim'];
-const FIG_LV = [17, 34, 68, 120, 168], FIG_PW = 512, FIG_PH = 256, FIG_CMAX = 6000;
+const FIG_LV = [17, 34, 68, 120, 168], FIG_PW = 512, FIG_PH = 256, FIG_CMAX = 6000, FIG_PMAX = 16;   // at most 16 pages (8 MB a light state)
 const FIG_SPR = new Map();
 const FC_PAGE = new Int16Array(FIG_CMAX), FC_SX = new Int16Array(FIG_CMAX), FC_SY = new Int16Array(FIG_CMAX), FC_SW = new Int16Array(FIG_CMAX),
   FC_SH = new Int16Array(FIG_CMAX), FC_AX = new Float32Array(FIG_CMAX), FC_AY = new Float32Array(FIG_CMAX), FC_LI = new Int16Array(FIG_CMAX),
@@ -1443,27 +1669,45 @@ const FC_PAGE = new Int16Array(FIG_CMAX), FC_SX = new Int16Array(FIG_CMAX), FC_S
 let FIG_CN = 0;
 const FIG_PAGES = [];                // {name, lv, shelfY, shelfH, x, n, build, cv: [4], st: [4]}
 const FIG_CVI = new WeakMap();       // page canvas -> {p, s, f: Uint8Array} (which cells are painted in it)
-const FIG_AT = {stamp: -1, t: -1, left: 0, painted: 0, drawn: 0};
+const FIG_AT = {stamp: -1, t: -1, left: 0, painted: 0, drawn: 0, forced: 0, ci: -1};
 function figureSprite(type, pose, frame, seed, view, hBucket) {
   const ti = FIG_TYPES.indexOf(type), pi = FIG_POSES.indexOf(pose), v = view === 'back' ? 1 : view === 'side' ? 2 : 0, hb = hBucket > 1.5 ? 1 : 0;
-  const key = (((((ti + 1) * 32 + pi + 1) * 8 + (frame & 7)) * 8 + (seed & 7)) * 3 + v) * 2 + hb;
+  const key = (((((ti + 1) * 32 + pi + 1) * 8 + (frame & 7)) * 16 + (seed & 15)) * 3 + v) * 2 + hb;
   let s = FIG_SPR.get(key);
   if (!s) {
-    s = {type: ti >= 0 ? type : 'seaman', pose: pi >= 0 ? pose : 'stand', frame: frame & 7, seed: seed & 7, view: v === 1 ? 'back' : v === 2 ? 'side' : 'front',
-      hb: hb ? 2.6 : 1, key, cv: null, ax: 0, ay: 0, h: 0, sx: 0, sy: 0, sw: 0, sh: 0, ghost: ti >= 8 ? 1 : 0, cells: new Int16Array(10).fill(-1)};
+    s = {type: ti >= 0 ? type : 'seaman', pose: pi >= 0 ? pose : 'stand', frame: frame & 7, seed: seed & 15, view: v === 1 ? 'back' : v === 2 ? 'side' : 'front',
+      hb: hb ? 2.6 : 1, key, cv: null, ax: 0, ay: 0, h: 0, sx: 0, sy: 0, sw: 0, sh: 0, ghost: ti >= 8 ? 1 : 0, cells: new Int16Array(10).fill(-1), pi};
     FIG_SPR.set(key, s);
+    // the handle describes its default cell (facing right, a middle size) from the start; cv once that page exists
+    const ci = fgCellFor(s, 0, hb ? 3 : 2);
+    if (ci >= 0) { const cv = FIG_PAGES[FC_PAGE[ci]].cv[Math.min(3, Math.floor(S.mix || 0))]; fgSprFields(s, ci, cv && cv.width > 0 ? cv : null); }
   }
   return s;
 }
-// A new frame (the paint budget resets): S.clock moved or some time passed.
+function fgSprFields(s, ci, cv) {
+  s.cv = cv; s.ax = FC_SX[ci] + FC_AX[ci]; s.ay = FC_SY[ci] + FC_AY[ci]; s.h = FIG_LV[FC_LV[ci]];
+  s.sx = FC_SX[ci]; s.sy = FC_SY[ci]; s.sw = FC_SW[ci]; s.sh = FC_SH[ci];
+}
+// The atlas size for a standing height of dp device px (never more than about 2x downscaling), at most maxLv.
+function fgLevel(dp, maxLv) { const lv = dp <= 19 ? 0 : dp <= 38 ? 1 : dp <= 76 ? 2 : dp <= 134 ? 3 : 4; return lv > maxLv ? maxLv : lv; }
+// A new frame (the paint budget resets): S.clock moved or some time passed. Behind cards and between rounds the
+// budget is larger, for prefetching.
 function fgAtTick() {
   const now = performance.now();
-  if (S.clock !== FIG_AT.stamp || now - FIG_AT.t > 40) { FIG_AT.stamp = S.clock; FIG_AT.t = now; FIG_AT.left = 9; }
+  if (S.clock !== FIG_AT.stamp || now - FIG_AT.t > 40) { FIG_AT.stamp = S.clock; FIG_AT.t = now; FIG_AT.left = S.mode === 'play' ? 9 : 24; FIG_AT.forced = 0; }
 }
-// The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages).
+// All cells or pages taken (a very long session): start the atlas afresh; cells are painted again on demand.
+function fgAtlasReset() {
+  for (const s of FIG_SPR.values()) { s.cells.fill(-1); s.cv = null; }
+  FIG_CN = 0; FIG_PAGES.length = 0; FC_SPR.fill(null);
+  Art.cache.invalidate('crew:');
+}
+// The cell of handle s for facing fi and size lv: assigned on first use (bounds from the rig, shelf-packed into pages);
+// -2 when the figure is too big for a page at that size.
 function fgCellFor(s, fi, lv) {
   const slot = fi * 5 + lv; let ci = s.cells[slot];
-  if (ci >= 0 || FIG_CN >= FIG_CMAX) return ci;
+  if (ci !== -1) return ci;
+  if (FIG_CN >= FIG_CMAX) fgAtlasReset();
   fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, fi ? -1 : 1, -1, 0, 0);
   // bounds of everything drawn, in rig units
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
@@ -1477,18 +1721,19 @@ function fgCellFor(s, fi, lv) {
   x0 = Math.min(x0, hx - hh * .85, FX[FJ_HAR] - 4, FX[FJ_HAL] - 4); x1 = Math.max(x1, hx + hh * .85, FX[FJ_HAR] + 4, FX[FJ_HAL] + 4);
   y0 = Math.min(y0, hy - hh * 1.35);
   if (FR.hatInHand) { y0 = Math.min(y0, FY[FJ_HAR] - hh * .7); x0 = Math.min(x0, FX[FJ_HAR] - hh * .7); x1 = Math.max(x1, FX[FJ_HAR] + hh * .7); }
+  let gx = 0, gy = 0;                                                 // where the bayonet glints, in rig units
   if (FR.item) {
     const dx = FX[FJ_IB] - FX[FJ_IA], dy = FY[FJ_IB] - FY[FJ_IA], d = Math.sqrt(dx * dx + dy * dy) || 1;
     const ext = FR.item === FIG_IT.musket ? 21 : FR.item === FIG_IT.oar || FR.item === FIG_IT.boathook ? 98 - d : FR.item === FIG_IT.drum ? 0 : 3;
     const ex = FX[FJ_IB] + dx / d * ext, ey = FY[FJ_IB] + dy / d * ext;
     x0 = Math.min(x0, ex - 4, FX[FJ_IA] - 3); x1 = Math.max(x1, ex + 4, FX[FJ_IA] + 3); y0 = Math.min(y0, ey - 4); y1 = Math.max(y1, ey + 4);
-    FC_GX[FIG_CN] = FX[FJ_IB] + dx / d * (FR.item === FIG_IT.musket ? 18 : 0); FC_GY[FIG_CN] = FY[FJ_IB] + dy / d * (FR.item === FIG_IT.musket ? 18 : 0);
-  } else { FC_GX[FIG_CN] = 0; FC_GY[FIG_CN] = 0; }
+    gx = FX[FJ_IB] + dx / d * (FR.item === FIG_IT.musket ? 18 : 0); gy = FY[FJ_IB] + dy / d * (FR.item === FIG_IT.musket ? 18 : 0);
+  }
   if (FR.item === FIG_IT.drum) { x0 = Math.min(x0, FX[FJ_DRM] - hh); x1 = Math.max(x1, FX[FJ_DRM] + hh); y1 = Math.max(y1, FY[FJ_DRM] + hh); }
   const mg = s.ghost ? 3 + 4.5 / Math.max(.17, FIG_LV[lv] / 100) : 3;
   x0 -= mg; x1 += mg; y0 -= mg; y1 = Math.max(y1, 4) + mg - 1;
-  const H = FIG_LV[lv], k = H / 100, w = Math.ceil((x1 - x0) * k) + 2, h = Math.min(FIG_PH, Math.ceil((y1 - y0) * k) + 2);
-  if (w > FIG_PW) return -1;
+  const H = FIG_LV[lv], k = H / 100, w = Math.ceil((x1 - x0) * k) + 2, h = Math.ceil((y1 - y0) * k) + 2;
+  if (w > FIG_PW || h > FIG_PH) { s.cells[slot] = -2; return -2; }   // too big for a page at this size (never clipped)
   // shelf packing among this size's pages
   let p = -1;
   for (let i = 0; i < FIG_PAGES.length; i++) {
@@ -1496,11 +1741,11 @@ function fgCellFor(s, fi, lv) {
     if (pg.x + w <= FIG_PW && h <= pg.shelfH) { p = i; break; }
     if (pg.shelfY + pg.shelfH + h <= FIG_PH) { pg.shelfY += pg.shelfH; pg.shelfH = h; pg.x = 0; p = i; break; }
   }
-  if (p < 0) { p = FIG_PAGES.length; fgNewPage(lv, h); }
+  if (p < 0) { if (FIG_PAGES.length >= FIG_PMAX) fgAtlasReset(); p = FIG_PAGES.length; fgNewPage(lv, h); }
   const pg = FIG_PAGES[p];
   ci = FIG_CN++;
   FC_PAGE[ci] = p; FC_SX[ci] = pg.x; FC_SY[ci] = pg.shelfY; FC_SW[ci] = w; FC_SH[ci] = h; FC_AX[ci] = 1 - x0 * k; FC_AY[ci] = 1 - y0 * k;
-  FC_LI[ci] = pg.n++; FC_LV[ci] = lv; FC_FACE[ci] = fi ? -1 : 1; FC_SPR[ci] = s;
+  FC_LI[ci] = pg.n++; FC_LV[ci] = lv; FC_FACE[ci] = fi ? -1 : 1; FC_SPR[ci] = s; FC_GX[ci] = gx; FC_GY[ci] = gy;
   pg.x += w + 1;
   s.cells[slot] = ci;
   return ci;
@@ -1528,10 +1773,10 @@ function fgPaintCell(ci, cv, st) {
   const O = fgSetup(s.type, s.pose, s.view, s.frame / 8, s.seed, FC_FACE[ci], -1, 0, 0);
   FIG_TS = fgStateTS(st, s.ghost); FG.t = 1.1 + s.seed; FG.ghost = s.ghost; FG.atlas = 1;
   fgLod(FIG_LV[FC_LV[ci]]);
-  if (s.ghost) {                                                       // a soft halo of the key light around the phantom
-    g.strokeStyle = FIG_TS.glint; g.fillStyle = FIG_TS.glint; g.lineJoin = 'round';
-    for (let i = 0; i < 3; i++) { g.globalAlpha = .06 + i * .045; g.lineWidth = (3 - i) * 2.4 / Math.max(.5, k * .9); g.beginPath(); fgSilhouette(g); g.stroke(); }
-    g.globalAlpha = 1;
+  if (s.ghost) {                                     // the key light's rim on the lit side (screen right): a flat copy under it
+    const ts = FIG_TS; FIG_TS = FIG_TSR[st];
+    g.save(); g.translate(1.2 / k, -.75 / k); fgPaint(g, FR, O); g.restore();
+    FIG_TS = ts;
   }
   fgPaint(g, FR, O); FG.atlas = 0;
   g.restore();
@@ -1558,29 +1803,44 @@ function fgBlit(c, cv, ci, x, y, h) {
   const kk = h / FIG_LV[FC_LV[ci]];
   c.drawImage(cv, FC_SX[ci], FC_SY[ci], FC_SW[ci], FC_SH[ci], x - FC_AX[ci] * kk, y - FC_AY[ci] * kk, FC_SW[ci] * kk, FC_SH[ci] * kk);
 }
-// drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1): spr with its feet at (x, y), h tall in the current transform's
-// units. Extra, optional: k, the device px per unit of the current transform (saves reading the transform).
+// The painted canvas of cell ci at state st, or null (paints nothing).
+function fgCellPeek(ci, st) {
+  const cv = FIG_PAGES[FC_PAGE[ci]].cv[st]; if (!cv || cv.width === 0) return null;
+  const inf = FIG_CVI.get(cv); return inf && inf.s === st && inf.f[FC_LI[ci]] ? cv : null;
+}
+// A painted canvas of cell ci at st, else at another light state, or null.
+function fgCellAny(ci, st) { return fgCellPeek(ci, st) || fgCellStale(ci); }
+// drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k): spr with its feet at (x, y), h tall in the current transform's
+// units. Extra, optional: k, the device px per unit of the current transform (default: this frame's camera, right in
+// world space; pass it inside a scaled ship or boat transform). A cell not painted yet is drawn from what is: the same
+// cell in another light, a neighbouring size, another frame of the same pose, the standing frame; at most two are
+// painted at once each frame; past that a flat silhouette stands in for a frame or two. Too big for a page: drawn live.
 function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
-  if (!spr || !(alpha > 0) || !(h > 0)) return;
+  if (!spr || !spr.cells || !(alpha > 0) || !(h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   fgAtTick();
-  if (k == null) k = fgDevScale(c);
-  const dp = h * k, maxLv = spr.hb > 1.5 ? 4 : 3;
-  let lv = dp <= 19 ? 0 : dp <= 38 ? 1 : dp <= 76 ? 2 : dp <= 134 ? 3 : 4; if (lv > maxLv) lv = maxLv;
-  const fi = face === -1 ? 1 : 0, L = Art.light(), q = L.mix, a = Math.min(3, Math.floor(q)), b = Math.min(3, a + 1), f0 = q - a, f = f0 * f0 * (3 - 2 * f0);
-  let ci = fgCellFor(spr, fi, lv);
-  if (ci < 0) return;
-  let cvA = fgCellCanvas(ci, a), cvB = f > .004 && b !== a ? fgCellCanvas(ci, b) : null;
-  if (!cvA) {                                                         // not painted yet: a neighbouring size, or another light
+  if (!(k > 0)) k = fgWorldK();
+  const maxLv = spr.hb > 1.5 ? 4 : 3, fi = face === -1 ? 1 : 0;
+  let lv = fgLevel(h * k, maxLv), ci = fgCellFor(spr, fi, lv);
+  while (ci === -2 && lv > 0) ci = fgCellFor(spr, fi, --lv);
+  if (ci < 0) { fgLiveSprite(c, spr, x, y, h, alpha, face, k); return; }
+  const L = Art.light(), q = L.mix, a = Math.min(3, Math.floor(q)), b = Math.min(3, a + 1), f0 = q - a, f = f0 * f0 * (3 - 2 * f0);
+  const st = f > .95 && b !== a ? b : a, blend = f >= .05 && f <= .95 && b !== a;
+  let cvA = fgCellCanvas(ci, st), cvB = blend && cvA ? fgCellCanvas(ci, b) : null;
+  if (!cvA) {
+    cvB = null; cvA = fgCellStale(ci);
     for (let d = 1; d <= 2 && !cvA; d++) for (let s2 = -1; s2 <= 1 && !cvA; s2 += 2) {
       const l2 = lv + d * s2; if (l2 < 0 || l2 > maxLv) continue;
-      const c2 = spr.cells[fi * 5 + l2]; if (c2 >= 0) { const cv = fgCellCanvas(c2, a); if (cv) { ci = c2; cvA = cv; } }
+      const c2 = spr.cells[fi * 5 + l2]; if (c2 >= 0) { const cv = fgCellAny(c2, st); if (cv) { ci = c2; cvA = cv; } }
     }
-    if (!cvA) { cvA = fgCellStale(ci); cvB = null; }
-    if (!cvA) cvA = fgCellCanvas(ci, a, true);                          // nothing painted anywhere yet: paint it now
-    if (!cvA) return;
+    for (let fr = 0; fr <= 8 && !cvA; fr++) {                         // another frame of this pose; last, the standing frame
+      const k2 = fr < 8 ? spr.key + (fr - spr.frame) * 96 : spr.key - spr.pi * 768 - spr.frame * 96;
+      const s2 = k2 !== spr.key ? FIG_SPR.get(k2) : null; if (!s2) continue;
+      const c2 = s2.cells[fi * 5 + lv]; if (c2 >= 0) { const cv = fgCellAny(c2, st); if (cv) { ci = c2; cvA = cv; } }
+    }
+    if (!cvA && FIG_AT.forced < 2) { FIG_AT.forced++; ci = spr.cells[fi * 5 + lv]; cvA = fgCellCanvas(ci, st, true); }
+    if (!cvA) { fgSilSprite(c, spr, x, y, h, alpha, face); return; }
   }
-  spr.cv = cvA; spr.ax = FC_SX[ci] + FC_AX[ci]; spr.ay = FC_SY[ci] + FC_AY[ci]; spr.h = FIG_LV[FC_LV[ci]];
-  spr.sx = FC_SX[ci]; spr.sy = FC_SY[ci]; spr.sw = FC_SW[ci]; spr.sh = FC_SH[ci];
+  fgSprFields(spr, ci, cvA); FIG_AT.ci = ci;
   const ga = c.globalAlpha;
   if (cvB) {                                                          // crossfade so the blend equals a lerp of the two lights
     const aA = alpha * (1 - f) / (1 - alpha * f);
@@ -1590,81 +1850,120 @@ function drawFigureSprite(c, spr, x, y, h, alpha = 1, face = 1, k) {
   c.globalAlpha = ga;
   FIG_AT.drawn++;
 }
+// The live drawing of a handle too big for a page: the same figure, painted in place.
+function fgLiveSprite(c, spr, x, y, h, alpha, face, k) {
+  const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
+  FIG_TS = fgLiveTS(0, spr.ghost); FG.t = 1.1 + spr.seed; FG.ghost = spr.ghost; fgLod(h * k);
+  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha; fgPaint(c, FR, O); c.restore();
+  FIG_AT.ci = -1;
+}
+// A flat silhouette in the figure's coat tone, while its cell waits for the paint budget (one fill).
+function fgSilSprite(c, spr, x, y, h, alpha, face) {
+  const O = fgSetup(spr.type, spr.pose, spr.view, spr.frame / 8, spr.seed, face, -1, 0, 0);
+  FIG_TS = fgLiveTS(0, spr.ghost);
+  c.save(); c.translate(x, y); c.scale(h / 100, h / 100); c.globalAlpha *= alpha;
+  c.fillStyle = fgS(O.kind === 1 ? O.gown : O.top === FT_SHIRT ? O.shirtM : O.topM); c.beginPath(); fgSilhouette(c); c.fill(); c.restore();
+  FIG_AT.ci = -1;
+}
+// figurePrewarm(spr, dp, face, st): paint ahead (within the frame's budget) the cell of handle spr for a standing height
+// of dp device px, facing face, at light state st (default the current one), without drawing it. True once painted.
+function figurePrewarm(spr, dp, face, st) {
+  if (!spr || !spr.cells || !(dp > 0)) return false;
+  fgAtTick();
+  const ci = fgCellFor(spr, face === -1 ? 1 : 0, fgLevel(dp, spr.hb > 1.5 ? 4 : 3)); if (ci < 0) return ci === -2;
+  return !!fgCellCanvas(ci, st >= 0 && st <= 3 ? st | 0 : Math.min(3, Math.floor(Art.light().mix)));
+}
 
 /* ---------------- The phantom militia (art-spec 1.12: ghosts among the cedars) ---------------- */
+// Muskets with bayonets (bible 7.6), two tall caps (2 and 4), the officer (7, at x 838) and one old man in a cocked hat
+// with a fowling piece (12, seed 7). A scene's ghosts at the same x are the same men as in play (drawMilitia o.xs).
 const FIG_MIL_TYPE = [], FIG_MIL_SEED = [];
-for (let i = 0; i < 16; i++) { FIG_MIL_TYPE.push(i === 4 ? 'militiaOfficer' : i === 2 || i === 10 ? 'militiaCap' : 'militia'); FIG_MIL_SEED.push((i * 5 + 3) & 7); }
+for (let i = 0; i < 16; i++) { FIG_MIL_TYPE.push(i === 7 ? 'militiaOfficer' : i === 2 || i === 4 ? 'militiaCap' : 'militia'); FIG_MIL_SEED.push(i === 4 ? 1 : (i * 5 + 3) & 7); }
 const FIG_GLINT = new Float32Array(48);
 let FIG_GN = 0;
 // drawMilitiaman(c, x, y, a, i, t): ghost number i (0..15) with its feet at world (x, y), alpha a.
 function drawMilitiaman(c, x, y, a, i, t) {
-  FIG_GN = 0; fgMilitiaman(c, x, y, a, i | 0, t, (S.camView ? S.camView.z : 1) * deviceScale()); fgGlints(c, t);
+  fgAtTick(); FIG_GN = 0;
+  fgMilitiaman(c, +x, +y, a, i | 0, t, fgWorldK(), S.camView && S.camView.z > 1.8 ? 2.6 : 1, typeof beatPulse === 'function' ? beatPulse() : 0);
+  fgGlints(c);
 }
-function fgMilitiaman(c, x, y, a, i, t, k) {
-  if (!(a > .01)) return;
+function fgMilitiaman(c, x, y, a, i, t, k, hb, bp) {
+  if (!(a > .01) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   const n = i & 15, type = FIG_MIL_TYPE[n], seed = FIG_MIL_SEED[n], h = Art.figH(type, y);
   const wave = S.huzzahT > 0, fr = wave ? (Math.floor(t * 7 + n) & 3) * 2 : 0;
-  const spr = figureSprite(type, wave ? 'wave' : 'stand', fr, seed, 'front', 1);
-  const face = n & 1 ? -1 : 1, ga = a * (.62 + .04 * (n % 3));
+  const spr = figureSprite(type, wave ? 'wave' : 'stand', fr, seed, 'front', hb);
+  const face = n & 1 ? -1 : 1, ga = a * (.66 + .02 * (n % 3));
+  FIG_AT.ci = -1;
   drawFigureSprite(c, spr, x, y, h, ga, face, k);
-  // the glint on the bayonet tip, collected for one fill
-  const ci = spr.cells[(face === -1 ? 5 : 0) + (h * k <= 19 ? 0 : h * k <= 38 ? 1 : h * k <= 76 ? 2 : 3)];
+  // the glint on the bayonet of the cell drawn, collected for one fill: about one man in four at a time, on the beat
+  const ci = FIG_AT.ci;
   if (ci >= 0 && (FC_GX[ci] || FC_GY[ci]) && FIG_GN < 45) {
     const tw = .5 + .5 * Math.sin(t * 2.6 + n * 2.1);
-    if (tw > .35) { FIG_GLINT[FIG_GN++] = x + FC_GX[ci] * h / 100; FIG_GLINT[FIG_GN++] = y + FC_GY[ci] * h / 100; FIG_GLINT[FIG_GN++] = tw * Math.min(1, a * 1.4); }
+    if (tw > .8) { FIG_GLINT[FIG_GN++] = x + FC_GX[ci] * h / 100; FIG_GLINT[FIG_GN++] = y + FC_GY[ci] * h / 100; FIG_GLINT[FIG_GN++] = (1 + bp * .8) * (.5 + (tw - .8) * 5) * 1.6 * Math.min(1, a * 1.4) / k; }
   }
 }
-// Paint (within the frame's budget) the standing ghost's cell for its size and the current light, without drawing it.
-function fgPrefetch(type, seed, face, dp) {
-  fgAtTick();
-  const spr = figureSprite(type, 'stand', 0, seed, 'front', 1), lv = dp <= 19 ? 0 : dp <= 38 ? 1 : dp <= 76 ? 2 : 3;
-  const ci = fgCellFor(spr, face === -1 ? 1 : 0, lv); if (ci < 0) return;
-  fgCellCanvas(ci, Math.min(3, Math.floor(Art.light().mix)));
+// Paint (within the frame's budget) a ghost's cell for its size at light state st, without drawing it.
+function fgPrefetch(type, pose, fr, seed, face, dp, st, hb) {
+  const spr = figureSprite(type, pose, fr, seed, 'front', hb), ci = fgCellFor(spr, face === -1 ? 1 : 0, fgLevel(dp, hb > 1.5 ? 4 : 3));
+  if (ci >= 0) fgCellCanvas(ci, st);
 }
-function fgGlints(c, t) {
+function fgGlints(c) {
   if (FIG_GN === 0) return;
   FIG_TS = fgLiveTS(0, 0);
   c.fillStyle = FIG_TS.glint; c.beginPath();
   for (let j = 0; j < FIG_GN; j += 3) {
-    const x = FIG_GLINT[j], y = FIG_GLINT[j + 1], s = FIG_GLINT[j + 2] * 1.6;
+    const x = FIG_GLINT[j], y = FIG_GLINT[j + 1], s = FIG_GLINT[j + 2];
     c.moveTo(x, y - s * 1.4); c.lineTo(x + s * .3, y - s * .3); c.lineTo(x + s * 1.2, y); c.lineTo(x + s * .3, y + s * .3); c.lineTo(x, y + s * 1.2); c.lineTo(x - s * .3, y + s * .3); c.lineTo(x - s * 1.2, y); c.lineTo(x - s * .3, y - s * .3); c.closePath();
   }
-  const ga = c.globalAlpha; c.globalAlpha = ga * .85; c.fill(); c.globalAlpha = ga;
+  const ga = c.globalAlpha; c.globalAlpha = ga * .9; c.fill(); c.globalAlpha = ga;
   FIG_GN = 0;
 }
 // drawMilitia(c, P, t, o): no o = gameplay (S.militiaA, faded by peopleUpdate); o = {xs, alpha} = a scene's ghosts.
 function drawMilitia(c, P, t, o) {
-  const k = (S.camView ? S.camView.z : 1) * deviceScale(), bp = beatPulse();
+  fgAtTick();
+  const k = fgWorldK(), bp = typeof beatPulse === 'function' ? beatPulse() : 0, hb = S.camView && S.camView.z > 1.8 ? 2.6 : 1;
   FIG_GN = 0;
   if (o) {
     const a = o.alpha != null ? +o.alpha : 1; if (!(a > 0) || !o.xs) return;
-    for (let i = 0; i < o.xs.length; i++) { const mx = o.xs[i]; fgMilitiaman(c, mx, backDuneY(mx) + 6 + Math.sin(t * 2 + i) * .5, a, i + 3, t, k); }
-    fgGlints(c, t);
+    for (let i = 0; i < o.xs.length; i++) {
+      const mx = +o.xs[i], id = MILITIA.indexOf(mx);
+      if (Number.isFinite(mx)) fgMilitiaman(c, mx, backDuneY(mx) + 6 + Math.sin(t * 2 + i) * .5, a, id >= 0 ? id : i, t, k, hb, bp);
+    }
+    fgGlints(c);
     return;
   }
   const A = S.militiaA; if (!A) return;
-  // spare paint budget goes to the standing ghosts that have not risen yet, so that they are ready when they do
-  if (S.mode === 'play') for (let i = 0; i < MILITIA.length && FIG_AT.left > 4; i++) if (A[i] < .02) fgPrefetch(FIG_MIL_TYPE[i], FIG_MIL_SEED[i], i & 1 ? -1 : 1, Art.figH(FIG_MIL_TYPE[i], backDuneY(MILITIA[i])) * k);
+  // spare paint budget: the standing ghosts not risen yet, the waving frames once a huzzah is near and, behind cards,
+  // the next light state; so that little has to be painted at once when they rise or wave
+  // (in play about one small cell a frame, the rest of the budget kept for what must be drawn)
+  const st = Math.min(3, Math.floor(Art.light().mix)), soon = S.meter > 70 || S.huzzahT > 0, keep = S.mode === 'play' ? 7 : 4;
+  for (let i = 0; i < MILITIA.length && FIG_AT.left > keep; i++) {
+    const ty = FIG_MIL_TYPE[i], sd = FIG_MIL_SEED[i], face = i & 1 ? -1 : 1, dp = Art.figH(ty, backDuneY(MILITIA[i])) * k;
+    if (A[i] < .02) fgPrefetch(ty, 'stand', 0, sd, face, dp, st, hb);
+    if (soon) for (let fr = 0; fr < 8 && FIG_AT.left > keep; fr += 2) fgPrefetch(ty, 'wave', fr, sd, face, dp, st, hb);
+    if (S.mode !== 'play' && st < 3 && FIG_AT.left > keep) fgPrefetch(ty, 'stand', 0, sd, face, dp, st + 1, hb);
+  }
   for (let i = 0; i < MILITIA.length; i++) {
     const a = A[i]; if (a < .02) continue;
     const mx = MILITIA[i], my = backDuneY(mx) + 6 + (1 - a) * 7 - bp * (i % 2 ? 1.6 : 1);
-    fgMilitiaman(c, mx, my, a, i, t, k);
+    fgMilitiaman(c, mx, my, a, i, t, k, hb, bp);
   }
-  fgGlints(c, t);
+  fgGlints(c);
 }
 
 /* ---------------- Props (art-spec 1.0, 1.12, 4.6), world space ---------------- */
 // Fife: (x, y) its centre, len its length, ang its angle. Boxwood with brass ferrules and six holes.
 function drawFife(c, P, x, y, len = 4.2, ang = 0) {
   FIG_TS = fgLiveTS(0, 0);
-  const ux = Math.cos(ang), uy = Math.sin(ang), hx = ux * len / 2, hy = uy * len / 2, w = len * .12;
+  const ux = Math.cos(ang), uy = Math.sin(ang), hx = ux * len / 2, hy = uy * len / 2, w = len * .12, lc = c.lineCap;
   c.lineCap = 'round'; c.strokeStyle = fgL(FM.box); c.lineWidth = w; c.beginPath(); c.moveTo(x - hx, y - hy); c.lineTo(x + hx, y + hy); c.stroke();
   c.strokeStyle = fgL(FM.brassP); c.lineWidth = w * 1.25; c.beginPath(); c.moveTo(x - hx, y - hy); c.lineTo(x - hx * .86, y - hy * .86); c.moveTo(x + hx * .86, y + hy * .86); c.lineTo(x + hx, y + hy); c.stroke();
-  if (len * fgDevScale(c) > 14) {
+  if (len * fgWorldK() > 14) {
     c.fillStyle = fgL(FM.hole); c.beginPath();
     for (let i = -1; i < 6; i++) { const t = i < 0 ? -.36 : -.1 + i * .085 + (i > 2 ? .04 : 0), px = x + ux * len * t, py = y + uy * len * t; c.moveTo(px + w * .25, py); c.ellipse(px, py, w * .25, w * .2, ang, 0, FIG_TAU); }
     c.fill();
   }
+  c.lineCap = lc;
 }
 // Drum: (x, y) the bottom centre, d the diameter, tilt (radians), beat 0..1 bounces the sticks resting on the head.
 function drawDrum(c, P, x, y, d = 4, tilt = 0, beat = 0) {
@@ -1687,18 +1986,36 @@ function drawDrum(c, P, x, y, d = 4, tilt = 0, beat = 0) {
 // Spyglass: (x, y) its centre, len its length, ang, ext 0..1 the draw tube.
 function drawSpyglass(c, P, x, y, len = 6, ang = 0, ext = 1) {
   FIG_TS = fgLiveTS(0, 0);
-  const ux = Math.cos(ang), uy = Math.sin(ang), x0 = x - ux * len / 2, y0 = y - uy * len / 2, l1 = len * .55, lt = len * (.55 + .45 * clamp(ext, 0, 1));
+  const ux = Math.cos(ang), uy = Math.sin(ang), x0 = x - ux * len / 2, y0 = y - uy * len / 2, l1 = len * .55, lt = len * (.55 + .45 * clamp(ext, 0, 1)), lc = c.lineCap;
   c.lineCap = 'butt';
   c.strokeStyle = fgL(FM.leather); c.lineWidth = len * .14; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + ux * l1, y0 + uy * l1); c.stroke();
   c.strokeStyle = fgL(FM.brassP); c.lineWidth = len * .1; c.beginPath(); c.moveTo(x0 + ux * l1, y0 + uy * l1); c.lineTo(x0 + ux * lt, y0 + uy * lt); c.stroke();
   c.lineWidth = len * .16; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + ux * len * .06, y0 + uy * len * .06); c.moveTo(x0 + ux * (lt - len * .05), y0 + uy * (lt - len * .05)); c.lineTo(x0 + ux * lt, y0 + uy * lt); c.stroke();
-  c.lineCap = 'round';
+  c.lineCap = lc;
 }
-// Bench: (x, y) the ground under the seat's centre (GEO.BENCH), len its length.
+// drawHat(c, P, x, y, kind = 'round', ang = 0, w = 6): a hat knocked off a head (for the boats' flying hats), the centre
+// of its brim at (x, y), w the brim's width in the current transform's units, turned by ang: 'round' (tarred), 'straw',
+// 'knit' or 'marine' (the marine's round hat; never a shako). Its wearer is the same seed with bit 3 set (bareheaded).
+const FIG_HAT_KIND = {round: FH_ROUND, straw: FH_STRAW, knit: FH_KNIT, marine: FH_MARINE};
+function drawHat(c, P, x, y, kind, ang, w) {
+  x = +x; y = +y; if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const hat = FIG_HAT_KIND[kind] || FH_ROUND, bw = +w > 0 ? +w : 6, rx = bw / (hat === FH_STRAW ? 3.5 : hat === FH_KNIT ? 2.1 : 2.84), ry = rx * 1.22;
+  FIG_TS = fgLiveTS(0, 0); FG.ghost = 0; FG.atlas = 0; FR.htilt = 0;
+  FO.hatM = hat === FH_STRAW ? FM.straw : hat === FH_KNIT ? FM.knitR : hat === FH_MARINE ? FM.feltBlk : FM.tar;
+  const dp = rx * 2 * 3.2 * fgWorldK(); FG.lod = dp < 11 ? 0 : dp < 27 ? 1 : dp < 66 ? 2 : 3; FG.headPx = dp / 3;
+  c.save(); c.translate(x, y); if (ang) c.rotate(+ang);
+  FIG_SN = 0; FG.flat = 1; FG.flatM = FO.hatM;
+  fgHat(c, FR, FO, hat, 0, ry * .58, rx, ry, 0, 1);
+  fgFlushShade(c); FG.flat = 0; FG.flatM = -1;
+  c.restore();
+}
+// Bench: (x, y) the ground under the seat's centre (GEO.BENCH), len its length. Returns the y of the seat's top, where
+// a sitting figure's seat goes (GEO.BENCH: 444.98).
 function drawBench(c, P, x, y, len = 11) {
   FIG_TS = fgLiveTS(0, 0);
   const th = len * .14, seat = y - len * .1;
   c.fillStyle = fgS(FM.bench); c.fillRect(x - len * .42, seat, len * .08, len * .1); c.fillRect(x + len * .34, seat, len * .08, len * .1);
   c.fillStyle = fgL(FM.bench); c.fillRect(x - len / 2, seat - th * .6, len, th * .6);
   c.fillStyle = fgS(FM.bench); c.fillRect(x - len / 2, seat - th * .12, len, th * .2);
+  return seat - th * .6;
 }
