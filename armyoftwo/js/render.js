@@ -58,7 +58,8 @@ function overlayTile() {
     const a = lat[(y0 % M) * M + x0 % M], b = lat[(y0 % M) * M + (x0 + 1) % M], cc = lat[((y0 + 1) % M) * M + x0 % M], dd = lat[((y0 + 1) % M) * M + (x0 + 1) % M];
     const mot = (a + (b - a) * sx) + ((cc + (dd - cc) * sx) - (a + (b - a) * sx)) * sy;
     const i = y * N + x;
-    d[i] = .002 + .048 * (.55 * r() + .45 * tooth[(y >> 1) * (N >> 1) + (x >> 1)]) + .016 * mot + (r() < .012 ? .045 : 0) + .09 * (1 - fib[i * 4] / 255);
+    const tq = .55 * r() + .45 * tooth[(y >> 1) * (N >> 1) + (x >> 1)];   // squared: a light ground with darker tooth
+    d[i] = .006 + .11 * tq * tq + .02 * mot + (r() < .012 ? .05 : 0) + .09 * (1 - fib[i * 4] / 255);
   }
   return (OVERLAY_TILE.d = d);
 }
@@ -102,6 +103,7 @@ function uiResize(d, oxCss, oyCss) {
     if (U.cv === null) {
       U.cv = document.createElement('canvas');
       U.cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none';
+      const z = getComputedStyle(cv).zIndex; if (z !== 'auto') U.cv.style.zIndex = z;   // right above #c, under the cards
       cv.parentNode.insertBefore(U.cv, cv.nextSibling);
       U.cx = U.cv.getContext('2d');
     }
