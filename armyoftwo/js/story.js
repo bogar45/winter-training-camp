@@ -1395,12 +1395,13 @@ function styPaperMottle(g) {
   g.fillStyle = vg; g.fillRect(0, 0, 1280, 610);
 }
 
-// N14: the chapter card. The title fades up, the rule grows out from its diamond, then the line below fades in.
+// N14: the chapter card. The title fades up, the rule grows out from its diamond, then the line below fades in; the
+// line is at full strength 1.0 s in, so it holds for 2.4 s of the 3.4 s card (ST12).
 function styChapter(c) {
   const st = STY_CH.s >= 0 ? Story.t - STY_CH.s : 0, F = STY.F, k = styCardRes();
   c.drawImage(Art.cache.get('storychapter', 'none', 1280 * k, 610 * k, styChapterDraw), 0, 0, 1280, 610);
   if (!STY_CH.title) return;
-  const a1 = styEase('io', clamp((st - .1) / .7, 0, 1)), a2 = styEase('io', clamp((st - .45) / .6, 0, 1)), a3 = styEase('io', clamp((st - .8) / .7, 0, 1));
+  const a1 = styEase('io', clamp((st - .1) / .7, 0, 1)), a2 = styEase('io', clamp((st - .3) / .45, 0, 1)), a3 = styEase('io', clamp((st - .5) / .5, 0, 1));
   c.fillStyle = '#3b2a1a'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   if (a1 > 0) { c.globalAlpha = a1; c.font = F.ch1; c.fillText(STY_CH.title, 640, 270 + (1 - a1) * 6); }
   if (a2 > 0) {
